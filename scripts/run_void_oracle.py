@@ -143,7 +143,9 @@ def pass2(pass1_video: Path) -> Path:
     report_path = OUT / "pass2_report.json"
 
     def generate(video_path, _cache_path):
-        destination.mkdir(parents=True, exist_ok=False)
+        # The publisher's flow helper deliberately requires a fresh directory;
+        # create only its parent and let the helper create the leaf.
+        destination.parent.mkdir(parents=True, exist_ok=True)
         namespace["main"](str(video_path), str(destination))
         noise = destination / "noises.npy"
         if not noise.is_file():
