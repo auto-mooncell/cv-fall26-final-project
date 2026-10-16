@@ -69,7 +69,11 @@ class MetricOrderingTest(unittest.TestCase):
     def test_identity_source_copy_and_perfect_ordering(self):
         source, target, source_mask, target_mask, unaffected, source_traj, target_traj, contact = make_case()
         identity = np.repeat(source[:1], len(source), axis=0)
-        identity_traj = np.zeros_like(source_traj)
+        # Make the identity baseline physically wrong in its *motion*, rather
+        # than merely shifted in absolute image coordinates. PES aligns the
+        # first jointly tracked frame by definition, so a constant placement
+        # offset must not change its score.
+        identity_traj = np.asarray([[0.0, 0.0], [0.0, 0.0], [-8.0, 0.0], [-8.0, 0.0]])
         source_copy = source.copy()
         perfect = target.copy()
 
@@ -115,6 +119,18 @@ class MetricOrderingTest(unittest.TestCase):
             appearance_only, target, source, pred_trajectory=source_traj, gt_trajectory=target_traj,
             null_trajectory=source_traj, pred_contact=None, gt_contact=contact, unaffected_mask=unaffected)
         self.assertLessEqual(score["pes"], 0.0)
+
+    def test_pes_uses_alignment_relative_motion(self):
+        source, target, _, _, _, source_traj, target_traj, contact = make_case()
+        shifted_target = target_traj + 100.0
+        shifted_source = source_traj + 100.0
+        score = evaluate_rollout(
+            target, target, source, pred_trajectory=shifted_target,
+            gt_trajectory=target_traj, null_trajectory=shifted_source,
+            pred_contact=contact, gt_contact=contact,
+        )
+        self.assertEqual(score["pes"], 1.0)
+        self.assertEqual(score["pes_objects_scored"], 1)
 
     def test_frame_mismatch_and_lost_object_are_explicit(self):
         _, target, _, _, _, source_traj, target_traj, contact = make_case()

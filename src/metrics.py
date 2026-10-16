@@ -110,12 +110,12 @@ def trajectory_error(pred: Any, gt: Any, *, strict: bool = True, missing_penalty
 
 
 def pes_score(pred_error: float, null_error: float) -> float:
-    """VideoPhysEdit-style PES: `max(1 - TE_pred / TE_null, -1)`.
+    """VideoPhysEdit PES: ``max(1 - TE_pred / TE_null, -1)``.
 
-    TODO: verify this exact convention against the VideoPhysEdit PDF when
-    network access is available. Assumption: `null_error` is the trajectory error of the no-intervention
-    rollout against the intervention GT. If the null denominator is zero, a
-    perfect prediction receives 1 and any non-perfect prediction receives 0.
+    The paper sums TE over scored objects *before* taking this ratio.  This
+    scalar helper is kept for callers that already performed that aggregation.
+    A zero null denominator is treated as a no-op case: a perfect prediction
+    gets one and any non-perfect prediction gets zero.
     """
 
     if not np.isfinite(pred_error) or not np.isfinite(null_error):
@@ -123,6 +123,82 @@ def pes_score(pred_error: float, null_error: float) -> float:
     if null_error <= 1e-12:
         return 1.0 if pred_error <= 1e-12 else 0.0
     return float(max(1.0 - pred_error / null_error, -1.0))
+
+
+def _pad_trajectory(value: np.ndarray, length: int) -> np.ndarray:
+    value = np.asarray(value, dtype=float)
+    if value.ndim != 2 or value.shape[1] != 2:
+        raise ValueError("trajectories must have shape (T,2)")
+    if len(value) >= length:
+        return value[:length]
+    padded = np.full((length, 2), np.nan, dtype=float)
+    padded[:len(value)] = value
+    return padded
+
+
+def _vpe_te(pred: np.ndarray, ref: np.ndarray, *, missing_penalty: float = 1.0) -> float:
+    """Trajectory Error used by VideoPhysEdit's PES.
+
+    The published definition aligns each object at the first jointly tracked
+    frame and scores displacement relative to that frame.  The paper uses the
+    distance to the nearest image edge for a missing track; this implementation
+    receives no image geometry, so ``missing_penalty`` is an explicit bounded
+    proxy (one pixel by default).  Frames where the reference object is absent
+    are ineligible and are omitted.
+    """
+
+    length = max(len(pred), len(ref))
+    p, r = _pad_trajectory(pred, length), _pad_trajectory(ref, length)
+    ref_valid = np.isfinite(r).all(axis=-1)
+    pred_valid = np.isfinite(p).all(axis=-1)
+    eligible = np.flatnonzero(ref_valid)
+    if not len(eligible):
+        return float("nan")
+    jointly_tracked = np.flatnonzero(ref_valid & pred_valid)
+    if len(jointly_tracked) >= 3:
+        anchor = int(jointly_tracked[0])
+        errors = []
+        for t in eligible:
+            if pred_valid[t]:
+                errors.append(float(np.linalg.norm((p[t] - p[anchor]) - (r[t] - r[anchor]))))
+            else:
+                errors.append(float(missing_penalty))
+        return float(np.mean(errors))
+    # Appendix B declares TE unavailable with fewer than three jointly tracked
+    # frames unless missing-track penalties are present.  For a missing track,
+    # retain the bounded penalty so aggregate PES remains well-defined.
+    missing = np.logical_and(ref_valid, ~pred_valid)
+    if missing.any():
+        return float(missing_penalty)
+    return float("nan")
+
+
+def _trajectory_triplets(pred: Any, ref: Any, null: Any) -> list[tuple[np.ndarray, np.ndarray, np.ndarray]]:
+    if isinstance(ref, Mapping):
+        if not isinstance(pred, Mapping) or not isinstance(null, Mapping):
+            raise ValueError("pred, ref and null trajectories must have matching mapping types")
+        keys = sorted(set(ref) & set(pred) & set(null))
+        return [(np.asarray(pred[k], dtype=float), np.asarray(ref[k], dtype=float),
+                 np.asarray(null[k], dtype=float)) for k in keys]
+    return [(np.asarray(pred, dtype=float), np.asarray(ref, dtype=float), np.asarray(null, dtype=float))]
+
+
+def _vpe_pes_aggregate(pred: Any, ref: Any, null: Any) -> tuple[float, float, int]:
+    """Return summed TE_pred, summed TE_null, and number of scored objects."""
+
+    pred_sum = null_sum = 0.0
+    scored = 0
+    for p, r, n in _trajectory_triplets(pred, ref, null):
+        te_pred = _vpe_te(p, r)
+        te_null = _vpe_te(n, r)
+        # VideoPhysEdit excludes changes below max(0.05*r_pix, 1 pixel).
+        # No projected radius is available here, so the documented 1-pixel
+        # floor is the conservative applicable threshold.
+        if np.isfinite(te_null) and te_null >= 1.0 and np.isfinite(te_pred):
+            pred_sum += te_pred
+            null_sum += te_null
+            scored += 1
+    return pred_sum, null_sum, scored
 
 
 def _iou(a: np.ndarray, b: np.ndarray) -> float:
@@ -335,11 +411,18 @@ def evaluate_rollout(
     null_summary = _trajectory_summary(null_trajectory, gt_trajectory, strict=False, missing_penalty=1.0)
     pred_error = float(pred_summary["error"])
     null_error = float(null_summary["error"])
+    pes_pred_error, pes_null_error, pes_objects = _vpe_pes_aggregate(
+        pred_trajectory, gt_trajectory, null_trajectory
+    )
     horizon = int(pred_video.shape[0])
     result: dict[str, float | int | None] = {
         "trajectory_error": pred_error,
         "null_trajectory_error": null_error,
-        "pes": pes_score(pred_error, null_error),
+        "pes": pes_score(pes_pred_error, pes_null_error) if pes_objects else float("nan"),
+        "pes_trajectory_error": pes_pred_error,
+        "pes_null_trajectory_error": pes_null_error,
+        "pes_objects_scored": pes_objects,
+        "pes_unavailable": pes_objects == 0,
         "frames_pred": int(pred_summary["frames_pred"]),
         "frames_gt": int(pred_summary["frames_gt"]),
         "frame_length_mismatch": bool(pred_summary["frame_length_mismatch"]),
