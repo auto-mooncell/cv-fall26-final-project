@@ -61,12 +61,14 @@ def _rollout(intervened: bool, seed: int) -> tuple[np.ndarray, np.ndarray, np.nd
         barrier_id = None
         if intervened:
             barrier_shape = p.createCollisionShape(p.GEOM_BOX, halfExtents=[0.08, 0.5, 0.3])
-            barrier_id = p.createMultiBody(0.0, barrier_shape, -1, [1.25, 0.5, 0.0])
+            # Keep the smoke horizon short but make the intervention causal:
+            # the moving sphere reaches this blocker within a few steps.
+            barrier_id = p.createMultiBody(0.0, barrier_shape, -1, [0.08, 0.5, 0.0])
         positions: list[list[float]] = []
         contacts: list[bool] = []
         for _ in range(FRAMES):
             if not positions:
-                p.applyExternalForce(ball_id, -1, [2.0 + rng.normal(0, 0.02), 0, 0], [0, 0, 0], p.WORLD_FRAME)
+                p.applyExternalForce(ball_id, -1, [20.0 + rng.normal(0, 0.2), 0, 0], [0, 0, 0], p.WORLD_FRAME)
             p.stepSimulation()
             pos, _ = p.getBasePositionAndOrientation(ball_id)
             positions.append([float(pos[0]), float(pos[1])])
