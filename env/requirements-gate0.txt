@@ -7,6 +7,7 @@ Pillow==10.4.0
 opencv-python-headless==4.10.0.84
 av==12.3.0
 pybullet==3.2.7
+pypdf==5.9.0
 
 # SAM2 and CoTracker are source installs, not stable PyPI dependencies. Their
 # exact upstream commit must be filled after network audit; the pending script
