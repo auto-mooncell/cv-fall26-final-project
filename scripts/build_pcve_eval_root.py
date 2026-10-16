@@ -25,6 +25,14 @@ def link(dst: Path, src: Path) -> None:
     dst.symlink_to(src.resolve())
 
 
+def fetch_from_hub(rel: str, dst: Path) -> None:
+    """Download one benchmark file from the official HF dataset into the local copy."""
+    import urllib.request
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    url = f"https://huggingface.co/datasets/ccmoony/PCVE-RigidBench/resolve/main/{rel}"
+    urllib.request.urlretrieve(url, dst)
+
+
 def local_path(manifest_rel: str) -> Path:
     # manifest: scenes/<scene>/cases/<case>/<file>  ->  local: <scene>/<case>/<file>
     parts = Path(manifest_rel).parts
@@ -50,6 +58,12 @@ def main() -> None:
         edit = by_key[(scene, case_id)]
         for key in ("source_video", "edited_video", "ground_truth"):
             link(a.out / edit[key], local_path(edit[key]))
+        # The physics scorer also reads the *source* case's ground truth (PhysicsScorer._plan).
+        base_rel = f"scenes/{scene}/cases/{edit['source_case_id']}/ground_truth_transforms.json"
+        base_local = local_path(base_rel)
+        if not base_local.exists():
+            fetch_from_hub(base_rel, base_local)
+        link(a.out / base_rel, base_local)
         edits.append(edit)
         mapping[pid] = (scene, case_id)
     manifest = dict(full, edits=edits)
