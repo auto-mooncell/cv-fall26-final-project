@@ -7,7 +7,14 @@ try:
 except ImportError:  # pragma: no cover - fallback keeps the test portable
     cv2 = None
 
-from src.metrics import evaluate_rollout, paired_cf_effect_iou, paired_cf_preserve_iou
+from src.metrics import (
+    cf_effect_iou,
+    cf_preserve_iou,
+    evaluate_rollout,
+    paired_cf_effect_iou,
+    paired_cf_preserve_iou,
+    region_cf_effect_iou,
+)
 
 
 def make_case():
@@ -121,6 +128,44 @@ class MetricOrderingTest(unittest.TestCase):
         self.assertGreater(score["trajectory_missing_frames"], 0)
         self.assertGreater(score["trajectory_lost_frames"], 0)
         self.assertEqual(score["contact_time_error"], 4.0)
+
+    def test_default_threshold_regression_and_empty_effect_semantics(self):
+        source, target, source_mask, target_mask, _, source_traj, target_traj, contact = make_case()
+        gt_int = target.astype(np.float32) / 255.0
+        gt_no = source.astype(np.float32) / 255.0
+        common = dict(
+            gt_intervention_video=gt_int,
+            gt_no_intervention_video=gt_no,
+            pred_trajectory=target_traj,
+            gt_trajectory=target_traj,
+            null_trajectory=source_traj,
+            gt_contact=contact,
+        )
+        perfect = evaluate_rollout(gt_int, pred_no_intervention_video=gt_no, **common)
+        no_effect = evaluate_rollout(gt_no, pred_no_intervention_video=gt_no, **common)
+        rng = np.random.default_rng(17)
+        random_int = np.clip(gt_int + rng.normal(0, 0.2, gt_int.shape), 0, 1)
+        random_no = np.clip(gt_no + rng.normal(0, 0.2, gt_no.shape), 0, 1)
+        random_noise = evaluate_rollout(random_int, pred_no_intervention_video=random_no, **common)
+
+        self.assertFalse(perfect["gt_change_empty"])
+        self.assertGreater(perfect["paired_cf_effect_iou"], 0.9)
+        self.assertGreater(perfect["paired_cf_preserve_iou"], 0.9)
+        self.assertLess(no_effect["paired_cf_effect_iou"], 0.1)
+        self.assertLess(random_noise["paired_cf_preserve_iou"], 0.2)
+        self.assertEqual(cf_effect_iou(gt_int, gt_int, gt_no), 1.0)
+        self.assertEqual(cf_effect_iou(gt_no, gt_int, gt_no), 0.0)
+        self.assertGreaterEqual(cf_preserve_iou(gt_int, gt_int, gt_no), 0.9)
+        empty = np.zeros_like(source_mask)
+        self.assertEqual(region_cf_effect_iou(empty, empty, empty), 1.0)
+        self.assertEqual(region_cf_effect_iou(source_mask, empty, empty), 0.0)
+
+    def test_change_threshold_is_normalized_and_validated(self):
+        source, target, _, _, _, source_traj, target_traj, _ = make_case()
+        with self.assertRaises(ValueError):
+            evaluate_rollout(
+                target, target, source, pred_trajectory=target_traj,
+                gt_trajectory=target_traj, null_trajectory=source_traj, change_threshold=1.0)
 
 
 if __name__ == "__main__":

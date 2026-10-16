@@ -138,10 +138,21 @@ def mask_iou(pred_mask: np.ndarray, gt_mask: np.ndarray) -> float:
 
 
 def _normalized_video(video: np.ndarray) -> np.ndarray:
-    value = np.asarray(video, dtype=np.float32)
+    raw = np.asarray(video)
+    value = raw.astype(np.float32)
     if value.ndim != 4:
         raise ValueError("video must have shape (T,H,W,C)")
-    return value / 255.0 if value.size and value.max() > 1.5 else value
+    if np.issubdtype(raw.dtype, np.integer):
+        return value / 255.0
+    if value.size and (value.min() < 0.0 or value.max() > 1.0):
+        raise ValueError("floating-point videos must already use normalized [0,1] values")
+    return value
+
+
+def _validate_change_threshold(change_threshold: float) -> float:
+    if not 0.0 < change_threshold <= 0.5:
+        raise ValueError("change_threshold must be in (0, 0.5] on normalized [0,1] scale")
+    return float(change_threshold)
 
 
 def _box_blur(video: np.ndarray, radius: int = 1) -> np.ndarray:
@@ -156,7 +167,8 @@ def _box_blur(video: np.ndarray, radius: int = 1) -> np.ndarray:
     return result / count
 
 
-def robust_change(video_a: np.ndarray, video_b: np.ndarray, threshold: float = 0.04, min_neighbors: int = 2) -> np.ndarray:
+def robust_change(video_a: np.ndarray, video_b: np.ndarray, change_threshold: float = 0.04,
+                  min_neighbors: int = 2) -> np.ndarray:
     """Robust change map for generated paired videos.
 
     Videos are normalized, box-blurred before comparison, and cleaned by a
@@ -168,32 +180,47 @@ def robust_change(video_a: np.ndarray, video_b: np.ndarray, threshold: float = 0
     if x.shape != y.shape:
         raise ValueError("paired videos must have matching shapes")
     distance = np.sqrt(np.mean((_box_blur(x) - _box_blur(y)) ** 2, axis=-1))
-    raw = distance > threshold
+    raw = distance > _validate_change_threshold(change_threshold)
     padded = np.pad(raw, ((0, 0), (1, 1), (1, 1)), mode="constant")
     neighbors = sum(padded[:, dy:dy + raw.shape[1], dx:dx + raw.shape[2]]
                     for dy in range(3) for dx in range(3))
     return neighbors >= min_neighbors
 
 
-def _changed(video: np.ndarray, no_intervention: np.ndarray, threshold: float) -> np.ndarray:
+def _changed(video: np.ndarray, no_intervention: np.ndarray, change_threshold: float = 0.04) -> np.ndarray:
     """Compatibility alias; use robust_change for generated video pairs."""
 
     x, y = np.asarray(video, dtype=float), np.asarray(no_intervention, dtype=float)
     if x.shape != y.shape or x.ndim != 4:
         raise ValueError("videos must have matching (T,H,W,C) shapes")
-    return robust_change(x, y, threshold=threshold / 255.0 if threshold > 1.5 else threshold)
+    return robust_change(x, y, change_threshold=change_threshold)
 
 
-def cf_effect_iou(pred: np.ndarray, gt: np.ndarray, no_intervention: np.ndarray, threshold: float = 1.0) -> float:
+def _effect_iou(pred_change: np.ndarray, gt_change: np.ndarray) -> float:
+    """IoU with causal effect semantics for empty sets."""
+
+    pred_any, gt_any = bool(np.asarray(pred_change).any()), bool(np.asarray(gt_change).any())
+    if not gt_any:
+        return 1.0 if not pred_any else 0.0
+    if not pred_any:
+        return 0.0
+    return _iou(pred_change, gt_change)
+
+
+def cf_effect_iou(pred: np.ndarray, gt: np.ndarray, no_intervention: np.ndarray,
+                  change_threshold: float = 0.04) -> float:
     """Deprecated pixel-reference alias; prefer paired_cf_effect_iou."""
 
-    return paired_cf_effect_iou(pred, no_intervention, gt, no_intervention, threshold=threshold / 255.0)
+    return paired_cf_effect_iou(pred, no_intervention, gt, no_intervention,
+                                change_threshold=change_threshold)
 
 
-def cf_preserve_iou(pred: np.ndarray, gt: np.ndarray, no_intervention: np.ndarray, threshold: float = 1.0) -> float:
+def cf_preserve_iou(pred: np.ndarray, gt: np.ndarray, no_intervention: np.ndarray,
+                    change_threshold: float = 0.04) -> float:
     """Deprecated pixel-reference alias; prefer paired_cf_preserve_iou."""
 
-    return paired_cf_preserve_iou(pred, no_intervention, gt, no_intervention, threshold=threshold / 255.0)
+    return paired_cf_preserve_iou(pred, no_intervention, gt, no_intervention,
+                                  change_threshold=change_threshold)
 
 
 def region_cf_effect_iou(pred_mask: np.ndarray, gt_mask: np.ndarray, no_mask: np.ndarray,
@@ -208,7 +235,7 @@ def region_cf_effect_iou(pred_mask: np.ndarray, gt_mask: np.ndarray, no_mask: np
     pred_reference = pred_no_mask if pred_no_mask is not None else no_mask
     pred_change = np.logical_xor(_as_bool_mask(pred_mask), _as_bool_mask(pred_reference))
     gt_change = np.logical_xor(_as_bool_mask(gt_mask), _as_bool_mask(no_mask))
-    return _iou(pred_change, gt_change)
+    return _effect_iou(pred_change, gt_change)
 
 
 def region_cf_preserve_iou(pred_mask: np.ndarray, gt_mask: np.ndarray, no_mask: np.ndarray,
@@ -221,18 +248,19 @@ def region_cf_preserve_iou(pred_mask: np.ndarray, gt_mask: np.ndarray, no_mask: 
 
 def paired_cf_effect_iou(pred_intervention: np.ndarray, pred_no_intervention: np.ndarray,
                          gt_intervention: np.ndarray, gt_no_intervention: np.ndarray,
-                         *, threshold: float = 0.04) -> float:
+                         *, change_threshold: float = 0.04) -> float:
     """CF-Effect from model's same-seed intervention/no-intervention pair."""
 
-    return _iou(robust_change(pred_intervention, pred_no_intervention, threshold),
-                robust_change(gt_intervention, gt_no_intervention, threshold))
+    pred_change = robust_change(pred_intervention, pred_no_intervention, change_threshold)
+    gt_change = robust_change(gt_intervention, gt_no_intervention, change_threshold)
+    return _effect_iou(pred_change, gt_change)
 
 
 def paired_cf_preserve_iou(pred_intervention: np.ndarray, pred_no_intervention: np.ndarray,
                            gt_intervention: np.ndarray, gt_no_intervention: np.ndarray,
-                           *, threshold: float = 0.04) -> float:
-    pred_change = robust_change(pred_intervention, pred_no_intervention, threshold)
-    gt_change = robust_change(gt_intervention, gt_no_intervention, threshold)
+                           *, change_threshold: float = 0.04) -> float:
+    pred_change = robust_change(pred_intervention, pred_no_intervention, change_threshold)
+    gt_change = robust_change(gt_intervention, gt_no_intervention, change_threshold)
     return _iou(~pred_change, ~gt_change)
 
 
@@ -264,14 +292,15 @@ def contact_missed(pred_contact: np.ndarray | None, gt_contact: np.ndarray | Non
 def unaffected_fidelity(pred: np.ndarray, gt: np.ndarray, unaffected_mask: np.ndarray) -> float:
     """Return 1 - normalized MAE on unaffected pixels (higher is better)."""
 
-    pred, gt = np.asarray(pred, dtype=float), np.asarray(gt, dtype=float)
+    pred_raw, gt_raw = np.asarray(pred), np.asarray(gt)
+    scale = 255.0 if np.issubdtype(pred_raw.dtype, np.integer) else 1.0
+    pred, gt = pred_raw.astype(float), gt_raw.astype(float)
     mask = _as_bool_mask(unaffected_mask, pred.shape[:3])
     if pred.shape != gt.shape:
         raise ValueError("pred and gt videos must have matching shapes")
     if not mask.any():
         return 1.0
     mae = np.abs(pred - gt)[mask].mean()
-    scale = 255.0 if pred.max(initial=1) > 1.5 else 1.0
     return float(max(0.0, 1.0 - mae / scale))
 
 
@@ -292,8 +321,8 @@ def evaluate_rollout(
     pred_contact: np.ndarray | None = None,
     gt_contact: np.ndarray | None = None,
     unaffected_mask: np.ndarray | None = None,
-    threshold: float = 1.0,
-) -> dict[str, float | int | None]:
+    change_threshold: float = 0.04,
+) -> dict[str, Any]:
     """Compute Gate 0 region metrics and optional paired-video metrics.
 
     Region metrics are preferred for Gate 0. Paired metrics are preferred for
@@ -301,6 +330,7 @@ def evaluate_rollout(
     shared by both rollouts.
     """
 
+    _validate_change_threshold(change_threshold)
     pred_summary = _trajectory_summary(pred_trajectory, gt_trajectory, strict=False, missing_penalty=1.0)
     null_summary = _trajectory_summary(null_trajectory, gt_trajectory, strict=False, missing_penalty=1.0)
     pred_error = float(pred_summary["error"])
@@ -327,12 +357,17 @@ def evaluate_rollout(
             result["region_cf_effect_iou"] = region_cf_effect_iou(pred_mask, gt_mask, gt_no_mask, pred_no_mask)
             result["region_cf_preserve_iou"] = region_cf_preserve_iou(pred_mask, gt_mask, gt_no_mask, pred_no_mask)
     if pred_no_intervention_video is not None:
+        gt_change = robust_change(gt_intervention_video, gt_no_intervention_video, change_threshold)
         result["paired_cf_effect_iou"] = paired_cf_effect_iou(
             pred_video, pred_no_intervention_video, gt_intervention_video, gt_no_intervention_video,
-            threshold=threshold / 255.0 if threshold > 1.5 else threshold)
+            change_threshold=change_threshold)
         result["paired_cf_preserve_iou"] = paired_cf_preserve_iou(
             pred_video, pred_no_intervention_video, gt_intervention_video, gt_no_intervention_video,
-            threshold=threshold / 255.0 if threshold > 1.5 else threshold)
+            change_threshold=change_threshold)
+        result["gt_change_empty"] = not bool(gt_change.any())
+    elif gt_mask is not None and gt_no_mask is not None:
+        gt_change = np.logical_xor(_as_bool_mask(gt_mask), _as_bool_mask(gt_no_mask))
+        result["gt_change_empty"] = not bool(gt_change.any())
     if affected_mask is not None:
         # Keep the supplied affected-region contract auditable even when the
         # pixel-difference verifier is used for CF-Effect/CF-Preserve.
