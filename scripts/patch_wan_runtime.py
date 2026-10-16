@@ -46,6 +46,30 @@ def patch_package_init(path: Path) -> int:
     return changed
 
 
+SDPA_FALLBACK = '''
+
+def flash_attention(*args, **kwargs):
+    """Patched entry point: use FlashAttention when installed, otherwise the SDPA path of `attention`.
+
+    Wan's DiT calls `flash_attention` directly and upstream asserts FlashAttention-2 is present,
+    which fails on GPUs/envs without it (e.g. B200 without a compatible flash-attn build).
+    """
+    if FLASH_ATTN_2_AVAILABLE or FLASH_ATTN_3_AVAILABLE:
+        return _flash_attention_fa(*args, **kwargs)
+    kwargs.pop("version", None)
+    return attention(*args, **kwargs)
+'''
+
+
+def patch_flash_fallback(path: Path) -> bool:
+    text = path.read_text(encoding="utf-8")
+    if "def _flash_attention_fa(" in text:
+        return False
+    text = text.replace("def flash_attention(", "def _flash_attention_fa(", 1)
+    path.write_text(text + SDPA_FALLBACK, encoding="utf-8")
+    return True
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--wan-root", type=Path, required=True)
@@ -56,6 +80,9 @@ def main() -> None:
     ]
     changed = sum(patch(path) for path in files if path.exists())
     print(f"patched {changed} Wan2.2 optional-attention import file(s)")
+    attn = args.wan_root / "wan" / "modules" / "attention.py"
+    if attn.exists():
+        print(f"SDPA fallback for flash_attention applied: {patch_flash_fallback(attn)}")
     init = args.wan_root / "wan" / "__init__.py"
     if init.exists():
         print(f"made {patch_package_init(init)} Wan2.2 pipeline import(s) optional")
