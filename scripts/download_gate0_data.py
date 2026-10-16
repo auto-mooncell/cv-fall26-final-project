@@ -110,6 +110,7 @@ def main() -> int:
     rows = {r["edit_type"]: r for r in table.to_pylist()}
     for case_id, edit_type in (("P09", "delete"), ("P10", "move"), ("P11", "scale"), ("P12", "mass")):
         cases.append(causal_case(case_id, rows[edit_type]))
+    cases.sort(key=lambda item: item["case_id"])
     real = [{
         "case_id": f"R{i:02d}", "status": "planned_self_capture", "source": "project-owned capture",
         "license": "project-owned; release only after capture consent and metadata record",
