@@ -66,26 +66,54 @@ def _trajectory_arrays(pred: Any, gt: Any) -> tuple[list[np.ndarray], list[np.nd
     return [np.asarray(pred, dtype=float)], [np.asarray(gt, dtype=float)]
 
 
-def trajectory_error(pred: Any, gt: Any) -> float:
-    """Mean Euclidean error over finite, time-aligned trajectory points."""
+def _trajectory_summary(pred: Any, gt: Any, *, strict: bool, missing_penalty: float) -> dict[str, float | int | bool]:
+    """Compute trajectory error without silently dropping frames or NaNs."""
 
     pred_list, gt_list = _trajectory_arrays(pred, gt)
     errors: list[float] = []
+    missing = 0
+    lost = 0
+    frames_pred = 0
+    frames_gt = 0
     for p, g in zip(pred_list, gt_list):
+        frames_pred = max(frames_pred, len(p))
+        frames_gt = max(frames_gt, len(g))
+        if len(p) != len(g) and strict:
+            raise ValueError(f"trajectory frame mismatch: pred={len(p)} gt={len(g)}")
         n = min(len(p), len(g))
-        if n == 0:
-            continue
+        if len(g) > n:
+            missing += len(g) - n
+            errors.extend([missing_penalty] * (len(g) - n))
         delta = p[:n] - g[:n]
-        valid = np.isfinite(delta).all(axis=-1)
-        if valid.any():
-            errors.extend(np.linalg.norm(delta[valid], axis=-1).tolist())
-    return float(np.mean(errors)) if errors else float("nan")
+        gt_present = np.isfinite(g[:n]).all(axis=-1)
+        pred_present = np.isfinite(p[:n]).all(axis=-1)
+        lost += int(np.logical_and(gt_present, ~pred_present).sum())
+        valid = np.logical_and(gt_present, pred_present)
+        errors.extend(np.linalg.norm(delta[valid], axis=-1).tolist())
+        errors.extend([missing_penalty] * int(np.logical_and(gt_present, ~pred_present).sum()))
+    total_gt = sum(len(g) for g in gt_list)
+    return {
+        "error": float(np.mean(errors)) if errors else float("nan"),
+        "frames_pred": frames_pred,
+        "frames_gt": frames_gt,
+        "frame_length_mismatch": frames_pred != frames_gt,
+        "missing_frames": missing,
+        "lost_frames": lost,
+        "lost_rate": float((missing + lost) / total_gt) if total_gt else 0.0,
+    }
+
+
+def trajectory_error(pred: Any, gt: Any, *, strict: bool = True, missing_penalty: float = 1.0) -> float:
+    """Mean trajectory error; strict mode raises instead of truncating."""
+
+    return float(_trajectory_summary(pred, gt, strict=strict, missing_penalty=missing_penalty)["error"])
 
 
 def pes_score(pred_error: float, null_error: float) -> float:
     """VideoPhysEdit-style PES: `max(1 - TE_pred / TE_null, -1)`.
 
-    Assumption: `null_error` is the trajectory error of the no-intervention
+    TODO: verify this exact convention against the VideoPhysEdit PDF when
+    network access is available. Assumption: `null_error` is the trajectory error of the no-intervention
     rollout against the intervention GT. If the null denominator is zero, a
     perfect prediction receives 1 and any non-perfect prediction receives 0.
     """
@@ -109,25 +137,103 @@ def mask_iou(pred_mask: np.ndarray, gt_mask: np.ndarray) -> float:
     return _iou(_as_bool_mask(pred_mask), _as_bool_mask(gt_mask))
 
 
+def _normalized_video(video: np.ndarray) -> np.ndarray:
+    value = np.asarray(video, dtype=np.float32)
+    if value.ndim != 4:
+        raise ValueError("video must have shape (T,H,W,C)")
+    return value / 255.0 if value.size and value.max() > 1.5 else value
+
+
+def _box_blur(video: np.ndarray, radius: int = 1) -> np.ndarray:
+    if radius <= 0:
+        return video.astype(np.float32, copy=False)
+    padded = np.pad(video, ((0, 0), (radius, radius), (radius, radius), (0, 0)), mode="edge")
+    result = np.zeros_like(video, dtype=np.float32)
+    count = (2 * radius + 1) ** 2
+    for dy in range(2 * radius + 1):
+        for dx in range(2 * radius + 1):
+            result += padded[:, dy:dy + video.shape[1], dx:dx + video.shape[2]]
+    return result / count
+
+
+def robust_change(video_a: np.ndarray, video_b: np.ndarray, threshold: float = 0.04, min_neighbors: int = 2) -> np.ndarray:
+    """Robust change map for generated paired videos.
+
+    Videos are normalized, box-blurred before comparison, and cleaned by a
+    3x3 temporal-frame-wise majority filter. The default threshold is about
+    10/255, deliberately above small codec/noise fluctuations.
+    """
+
+    x, y = _normalized_video(video_a), _normalized_video(video_b)
+    if x.shape != y.shape:
+        raise ValueError("paired videos must have matching shapes")
+    distance = np.sqrt(np.mean((_box_blur(x) - _box_blur(y)) ** 2, axis=-1))
+    raw = distance > threshold
+    padded = np.pad(raw, ((0, 0), (1, 1), (1, 1)), mode="constant")
+    neighbors = sum(padded[:, dy:dy + raw.shape[1], dx:dx + raw.shape[2]]
+                    for dy in range(3) for dx in range(3))
+    return neighbors >= min_neighbors
+
+
 def _changed(video: np.ndarray, no_intervention: np.ndarray, threshold: float) -> np.ndarray:
+    """Compatibility alias; use robust_change for generated video pairs."""
+
     x, y = np.asarray(video, dtype=float), np.asarray(no_intervention, dtype=float)
     if x.shape != y.shape or x.ndim != 4:
         raise ValueError("videos must have matching (T,H,W,C) shapes")
-    return np.max(np.abs(x - y), axis=-1) > threshold
+    return robust_change(x, y, threshold=threshold / 255.0 if threshold > 1.5 else threshold)
 
 
 def cf_effect_iou(pred: np.ndarray, gt: np.ndarray, no_intervention: np.ndarray, threshold: float = 1.0) -> float:
-    """IoU of pixels that change under the intervention (CF-Effect)."""
+    """Deprecated pixel-reference alias; prefer paired_cf_effect_iou."""
 
-    return _iou(_changed(pred, no_intervention, threshold), _changed(gt, no_intervention, threshold))
+    return paired_cf_effect_iou(pred, no_intervention, gt, no_intervention, threshold=threshold / 255.0)
 
 
 def cf_preserve_iou(pred: np.ndarray, gt: np.ndarray, no_intervention: np.ndarray, threshold: float = 1.0) -> float:
-    """IoU of pixels that remain unchanged under the paired intervention."""
+    """Deprecated pixel-reference alias; prefer paired_cf_preserve_iou."""
 
-    pred_preserved = ~_changed(pred, no_intervention, threshold)
-    gt_preserved = ~_changed(gt, no_intervention, threshold)
-    return _iou(pred_preserved, gt_preserved)
+    return paired_cf_preserve_iou(pred, no_intervention, gt, no_intervention, threshold=threshold / 255.0)
+
+
+def region_cf_effect_iou(pred_mask: np.ndarray, gt_mask: np.ndarray, no_mask: np.ndarray,
+                         pred_no_mask: np.ndarray | None = None) -> float:
+    """Object/region CF-Effect using tracked masks (Gate 0 definition).
+
+    Assumption: when only one generated rollout is available, `no_mask` is the
+    paired no-intervention GT/object track. With a model-generated paired
+    rollout, pass its no-intervention mask instead.
+    """
+
+    pred_reference = pred_no_mask if pred_no_mask is not None else no_mask
+    pred_change = np.logical_xor(_as_bool_mask(pred_mask), _as_bool_mask(pred_reference))
+    gt_change = np.logical_xor(_as_bool_mask(gt_mask), _as_bool_mask(no_mask))
+    return _iou(pred_change, gt_change)
+
+
+def region_cf_preserve_iou(pred_mask: np.ndarray, gt_mask: np.ndarray, no_mask: np.ndarray,
+                           pred_no_mask: np.ndarray | None = None) -> float:
+    pred_reference = pred_no_mask if pred_no_mask is not None else no_mask
+    pred_change = np.logical_xor(_as_bool_mask(pred_mask), _as_bool_mask(pred_reference))
+    gt_change = np.logical_xor(_as_bool_mask(gt_mask), _as_bool_mask(no_mask))
+    return _iou(~pred_change, ~gt_change)
+
+
+def paired_cf_effect_iou(pred_intervention: np.ndarray, pred_no_intervention: np.ndarray,
+                         gt_intervention: np.ndarray, gt_no_intervention: np.ndarray,
+                         *, threshold: float = 0.04) -> float:
+    """CF-Effect from model's same-seed intervention/no-intervention pair."""
+
+    return _iou(robust_change(pred_intervention, pred_no_intervention, threshold),
+                robust_change(gt_intervention, gt_no_intervention, threshold))
+
+
+def paired_cf_preserve_iou(pred_intervention: np.ndarray, pred_no_intervention: np.ndarray,
+                           gt_intervention: np.ndarray, gt_no_intervention: np.ndarray,
+                           *, threshold: float = 0.04) -> float:
+    pred_change = robust_change(pred_intervention, pred_no_intervention, threshold)
+    gt_change = robust_change(gt_intervention, gt_no_intervention, threshold)
+    return _iou(~pred_change, ~gt_change)
 
 
 def first_contact_time(contact: np.ndarray | None) -> int | None:
@@ -137,13 +243,22 @@ def first_contact_time(contact: np.ndarray | None) -> int | None:
     return int(indices[0]) if len(indices) else None
 
 
-def contact_time_error(pred_contact: np.ndarray | None, gt_contact: np.ndarray | None) -> float:
+def contact_time_error(pred_contact: np.ndarray | None, gt_contact: np.ndarray | None,
+                       *, horizon: int | None = None) -> float:
     p, g = first_contact_time(pred_contact), first_contact_time(gt_contact)
     if p is None and g is None:
         return 0.0
     if p is None or g is None:
-        return float("inf")
+        if horizon is None:
+            horizon = max(len(pred_contact) if pred_contact is not None else 0,
+                          len(gt_contact) if gt_contact is not None else 0, 1)
+        return float(horizon)
     return float(abs(p - g))
+
+
+def contact_missed(pred_contact: np.ndarray | None, gt_contact: np.ndarray | None) -> bool:
+    p, g = first_contact_time(pred_contact), first_contact_time(gt_contact)
+    return (p is None) != (g is None)
 
 
 def unaffected_fidelity(pred: np.ndarray, gt: np.ndarray, unaffected_mask: np.ndarray) -> float:
@@ -170,28 +285,54 @@ def evaluate_rollout(
     null_trajectory: Any,
     pred_mask: np.ndarray | None = None,
     gt_mask: np.ndarray | None = None,
+    gt_no_mask: np.ndarray | None = None,
+    pred_no_mask: np.ndarray | None = None,
+    pred_no_intervention_video: np.ndarray | None = None,
     affected_mask: np.ndarray | None = None,
     pred_contact: np.ndarray | None = None,
     gt_contact: np.ndarray | None = None,
     unaffected_mask: np.ndarray | None = None,
     threshold: float = 1.0,
 ) -> dict[str, float | int | None]:
-    """Compute all Gate 0 metrics for one paired rollout."""
+    """Compute Gate 0 region metrics and optional paired-video metrics.
 
-    pred_error = trajectory_error(pred_trajectory, gt_trajectory)
-    null_error = trajectory_error(null_trajectory, gt_trajectory)
+    Region metrics are preferred for Gate 0. Paired metrics are preferred for
+    future verifier/RL use because the model's own same-seed rendering bias is
+    shared by both rollouts.
+    """
+
+    pred_summary = _trajectory_summary(pred_trajectory, gt_trajectory, strict=False, missing_penalty=1.0)
+    null_summary = _trajectory_summary(null_trajectory, gt_trajectory, strict=False, missing_penalty=1.0)
+    pred_error = float(pred_summary["error"])
+    null_error = float(null_summary["error"])
+    horizon = int(pred_video.shape[0])
     result: dict[str, float | int | None] = {
         "trajectory_error": pred_error,
         "null_trajectory_error": null_error,
         "pes": pes_score(pred_error, null_error),
-        "contact_time_error": contact_time_error(pred_contact, gt_contact),
+        "frames_pred": int(pred_summary["frames_pred"]),
+        "frames_gt": int(pred_summary["frames_gt"]),
+        "frame_length_mismatch": bool(pred_summary["frame_length_mismatch"]),
+        "trajectory_missing_frames": int(pred_summary["missing_frames"]),
+        "trajectory_lost_frames": int(pred_summary["lost_frames"]),
+        "trajectory_lost_rate": float(pred_summary["lost_rate"]),
+        "contact_time_error": contact_time_error(pred_contact, gt_contact, horizon=horizon),
+        "contact_missed": contact_missed(pred_contact, gt_contact),
         "contact_time_pred": first_contact_time(pred_contact),
         "contact_time_gt": first_contact_time(gt_contact),
-        "cf_effect_iou": cf_effect_iou(pred_video, gt_intervention_video, gt_no_intervention_video, threshold),
-        "cf_preserve_iou": cf_preserve_iou(pred_video, gt_intervention_video, gt_no_intervention_video, threshold),
     }
     if pred_mask is not None and gt_mask is not None:
         result["mask_iou"] = mask_iou(pred_mask, gt_mask)
+        if gt_no_mask is not None:
+            result["region_cf_effect_iou"] = region_cf_effect_iou(pred_mask, gt_mask, gt_no_mask, pred_no_mask)
+            result["region_cf_preserve_iou"] = region_cf_preserve_iou(pred_mask, gt_mask, gt_no_mask, pred_no_mask)
+    if pred_no_intervention_video is not None:
+        result["paired_cf_effect_iou"] = paired_cf_effect_iou(
+            pred_video, pred_no_intervention_video, gt_intervention_video, gt_no_intervention_video,
+            threshold=threshold / 255.0 if threshold > 1.5 else threshold)
+        result["paired_cf_preserve_iou"] = paired_cf_preserve_iou(
+            pred_video, pred_no_intervention_video, gt_intervention_video, gt_no_intervention_video,
+            threshold=threshold / 255.0 if threshold > 1.5 else threshold)
     if affected_mask is not None:
         # Keep the supplied affected-region contract auditable even when the
         # pixel-difference verifier is used for CF-Effect/CF-Preserve.

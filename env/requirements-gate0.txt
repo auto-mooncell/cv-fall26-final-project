@@ -1,0 +1,15 @@
+# Gate 0 evaluation environment. Install in the project-local venv only.
+# Torch is intentionally not pinned here: the existing CUDA image must be
+# selected first, then its compatible torch build is recorded in runs/.
+numpy==1.26.4
+scipy==1.13.1
+Pillow==10.4.0
+opencv-python-headless==4.10.0.84
+av==12.3.0
+pybullet==3.2.7
+
+# SAM2 and CoTracker are source installs, not stable PyPI dependencies. Their
+# exact upstream commit must be filled after network audit; the pending script
+# refuses to guess an unverified revision.
+# SAM2_REPO_COMMIT=TO_BE_FILLED_FROM_OFFICIAL_REPOSITORY
+# COTRACKER_REPO_COMMIT=TO_BE_FILLED_FROM_OFFICIAL_REPOSITORY
