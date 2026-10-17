@@ -66,7 +66,12 @@ def main():
     ap.add_argument("--seeds", type=int, nargs="+", default=[42])
     ap.add_argument("--steps", type=int, default=30)
     ap.add_argument("--no-zero-shot", action="store_true")
+    ap.add_argument("--mask-mode", choices=("full", "oracle"), default="full",
+                    help="full: mask = whole frames >= t_e; oracle: mask = GT-changed region (dilated) + pasted object "
+                         "(upper bound, uses GT)")
+    ap.add_argument("--skip-paste-only", action="store_true")
     a = ap.parse_args()
+    suffix = "" if a.mask_mode == "full" else "_oracle"
     manifest = json.loads((EVAL / "benchmark_manifest.json").read_text())
     edits = [e for e in manifest["edits"] if e["edit_kind"] == "ADD"]
 
@@ -82,19 +87,30 @@ def main():
         t_e = int(e.get("applies_from_frame") or 0)
         paste, mask = build_paste(src, tgt, t_e)
         out = lambda name: EVAL / "predictions" / name / "videos" / e["scene"] / f"{e['case_id']}.mp4"
-        write(out("paste_only"), paste)
+        if not a.skip_paste_only:
+            write(out("paste_only"), paste)
         small, t_small = down(paste, t_e)
+        if a.mask_mode == "oracle":
+            src_small, _ = down(src, t_e)
+            tgt_small, _ = down(tgt, t_e)
+            region = np.abs(tgt_small.astype(np.int16) - src_small.astype(np.int16)).max(-1) > 25
+            region |= np.abs(small.astype(np.int16) - src_small.astype(np.int16)).max(-1) > 25  # pasted object
+            region = np.stack([cv2.dilate(r.astype(np.uint8), np.ones((15, 15), np.uint8)) for r in region]).astype(bool)
+            region[:t_small] = False
         for name, lora in variants:
             if lora is not None:
                 pipe.load_lora_weights(lora, weight_name="pytorch_lora_weights.safetensors", adapter_name="insert")
             video = [Image.fromarray(f) for f in small]
-            m = [Image.fromarray(np.full((H, W), 255 if t >= t_small else 0, np.uint8)) for t in range(T)]
+            if a.mask_mode == "oracle":
+                m = [Image.fromarray(region[t].astype(np.uint8) * 255) for t in range(T)]
+            else:
+                m = [Image.fromarray(np.full((H, W), 255 if t >= t_small else 0, np.uint8)) for t in range(T)]
             for seed in a.seeds:
                 gen = pipe(video=video, mask=m, prompt=PROMPT, negative_prompt="", height=H, width=W, num_frames=T,
                            num_inference_steps=a.steps, guidance_scale=5.0,
                            generator=torch.Generator("cuda").manual_seed(seed), output_type="np").frames[0]
                 gen = (np.clip(gen, 0, 1) * 255).round().astype(np.uint8)
-                tag = name if len(a.seeds) == 1 else f"{name}_s{seed}"
+                tag = (name if len(a.seeds) == 1 else f"{name}_s{seed}") + suffix
                 write(out(tag), up(gen, src.shape[0], (src.shape[2], src.shape[1])))
             if lora is not None:
                 pipe.unload_lora_weights()
