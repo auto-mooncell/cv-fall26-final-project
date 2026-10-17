@@ -153,7 +153,7 @@ def main():
             gen_u8 = (np.clip(gen, 0, 1) * 255).round().astype(np.uint8)
             out_mp4 = a.out / "val" / vdir.name / f"{f.stem}.mp4"
             out_mp4.parent.mkdir(parents=True, exist_ok=True)
-            export_to_video(list(gen_u8), str(out_mp4), fps=12)
+            export_to_video(list(np.clip(gen, 0, 1)), str(out_mp4), fps=12)  # expects floats in [0, 1]
             row = {"split": vdir.name, "pair": f.stem, "kind": meta["kind"], "t_e": t_e,
                    "psnr_gen_target_after": psnr(gen_u8[t_e:], target[t_e:]),
                    "psnr_cond_target_after": psnr(cond[t_e:], target[t_e:]),

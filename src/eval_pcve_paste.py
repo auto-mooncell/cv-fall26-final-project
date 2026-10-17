@@ -81,7 +81,7 @@ def main():
         small, t_small = down(paste, t_e)
         for name, lora in variants:
             if lora is not None:
-                pipe.load_lora_weights(lora, adapter_name="insert")
+                pipe.load_lora_weights(lora, weight_name="pytorch_lora_weights.safetensors", adapter_name="insert")
             video = [Image.fromarray(f) for f in small]
             m = [Image.fromarray(np.full((H, W), 255 if t >= t_small else 0, np.uint8)) for t in range(T)]
             gen = pipe(video=video, mask=m, prompt=PROMPT, negative_prompt="", height=H, width=W, num_frames=T,
