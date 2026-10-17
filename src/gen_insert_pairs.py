@@ -12,6 +12,10 @@ consequence; a sample is kept only if some pre-existing object's trajectory move
 trajectory by more than `--min-effect` metres. Insertion kinds: ball, box, plank (training mechanisms)
 and stroke (a bent polyline barrier made of thin segments; held out for testing).
 
+With --real-textures DIR (v3, implies --randomize) most objects, insertions and half of the floors carry a
+real-image crop from DIR (src/build_texture_bank.py), so an object's look is specific to the clip and the
+editor can only reproduce it by copying it from the input, not by drawing from a synthetic palette.
+
 Usage: gen_insert_pairs.py --out DIR --start 0 --count 100 --kinds ball,box,plank [--workers 8]
 """
 from __future__ import annotations
@@ -33,6 +37,7 @@ PALETTE = [(220, 60, 50), (40, 120, 220), (240, 200, 40), (60, 180, 90), (170, 8
 
 
 RANDOMIZE = False  # set per worker from --randomize (appearance domain randomisation, v1)
+TEXTURES: list[str] = []  # set per worker from --real-textures (v3)
 
 
 def color(rng):
@@ -41,6 +46,19 @@ def color(rng):
         r, g, b = colorsys.hsv_to_rgb(float(rng.random()), float(rng.uniform(0.2, 1.0)), float(rng.uniform(0.15, 1.0)))
         return [r, g, b, 1.0]
     return [c / 255 for c in PALETTE[rng.integers(len(PALETTE))]] + [1.0]
+
+
+def skin(rng, o: dict, p_tex: float = 0.7) -> dict:
+    """With --real-textures, give object spec `o` a real-image texture (white base colour) with prob p_tex."""
+    if TEXTURES and rng.random() < p_tex:
+        o["texture"] = TEXTURES[int(rng.integers(len(TEXTURES)))]
+        o["rgba"] = [1.0, 1.0, 1.0, 1.0]
+    return o
+
+
+def apply_texture(body: int, spec: dict) -> None:
+    if spec.get("texture"):
+        p.changeVisualShape(body, -1, textureUniqueId=p.loadTexture(spec["texture"]), rgbaColor=[1, 1, 1, 1])
 
 
 def make_texture(rng, path: Path) -> None:
@@ -90,17 +108,17 @@ def scene_spec(rng):
         r = float(rng.uniform(0.08, 0.14))
         x, y = float(rng.uniform(-1.2, -0.6)), float(rng.uniform(-0.6, 0.6))
         speed, ang = float(rng.uniform(1.4, 2.4)), float(rng.uniform(-0.35, 0.35))
-        objs.append({"kind": "ball", "r": r, "pos": [x, y, r], "vel": [speed * math.cos(ang), speed * math.sin(ang), 0],
-                     "rgba": color(rng), "mass": 1.0})
+        objs.append(skin(rng, {"kind": "ball", "r": r, "pos": [x, y, r], "vel": [speed * math.cos(ang), speed * math.sin(ang), 0],
+                               "rgba": color(rng), "mass": 1.0}))
     for _ in range(int(rng.integers(1, 3))):
         if rng.random() < 0.5:
             r = float(rng.uniform(0.08, 0.13))
-            objs.append({"kind": "ball", "r": r, "pos": [float(rng.uniform(0.2, 1.0)), float(rng.uniform(-0.7, 0.7)), r],
-                         "vel": [0, 0, 0], "rgba": color(rng), "mass": 1.0})
+            objs.append(skin(rng, {"kind": "ball", "r": r, "pos": [float(rng.uniform(0.2, 1.0)), float(rng.uniform(-0.7, 0.7)), r],
+                                   "vel": [0, 0, 0], "rgba": color(rng), "mass": 1.0}))
         else:
             h = [float(rng.uniform(0.06, 0.12))] * 3
-            objs.append({"kind": "box", "half": h, "pos": [float(rng.uniform(0.2, 1.0)), float(rng.uniform(-0.7, 0.7)), h[2]],
-                         "yaw": float(rng.uniform(0, math.pi)), "vel": [0, 0, 0], "rgba": color(rng), "mass": 0.8})
+            objs.append(skin(rng, {"kind": "box", "half": h, "pos": [float(rng.uniform(0.2, 1.0)), float(rng.uniform(-0.7, 0.7)), h[2]],
+                                   "yaw": float(rng.uniform(0, math.pi)), "vel": [0, 0, 0], "rgba": color(rng), "mass": 0.8}))
     cam = {"yaw": float(rng.uniform(-30, 30)), "pitch": float(rng.uniform(-45, -30)), "dist": float(rng.uniform(2.6, 3.2)),
            "fov": 50.0}
     spec = {"objects": objs, "camera": cam}
@@ -129,6 +147,7 @@ def build(spec):
             b = make_sphere(o["r"], o["pos"], o["rgba"], o["mass"])
         else:
             b = make_box(o["half"], o["pos"], o["rgba"], o["mass"], o.get("yaw", 0.0))
+        apply_texture(b, o)
         p.resetBaseVelocity(b, o["vel"], [0, 0, 0])
         ids.append(b)
     return ids
@@ -138,19 +157,22 @@ def insert_object(ins):
     """Create the intervention body/bodies; return their ids."""
     k = ins["kind"]
     if k == "ball":
-        return [make_sphere(ins["r"], ins["pos"], ins["rgba"], mass=ins["mass"])]
-    if k == "box":
-        return [make_box(ins["half"], ins["pos"], ins["rgba"], mass=ins["mass"], yaw=ins["yaw"])]
-    if k == "plank":
-        return [make_box(ins["half"], ins["pos"], ins["rgba"], mass=0.0, yaw=ins["yaw"])]  # static barrier
-    if k == "stroke":  # polyline of static thin segments
+        out = [make_sphere(ins["r"], ins["pos"], ins["rgba"], mass=ins["mass"])]
+    elif k == "box":
+        out = [make_box(ins["half"], ins["pos"], ins["rgba"], mass=ins["mass"], yaw=ins["yaw"])]
+    elif k == "plank":
+        out = [make_box(ins["half"], ins["pos"], ins["rgba"], mass=0.0, yaw=ins["yaw"])]  # static barrier
+    elif k == "stroke":  # polyline of static thin segments
         out = []
         for (x0, y0), (x1, y1) in zip(ins["points"][:-1], ins["points"][1:]):
             length = math.hypot(x1 - x0, y1 - y0)
             out.append(make_box([length / 2, 0.025, 0.06], [(x0 + x1) / 2, (y0 + y1) / 2, 0.06], ins["rgba"],
                                 mass=0.0, yaw=math.atan2(y1 - y0, x1 - x0)))
-        return out
-    raise ValueError(k)
+    else:
+        raise ValueError(k)
+    for b in out:
+        apply_texture(b, ins)
+    return out
 
 
 def camera(spec):
@@ -199,36 +221,39 @@ def sample_insertion(kind, rng, src_traj, spec, t_e):
     heading = src_traj[min(t_c + 1, T - 1), a, :2] - src_traj[max(t_c - 1, 0), a, :2]
     yaw = math.atan2(heading[1], heading[0]) + math.pi / 2 + float(rng.uniform(-0.6, 0.6))
     x += float(rng.normal(0, 0.05)); y += float(rng.normal(0, 0.05))
-    rgba = color(rng)
+    look = skin(rng, {"rgba": color(rng)})  # rgba, plus a real-image texture with --real-textures
     if kind == "ball":
         r = float(rng.uniform(0.08, 0.14))
-        return {"kind": kind, "r": r, "pos": [x, y, r], "rgba": rgba, "mass": float(rng.uniform(0.5, 3.0))}
+        return {"kind": kind, "r": r, "pos": [x, y, r], **look, "mass": float(rng.uniform(0.5, 3.0))}
     if kind == "box":
         h = [float(rng.uniform(0.07, 0.14))] * 3
-        return {"kind": kind, "half": h, "pos": [x, y, h[2]], "rgba": rgba, "yaw": yaw, "mass": float(rng.uniform(0.5, 4.0))}
+        return {"kind": kind, "half": h, "pos": [x, y, h[2]], **look, "yaw": yaw, "mass": float(rng.uniform(0.5, 4.0))}
     if kind == "plank":
         half = [float(rng.uniform(0.25, 0.45)), 0.03, 0.06]
-        return {"kind": kind, "half": half, "pos": [x, y, 0.06], "rgba": rgba, "yaw": yaw}
+        return {"kind": kind, "half": half, "pos": [x, y, 0.06], **look, "yaw": yaw}
     if kind == "stroke":  # bent 3-segment barrier centred on the path point
         pts, ang = [], yaw - math.pi / 2
         for s in (-1.5, -0.5, 0.5, 1.5):
             bend = float(rng.uniform(-0.12, 0.12))
             pts.append((x + 0.18 * s * math.cos(ang) + bend * -math.sin(ang), y + 0.18 * s * math.sin(ang) + bend * math.cos(ang)))
-        return {"kind": kind, "points": pts, "rgba": rgba}
+        return {"kind": kind, "points": pts, **look}
     raise ValueError(kind)
 
 
 def make_pair(args_tuple):
-    global RANDOMIZE
-    idx, out_dir, kinds, min_effect, base_seed, randomize = args_tuple
-    RANDOMIZE = randomize
+    global RANDOMIZE, TEXTURES
+    idx, out_dir, kinds, min_effect, base_seed, randomize, textures = args_tuple
+    RANDOMIZE = randomize or bool(textures)
+    TEXTURES = sorted(str(t) for t in Path(textures).glob("*.png")) if textures else []
     rng = np.random.default_rng(base_seed + idx)
     tex = Path(out_dir) / f".tex_{idx:05d}.png"
     p.connect(p.DIRECT)
     try:
         for attempt in range(25):
             spec = scene_spec(rng)
-            if RANDOMIZE:
+            if TEXTURES and rng.random() < 0.5:
+                spec["floor_texture"] = TEXTURES[int(rng.integers(len(TEXTURES)))]
+            elif RANDOMIZE:
                 make_texture(rng, tex)
                 spec["floor_texture"] = str(tex)
             kind = kinds[int(rng.integers(len(kinds)))]
@@ -264,9 +289,11 @@ def main():
     ap.add_argument("--seed", type=int, default=20261017)
     ap.add_argument("--workers", type=int, default=1)
     ap.add_argument("--randomize", action="store_true", help="appearance domain randomisation (v1)")
+    ap.add_argument("--real-textures", type=Path, default=None, help="texture bank dir (v3; implies --randomize)")
     a = ap.parse_args()
     a.out.mkdir(parents=True, exist_ok=True)
-    jobs = [(i, str(a.out), a.kinds.split(","), a.min_effect, a.seed, a.randomize) for i in range(a.start, a.start + a.count)]
+    jobs = [(i, str(a.out), a.kinds.split(","), a.min_effect, a.seed, a.randomize,
+             str(a.real_textures) if a.real_textures else None) for i in range(a.start, a.start + a.count)]
     with mp.Pool(a.workers) as pool:
         rows = list(pool.imap_unordered(make_pair, jobs))
     rows.sort(key=lambda r: r["idx"])

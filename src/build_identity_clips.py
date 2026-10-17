@@ -46,6 +46,7 @@ def main():
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--start", type=int, default=50000)
     ap.add_argument("--seed", type=int, default=7)
+    ap.add_argument("--overlap", action="store_true", help="half-overlapping windows (about 2x clips, v3)")
     a = ap.parse_args()
     a.out.mkdir(parents=True, exist_ok=True)
     rng = np.random.default_rng(a.seed)
@@ -53,7 +54,7 @@ def main():
     for seq in sorted(p for p in CO3D.glob("*/*") if p.is_dir()):
         imgs = sorted((seq / "images").glob("*.jpg"))
         stride = 2  # ~200 frames -> windows of 49 frames at stride 2 (~98 source frames each)
-        for s0 in range(0, len(imgs) - stride * (T - 1), stride * T):
+        for s0 in range(0, len(imgs) - stride * (T - 1), stride * T // (2 if a.overlap else 1)):
             frames = np.stack([fit(cv2.imread(str(imgs[s0 + stride * i]))[..., ::-1]) for i in range(T)])
             save(a.out, idx, frames, f"co3d/{seq.parent.name}/{seq.name}@{s0}", rng)
             rows.append({"idx": idx, "source": f"co3d/{seq.parent.name}/{seq.name}@{s0}"}); idx += 1
@@ -64,7 +65,7 @@ def main():
             video = np.asarray(item["video"])
             if video.shape[0] < T:
                 continue
-            for s0 in range(0, video.shape[0] - T + 1, T):
+            for s0 in range(0, video.shape[0] - T + 1, T // (2 if a.overlap else 1)):
                 frames = np.stack([fit(np.ascontiguousarray(video[s0 + i])) for i in range(T)])
                 save(a.out, idx, frames, f"davis/{name}@{s0}", rng)
                 rows.append({"idx": idx, "source": f"davis/{name}@{s0}"}); idx += 1
