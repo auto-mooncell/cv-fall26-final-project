@@ -45,6 +45,7 @@ def main() -> None:
     p.add_argument("--out", type=Path, default=ROOT / "runs/pcve_eval_root")
     p.add_argument("--baseline", action="append", default=[],
                    help="name=dir holding simulator.<Pxx>.mp4 predictions (repeatable)")
+    p.add_argument("--all-add", action="store_true", help="include every ADD task of the benchmark")
     a = p.parse_args()
 
     full = json.loads((LOCAL / "benchmark_manifest.json").read_text())
@@ -53,10 +54,19 @@ def main() -> None:
     by_key = {(e["scene"], e["case_id"]): e for e in full["edits"]}
 
     edits, mapping = [], {}
+    selected = []
     for pid, case in sorted(ours.items()):
         _, scene, _, case_id = Path(case["asset_id"]).parts  # scenes/<scene>/cases/<case_id>
+        selected.append((pid, scene, case_id))
+    if a.all_add:  # the paper's full Add subset (7 tasks); extra ones get ids X01.. and no Gate 0 baseline videos
+        have = {(s, c) for _, s, c in selected}
+        extra = sorted((e["scene"], e["case_id"]) for e in full["edits"] if e["edit_kind"] == "ADD" and (e["scene"], e["case_id"]) not in have)
+        selected += [(f"X{i + 1:02d}", s, c) for i, (s, c) in enumerate(extra)]
+    for pid, scene, case_id in selected:
         edit = by_key[(scene, case_id)]
         for key in ("source_video", "edited_video", "ground_truth"):
+            if not local_path(edit[key]).exists():
+                fetch_from_hub(edit[key], local_path(edit[key]))
             link(a.out / edit[key], local_path(edit[key]))
         # The physics scorer also reads the *source* case's ground truth (PhysicsScorer._plan).
         base_rel = f"scenes/{scene}/cases/{edit['source_case_id']}/ground_truth_transforms.json"

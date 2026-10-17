@@ -32,8 +32,38 @@ PALETTE = [(220, 60, 50), (40, 120, 220), (240, 200, 40), (60, 180, 90), (170, 8
            (240, 140, 40), (30, 30, 30), (230, 230, 230), (120, 70, 40), (0, 170, 170)]
 
 
+RANDOMIZE = False  # set per worker from --randomize (appearance domain randomisation, v1)
+
+
 def color(rng):
+    if RANDOMIZE:
+        import colorsys
+        r, g, b = colorsys.hsv_to_rgb(float(rng.random()), float(rng.uniform(0.2, 1.0)), float(rng.uniform(0.15, 1.0)))
+        return [r, g, b, 1.0]
     return [c / 255 for c in PALETTE[rng.integers(len(PALETTE))]] + [1.0]
+
+
+def make_texture(rng, path: Path) -> None:
+    """Random floor texture: checker, stripes, smooth noise or flat, with random colours and scale."""
+    import cv2
+    n = 256
+    c1 = (rng.random(3) * 255).astype(np.float32)
+    c2 = (rng.random(3) * 255).astype(np.float32)
+    yy, xx = np.mgrid[:n, :n]
+    kind = int(rng.integers(4))
+    if kind == 0:
+        k = int(rng.choice([8, 16, 32, 64]))
+        t = ((xx // k + yy // k) % 2)[..., None].astype(np.float32)
+    elif kind == 1:
+        k = int(rng.choice([6, 12, 24, 48])); ang = rng.uniform(0, np.pi)
+        t = ((np.cos(ang) * xx + np.sin(ang) * yy) // k % 2)[..., None].astype(np.float32)
+    elif kind == 2:
+        g = rng.random((int(rng.integers(4, 32)),) * 2).astype(np.float32)
+        t = cv2.resize(g, (n, n), interpolation=cv2.INTER_CUBIC)[..., None].clip(0, 1)
+    else:
+        t = np.zeros((n, n, 1), np.float32) + rng.random() * 0.2
+    img = c1 * (1 - t) + c2 * t + rng.normal(0, rng.uniform(0, 12), (n, n, 3))
+    cv2.imwrite(str(path), img.clip(0, 255).astype(np.uint8))
 
 
 def make_sphere(r, pos, rgba, mass=1.0, restitution=0.6):
@@ -71,8 +101,17 @@ def scene_spec(rng):
             h = [float(rng.uniform(0.06, 0.12))] * 3
             objs.append({"kind": "box", "half": h, "pos": [float(rng.uniform(0.2, 1.0)), float(rng.uniform(-0.7, 0.7)), h[2]],
                          "yaw": float(rng.uniform(0, math.pi)), "vel": [0, 0, 0], "rgba": color(rng), "mass": 0.8})
-    cam = {"yaw": float(rng.uniform(-30, 30)), "pitch": float(rng.uniform(-45, -30)), "dist": float(rng.uniform(2.6, 3.2))}
-    return {"objects": objs, "camera": cam}
+    cam = {"yaw": float(rng.uniform(-30, 30)), "pitch": float(rng.uniform(-45, -30)), "dist": float(rng.uniform(2.6, 3.2)),
+           "fov": 50.0}
+    spec = {"objects": objs, "camera": cam}
+    if RANDOMIZE:
+        cam["fov"] = float(rng.uniform(40, 62))
+        cam["pitch"] = float(rng.uniform(-55, -28))
+        spec["light"] = {"dir": [float(rng.uniform(-1, 1)), float(rng.uniform(-1, 1)), float(rng.uniform(0.6, 2.0))],
+                         "color": [float(x) for x in rng.uniform(0.75, 1.0, 3)],
+                         "ambient": float(rng.uniform(0.3, 0.8)), "diffuse": float(rng.uniform(0.3, 0.8)),
+                         "specular": float(rng.uniform(0.0, 0.4))}
+    return spec
 
 
 def build(spec):
@@ -82,6 +121,8 @@ def build(spec):
     p.setAdditionalSearchPath(pybullet_data.getDataPath())
     plane = p.loadURDF("plane.urdf")
     p.changeDynamics(plane, -1, lateralFriction=0.5, restitution=0.5)
+    if spec.get("floor_texture"):
+        p.changeVisualShape(plane, -1, textureUniqueId=p.loadTexture(spec["floor_texture"]), rgbaColor=[1, 1, 1, 1])
     ids = []
     for o in spec["objects"]:
         if o["kind"] == "ball":
@@ -115,8 +156,17 @@ def insert_object(ins):
 def camera(spec):
     c = spec["camera"]
     view = p.computeViewMatrixFromYawPitchRoll([0.0, 0.0, 0.0], c["dist"], c["yaw"], c["pitch"], 0, 2)
-    proj = p.computeProjectionMatrixFOV(50, W / H, 0.05, 20)
+    proj = p.computeProjectionMatrixFOV(c.get("fov", 50.0), W / H, 0.05, 20)
     return view, proj
+
+
+def render(spec, view, proj):
+    kw = {}
+    if "light" in spec:
+        L = spec["light"]
+        kw = dict(lightDirection=L["dir"], lightColor=L["color"], lightAmbientCoeff=L["ambient"],
+                  lightDiffuseCoeff=L["diffuse"], lightSpecularCoeff=L["specular"], shadow=1)
+    return p.getCameraImage(W, H, view, proj, renderer=p.ER_TINY_RENDERER, **kw)
 
 
 def rollout(spec, ins=None, t_e=0):
@@ -130,7 +180,7 @@ def rollout(spec, ins=None, t_e=0):
     for t in range(T):
         if ins is not None and t == t_e:
             ins_ids = insert_object(ins)
-        _, _, px, _, sg = p.getCameraImage(W, H, view, proj, renderer=p.ER_TINY_RENDERER)
+        _, _, px, _, sg = render(spec, view, proj)
         rgb[t] = np.asarray(px, np.uint8).reshape(H, W, 4)[..., :3]
         seg[t] = np.asarray(sg, np.int32).reshape(H, W)
         traj[t] = [p.getBasePositionAndOrientation(b)[0] for b in ids]
@@ -169,12 +219,18 @@ def sample_insertion(kind, rng, src_traj, spec, t_e):
 
 
 def make_pair(args_tuple):
-    idx, out_dir, kinds, min_effect, base_seed = args_tuple
+    global RANDOMIZE
+    idx, out_dir, kinds, min_effect, base_seed, randomize = args_tuple
+    RANDOMIZE = randomize
     rng = np.random.default_rng(base_seed + idx)
+    tex = Path(out_dir) / f".tex_{idx:05d}.png"
     p.connect(p.DIRECT)
     try:
         for attempt in range(25):
             spec = scene_spec(rng)
+            if RANDOMIZE:
+                make_texture(rng, tex)
+                spec["floor_texture"] = str(tex)
             kind = kinds[int(rng.integers(len(kinds)))]
             t_e = 0 if rng.random() < 0.4 else int(rng.integers(4, 17))
             src, _, src_traj, _ = rollout(spec)
@@ -195,6 +251,7 @@ def make_pair(args_tuple):
         return {"idx": idx, "failed": True}
     finally:
         p.disconnect()
+        tex.unlink(missing_ok=True)
 
 
 def main():
@@ -206,9 +263,10 @@ def main():
     ap.add_argument("--min-effect", type=float, default=0.15)
     ap.add_argument("--seed", type=int, default=20261017)
     ap.add_argument("--workers", type=int, default=1)
+    ap.add_argument("--randomize", action="store_true", help="appearance domain randomisation (v1)")
     a = ap.parse_args()
     a.out.mkdir(parents=True, exist_ok=True)
-    jobs = [(i, str(a.out), a.kinds.split(","), a.min_effect, a.seed) for i in range(a.start, a.start + a.count)]
+    jobs = [(i, str(a.out), a.kinds.split(","), a.min_effect, a.seed, a.randomize) for i in range(a.start, a.start + a.count)]
     with mp.Pool(a.workers) as pool:
         rows = list(pool.imap_unordered(make_pair, jobs))
     rows.sort(key=lambda r: r["idx"])

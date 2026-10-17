@@ -62,15 +62,20 @@ def up(frames, n, size):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--lora", type=Path, default=None)
+    ap.add_argument("--lora", action="append", default=[], help="NAME=PATH (repeatable); bare PATH -> vace13b_lora")
+    ap.add_argument("--seeds", type=int, nargs="+", default=[42])
     ap.add_argument("--steps", type=int, default=30)
+    ap.add_argument("--no-zero-shot", action="store_true")
     a = ap.parse_args()
     manifest = json.loads((EVAL / "benchmark_manifest.json").read_text())
     edits = [e for e in manifest["edits"] if e["edit_kind"] == "ADD"]
 
     from diffusers import WanVACEPipeline
     pipe = WanVACEPipeline.from_pretrained(ROOT / "weights/Wan2.1-VACE-1.3B-diffusers", torch_dtype=torch.bfloat16).to("cuda")
-    variants = [("vace13b_paste", None)] + ([("vace13b_lora", a.lora)] if a.lora else [])
+    variants = [] if a.no_zero_shot else [("vace13b_paste", None)]
+    for spec in a.lora:
+        name, path = spec.split("=", 1) if "=" in spec else ("vace13b_lora", spec)
+        variants.append((name, Path(path)))
     log = []
     for e in edits:
         src, tgt = read(EVAL / e["source_video"]), read(EVAL / e["edited_video"])
@@ -84,11 +89,13 @@ def main():
                 pipe.load_lora_weights(lora, weight_name="pytorch_lora_weights.safetensors", adapter_name="insert")
             video = [Image.fromarray(f) for f in small]
             m = [Image.fromarray(np.full((H, W), 255 if t >= t_small else 0, np.uint8)) for t in range(T)]
-            gen = pipe(video=video, mask=m, prompt=PROMPT, negative_prompt="", height=H, width=W, num_frames=T,
-                       num_inference_steps=a.steps, guidance_scale=5.0,
-                       generator=torch.Generator("cuda").manual_seed(42), output_type="np").frames[0]
-            gen = (np.clip(gen, 0, 1) * 255).round().astype(np.uint8)
-            write(out(name), up(gen, src.shape[0], (src.shape[2], src.shape[1])))
+            for seed in a.seeds:
+                gen = pipe(video=video, mask=m, prompt=PROMPT, negative_prompt="", height=H, width=W, num_frames=T,
+                           num_inference_steps=a.steps, guidance_scale=5.0,
+                           generator=torch.Generator("cuda").manual_seed(seed), output_type="np").frames[0]
+                gen = (np.clip(gen, 0, 1) * 255).round().astype(np.uint8)
+                tag = name if len(a.seeds) == 1 else f"{name}_s{seed}"
+                write(out(tag), up(gen, src.shape[0], (src.shape[2], src.shape[1])))
             if lora is not None:
                 pipe.unload_lora_weights()
         log.append({"case": e["case_id"], "t_e": t_e, "paste_pixels": int(mask.sum())})

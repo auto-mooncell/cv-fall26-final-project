@@ -75,7 +75,9 @@ def psnr(a: np.ndarray, b: np.ndarray) -> float:
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", required=True)
-    ap.add_argument("--train-dir", type=Path, required=True)
+    ap.add_argument("--train-dir", type=Path, nargs="+", required=True)
+    ap.add_argument("--mix", type=float, nargs="*", default=None,
+                    help="sampling weight per --train-dir (default: proportional to file count)")
     ap.add_argument("--val-dirs", type=Path, nargs="*", default=[])
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--steps", type=int, default=1500)
@@ -108,13 +110,16 @@ def main():
     n_vace = len(tr.config.vace_layers)
     scale = torch.ones(n_vace, device=device, dtype=dtype)
 
-    files = sorted(a.train_dir.glob("pair_*.npz"))
-    print(f"train pairs: {len(files)}", flush=True)
+    pools = [sorted(d.glob("pair_*.npz")) for d in a.train_dir]
+    weights = a.mix if a.mix else [len(p) for p in pools]
+    assert len(weights) == len(pools) and all(len(p) for p in pools)
+    print("train pools:", {str(d.name): (len(p), w) for d, p, w in zip(a.train_dir, pools, weights)}, flush=True)
     log = open(a.out / "train_log.jsonl", "a")
     tr.train()
     t0 = time.time()
     for step in range(1, a.steps + 1):
-        cond, target, _, t_e, _ = load_pair(random.choice(files))
+        pool = random.choices(pools, weights=weights)[0]
+        cond, target, _, t_e, _ = load_pair(random.choice(pool))
         ctx, x0 = encode(pipe, cond, target, t_e, device, dtype)
         u = torch.rand(1, device=device)
         sigma = a.shift * u / (1 + (a.shift - 1) * u)
