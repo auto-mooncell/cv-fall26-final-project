@@ -1,0 +1,100 @@
+"""Paste-conditioned evaluation on PCVE-RigidBench ADD cases.
+
+For each ADD case the inserted object's appearance and placement are taken from the ground-truth edited
+render at the execution frame t_e (mask = pixels that differ from the source at t_e, cleaned), and
+pasted into the source frames from t_e on -- the same "naive paste" interface the LoRA was trained on.
+Methods written as PCVE predictions (predictions/<name>/videos/<scene>/<case>.mp4):
+  paste_only        the naive paste itself (object appears, nothing reacts),
+  vace13b_paste     VACE-1.3B zero-shot with paste video + mask (frames >= t_e),
+  vace13b_lora      same with the LoRA from --lora.
+Generation runs at 480x272, 12 fps, 49 frames (training setting); outputs are resized to the source
+resolution and each frame is repeated twice to restore the 24 fps / 96-frame timeline of PCVE.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+
+import cv2
+import imageio.v3 as iio
+import numpy as np
+import torch
+from PIL import Image
+
+ROOT = Path("/path/to/project")
+EVAL = ROOT / "runs/pcve_eval_root"
+W, H, T = 480, 272, 49
+PROMPT = ("A realistic physics video. A new object is placed in the scene; the other objects keep their "
+          "original motion until they reach it, then collide with it or are blocked by it.")
+
+
+def read(path):
+    return np.stack(list(iio.imiter(path)))  # T H W 3 uint8
+
+
+def write(path, frames, fps=24):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    iio.imwrite(path, frames, fps=fps, codec="libx264", quality=8)
+
+
+def build_paste(src, tgt, t_e):
+    diff = np.abs(src[t_e].astype(np.int16) - tgt[t_e].astype(np.int16)).max(-1) > 25
+    diff = cv2.morphologyEx(diff.astype(np.uint8), cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+    diff = cv2.dilate(diff, np.ones((5, 5), np.uint8)).astype(bool)
+    paste = src.copy()
+    paste[t_e:][:, diff] = tgt[t_e][diff]
+    return paste, diff
+
+
+def down(frames, t_e):
+    """24 fps full-res -> 12 fps 480x272, 49 frames (pad by repeating the last frame)."""
+    idx = list(range(0, frames.shape[0], 2))[:T]
+    idx += [idx[-1]] * (T - len(idx))
+    small = np.stack([cv2.resize(frames[i], (W, H), interpolation=cv2.INTER_AREA) for i in idx])
+    return small, t_e // 2
+
+
+def up(frames, n, size):
+    big = np.stack([cv2.resize(f, size, interpolation=cv2.INTER_LINEAR) for f in frames])
+    return np.repeat(big, 2, axis=0)[:n]
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--lora", type=Path, default=None)
+    ap.add_argument("--steps", type=int, default=30)
+    a = ap.parse_args()
+    manifest = json.loads((EVAL / "benchmark_manifest.json").read_text())
+    edits = [e for e in manifest["edits"] if e["edit_kind"] == "ADD"]
+
+    from diffusers import WanVACEPipeline
+    pipe = WanVACEPipeline.from_pretrained(ROOT / "weights/Wan2.1-VACE-1.3B-diffusers", torch_dtype=torch.bfloat16).to("cuda")
+    variants = [("vace13b_paste", None)] + ([("vace13b_lora", a.lora)] if a.lora else [])
+    log = []
+    for e in edits:
+        src, tgt = read(EVAL / e["source_video"]), read(EVAL / e["edited_video"])
+        t_e = int(e.get("applies_from_frame") or 0)
+        paste, mask = build_paste(src, tgt, t_e)
+        out = lambda name: EVAL / "predictions" / name / "videos" / e["scene"] / f"{e['case_id']}.mp4"
+        write(out("paste_only"), paste)
+        small, t_small = down(paste, t_e)
+        for name, lora in variants:
+            if lora is not None:
+                pipe.load_lora_weights(lora, adapter_name="insert")
+            video = [Image.fromarray(f) for f in small]
+            m = [Image.fromarray(np.full((H, W), 255 if t >= t_small else 0, np.uint8)) for t in range(T)]
+            gen = pipe(video=video, mask=m, prompt=PROMPT, negative_prompt="", height=H, width=W, num_frames=T,
+                       num_inference_steps=a.steps, guidance_scale=5.0,
+                       generator=torch.Generator("cuda").manual_seed(42), output_type="np").frames[0]
+            gen = (np.clip(gen, 0, 1) * 255).round().astype(np.uint8)
+            write(out(name), up(gen, src.shape[0], (src.shape[2], src.shape[1])))
+            if lora is not None:
+                pipe.unload_lora_weights()
+        log.append({"case": e["case_id"], "t_e": t_e, "paste_pixels": int(mask.sum())})
+        print(log[-1], flush=True)
+    (EVAL / "paste_eval_log.json").write_text(json.dumps(log, indent=1))
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,172 @@
+"""LoRA SFT of Wan2.1-VACE-1.3B on paired insertion data (smoke test).
+
+Conditioning follows the VACE inference path exactly: the naive-paste video `cond` with mask = 1 for
+frames >= t_e (0 before) goes through pipe.prepare_video_latents (inactive = video*(1-mask),
+reactive = video*mask) and pipe.prepare_masks, concatenated to the 96-channel VACE context. The target
+is the physically consistent counterfactual video. Flow-matching loss: x_t = (1-s) x0 + s eps,
+predict v = eps - x0, with s from a shifted uniform (shift 3, as for 480p inference).
+
+At the end it generates validation samples (seen kinds and the held-out kind) and reports, on frames
+>= t_e, PSNR(generated, target) next to PSNR(cond, target): the naive paste is the no-consequence
+reference the model must beat.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import random
+import time
+from pathlib import Path
+
+import numpy as np
+import torch
+import torch.nn.functional as F
+from diffusers import WanVACEPipeline
+from diffusers.utils import export_to_video
+from peft import LoraConfig
+from PIL import Image
+
+PROMPT = ("A realistic physics video. A new object is placed in the scene; the other objects keep their "
+          "original motion until they reach it, then collide with it or are blocked by it.")
+
+
+def load_pair(path: Path):
+    d = np.load(path)
+    t_e = int(d["t_e"])
+    meta = json.loads(bytes(d["meta"]).decode())
+    return d["cond"], d["target"], d["source"], t_e, meta
+
+
+def to_video_tensor(frames: np.ndarray, device, dtype):
+    x = torch.from_numpy(frames).to(device=device, dtype=torch.float32) / 127.5 - 1.0  # T H W C
+    return x.permute(3, 0, 1, 2).unsqueeze(0).to(dtype)  # 1 C T H W
+
+
+def mask_tensor(t_e: int, shape, device, dtype):
+    _, _, t, h, w = shape
+    m = torch.zeros(1, 1, t, h, w, device=device, dtype=dtype)
+    m[:, :, t_e:] = 1.0
+    return m
+
+
+@torch.no_grad()
+def encode(pipe, cond, target, t_e, device, dtype):
+    cv = to_video_tensor(cond, device, dtype)
+    tv = to_video_tensor(target, device, dtype)
+    m = mask_tensor(t_e, cv.shape, device, dtype)
+    ctx = pipe.prepare_video_latents(cv, m, [[]], None, device)
+    ctx = torch.cat([ctx, pipe.prepare_masks(m, [[]], None)], dim=1).to(dtype)
+    # Target latents with the pipeline's normalisation. (prepare_video_latents(mask=None) is broken in
+    # diffusers 0.35.2: it calls .float() on the tuple returned by unbind.)
+    vae = pipe.vae
+    mean = torch.tensor(vae.config.latents_mean, device=device, dtype=torch.float32).view(1, -1, 1, 1, 1)
+    inv_std = 1.0 / torch.tensor(vae.config.latents_std, device=device, dtype=torch.float32).view(1, -1, 1, 1, 1)
+    x0 = vae.encode(tv.to(vae.dtype)).latent_dist.mode()
+    x0 = (x0.float() - mean) * inv_std
+    return ctx, x0
+
+
+def psnr(a: np.ndarray, b: np.ndarray) -> float:
+    mse = np.mean((a.astype(np.float32) - b.astype(np.float32)) ** 2)
+    return float(10 * math.log10(255.0 ** 2 / max(mse, 1e-8)))
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--model", required=True)
+    ap.add_argument("--train-dir", type=Path, required=True)
+    ap.add_argument("--val-dirs", type=Path, nargs="*", default=[])
+    ap.add_argument("--out", type=Path, required=True)
+    ap.add_argument("--steps", type=int, default=1500)
+    ap.add_argument("--lr", type=float, default=1e-4)
+    ap.add_argument("--rank", type=int, default=32)
+    ap.add_argument("--shift", type=float, default=3.0)
+    ap.add_argument("--save-every", type=int, default=500)
+    ap.add_argument("--val-samples", type=int, default=4)
+    ap.add_argument("--val-steps", type=int, default=30)
+    ap.add_argument("--seed", type=int, default=0)
+    a = ap.parse_args()
+    a.out.mkdir(parents=True, exist_ok=True)
+    torch.manual_seed(a.seed); random.seed(a.seed)
+    device, dtype = "cuda", torch.bfloat16
+
+    pipe = WanVACEPipeline.from_pretrained(a.model, torch_dtype=dtype).to(device)
+    with torch.no_grad():
+        prompt_embeds, negative_embeds = pipe.encode_prompt(PROMPT, negative_prompt="", do_classifier_free_guidance=True,
+                                                            device=device)
+    pipe.text_encoder.to("cpu"); torch.cuda.empty_cache()
+
+    tr = pipe.transformer
+    tr.requires_grad_(False); pipe.vae.requires_grad_(False)
+    tr.add_adapter(LoraConfig(r=a.rank, lora_alpha=a.rank, init_lora_weights=True,
+                              target_modules=["to_q", "to_k", "to_v", "to_out.0"]))
+    tr.enable_gradient_checkpointing()
+    params = [p for p in tr.parameters() if p.requires_grad]
+    print(f"trainable params: {sum(p.numel() for p in params) / 1e6:.1f}M", flush=True)
+    opt = torch.optim.AdamW(params, lr=a.lr, weight_decay=0.0)
+    n_vace = len(tr.config.vace_layers)
+    scale = torch.ones(n_vace, device=device, dtype=dtype)
+
+    files = sorted(a.train_dir.glob("pair_*.npz"))
+    print(f"train pairs: {len(files)}", flush=True)
+    log = open(a.out / "train_log.jsonl", "a")
+    tr.train()
+    t0 = time.time()
+    for step in range(1, a.steps + 1):
+        cond, target, _, t_e, _ = load_pair(random.choice(files))
+        ctx, x0 = encode(pipe, cond, target, t_e, device, dtype)
+        u = torch.rand(1, device=device)
+        sigma = a.shift * u / (1 + (a.shift - 1) * u)
+        eps = torch.randn_like(x0)
+        xt = ((1 - sigma) * x0 + sigma * eps).to(dtype)
+        with torch.autocast("cuda", dtype=dtype):
+            pred = tr(hidden_states=xt, timestep=sigma * 1000, encoder_hidden_states=prompt_embeds,
+                      control_hidden_states=ctx, control_hidden_states_scale=scale, return_dict=False)[0]
+        loss = F.mse_loss(pred.float(), (eps - x0).float())
+        opt.zero_grad(set_to_none=True)
+        loss.backward()
+        torch.nn.utils.clip_grad_norm_(params, 1.0)
+        opt.step()
+        if step % 10 == 0:
+            rec = {"step": step, "loss": round(loss.item(), 5), "sigma": round(sigma.item(), 3),
+                   "sec": round(time.time() - t0, 1)}
+            log.write(json.dumps(rec) + "\n"); log.flush()
+            if step % 50 == 0:
+                print(rec, flush=True)
+        if step % a.save_every == 0 or step == a.steps:
+            pipe.save_lora_weights(a.out / f"lora_step{step}", transformer_lora_layers=_lora_state(tr))
+
+    # ---------------- validation generation ----------------
+    tr.eval()
+    pipe.text_encoder.to(device)  # WanVACEPipeline.__call__ only accepts a string prompt, not embeddings alone
+    results = []
+    for vdir in a.val_dirs:
+        for f in sorted(vdir.glob("pair_*.npz"))[: a.val_samples]:
+            cond, target, source, t_e, meta = load_pair(f)
+            h, w = cond.shape[1:3]
+            video = [Image.fromarray(fr) for fr in cond]
+            mask = [Image.fromarray(np.full((h, w), 255 if t >= t_e else 0, np.uint8)) for t in range(len(cond))]
+            gen = pipe(video=video, mask=mask, prompt=PROMPT, negative_prompt="",
+                       height=h, width=w, num_frames=len(cond), num_inference_steps=a.val_steps, guidance_scale=5.0,
+                       generator=torch.Generator(device).manual_seed(0), output_type="np").frames[0]
+            gen_u8 = (np.clip(gen, 0, 1) * 255).round().astype(np.uint8)
+            out_mp4 = a.out / "val" / vdir.name / f"{f.stem}.mp4"
+            out_mp4.parent.mkdir(parents=True, exist_ok=True)
+            export_to_video(list(gen_u8), str(out_mp4), fps=12)
+            row = {"split": vdir.name, "pair": f.stem, "kind": meta["kind"], "t_e": t_e,
+                   "psnr_gen_target_after": psnr(gen_u8[t_e:], target[t_e:]),
+                   "psnr_cond_target_after": psnr(cond[t_e:], target[t_e:]),
+                   "psnr_gen_source_after": psnr(gen_u8[t_e:], source[t_e:])}
+            results.append(row)
+            print(row, flush=True)
+    (a.out / "val_results.json").write_text(json.dumps(results, indent=1))
+
+
+def _lora_state(model):
+    from peft.utils import get_peft_model_state_dict
+    return get_peft_model_state_dict(model)
+
+
+if __name__ == "__main__":
+    main()
