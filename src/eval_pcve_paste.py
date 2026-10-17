@@ -67,12 +67,17 @@ def main():
     ap.add_argument("--seeds", type=int, nargs="+", default=[42])
     ap.add_argument("--steps", type=int, default=30)
     ap.add_argument("--no-zero-shot", action="store_true")
-    ap.add_argument("--mask-mode", choices=("full", "oracle", "zone"), default="full",
+    ap.add_argument("--mask-mode", choices=("full", "oracle", "zone", "zblank", "sprite"), default="full",
                     help="full: mask = whole frames >= t_e; oracle: mask = GT-changed region (dilated) + pasted object "
-                         "(upper bound, uses GT); zone: dynamic zone from source motion + paste (src/zone.py, no GT)")
+                         "(upper bound, uses GT); zone: dynamic zone from source motion + paste (src/zone.py, no GT); "
+                         "zblank: zone, but after --context frames the zone is blanked to grey so the source future "
+                         "inside it is hidden (continuation, no copy shortcut); sprite: input = oracle-trajectory "
+                         "sprite render (src/oracle_sprites.py), mask = its object region (renderer upper bound)")
+    ap.add_argument("--context", type=int, default=4, help="zblank: unmasked context frames after t_e (12 fps)")
     ap.add_argument("--skip-paste-only", action="store_true")
     a = ap.parse_args()
-    suffix = {"full": "", "oracle": "_oracle", "zone": "_zone"}[a.mask_mode]
+    suffix = {"full": "", "oracle": "_oracle", "zone": "_zone", "zblank": f"_zblank{a.context}",
+              "sprite": "_sprite"}[a.mask_mode]
     import sys
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     from zone import composite, zone_mask
@@ -94,7 +99,10 @@ def main():
         out = lambda name: EVAL / "predictions" / name / "videos" / e["scene"] / f"{e['case_id']}.mp4"
         if not a.skip_paste_only:
             write(out("paste_only"), paste)
-        small, t_small = down(paste, t_e)
+        base = paste  # full-res video copied outside the region
+        if a.mask_mode == "sprite":
+            base = read(EVAL / "predictions/sprite_oracle/videos" / e["scene"] / f"{e['case_id']}.mp4")
+        small, t_small = down(base, t_e)
         if a.mask_mode == "oracle":
             src_small, _ = down(src, t_e)
             tgt_small, _ = down(tgt, t_e)
@@ -102,15 +110,22 @@ def main():
             region |= np.abs(small.astype(np.int16) - src_small.astype(np.int16)).max(-1) > 25  # pasted object
             region = np.stack([cv2.dilate(r.astype(np.uint8), np.ones((15, 15), np.uint8)) for r in region]).astype(bool)
             region[:t_small] = False
-        elif a.mask_mode == "zone":
+        elif a.mask_mode in ("zone", "zblank"):
             src_small, _ = down(src, t_e)
             region = zone_mask(src_small, small, t_small)
+            if a.mask_mode == "zblank":
+                ctx = min(t_small + a.context, T)
+                region[:ctx] = False
+                small = small.copy()
+                small[region] = 127  # hide the source future inside the zone
+        elif a.mask_mode == "sprite":
+            region = np.load(ROOT / "runs/oracle_sprites" / f"{e['case_id']}_region.npy")
         for name, lora in variants:
             if lora is not None:
                 pipe.load_lora_weights(lora[0], weight_name="pytorch_lora_weights.safetensors", adapter_name="insert")
                 pipe.set_adapters(["insert"], adapter_weights=[lora[1]])
             video = [Image.fromarray(f) for f in small]
-            if a.mask_mode in ("oracle", "zone"):
+            if a.mask_mode != "full":
                 m = [Image.fromarray(region[t].astype(np.uint8) * 255) for t in range(T)]
             else:
                 m = [Image.fromarray(np.full((H, W), 255 if t >= t_small else 0, np.uint8)) for t in range(T)]
@@ -121,8 +136,8 @@ def main():
                 gen = (np.clip(gen, 0, 1) * 255).round().astype(np.uint8)
                 tag = (name if len(a.seeds) == 1 else f"{name}_s{seed}") + suffix
                 big = up(gen, src.shape[0], (src.shape[2], src.shape[1]))
-                if a.mask_mode == "zone":  # outside the zone: copy the full-res paste video exactly
-                    big = composite(big, paste, np.repeat(region, 2, axis=0)[: src.shape[0]])
+                if a.mask_mode in ("zone", "zblank", "sprite"):  # outside the region: copy the full-res input exactly
+                    big = composite(big, base, np.repeat(region, 2, axis=0)[: src.shape[0]])
                 write(out(tag), big)
             if lora is not None:
                 pipe.unload_lora_weights()
