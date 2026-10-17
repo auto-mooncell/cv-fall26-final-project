@@ -62,16 +62,20 @@ def up(frames, n, size):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--lora", action="append", default=[], help="NAME=PATH (repeatable); bare PATH -> vace13b_lora")
+    ap.add_argument("--lora", action="append", default=[],
+                    help="NAME=PATH[@SCALE] (repeatable); bare PATH -> vace13b_lora; SCALE = LoRA strength (default 1)")
     ap.add_argument("--seeds", type=int, nargs="+", default=[42])
     ap.add_argument("--steps", type=int, default=30)
     ap.add_argument("--no-zero-shot", action="store_true")
-    ap.add_argument("--mask-mode", choices=("full", "oracle"), default="full",
+    ap.add_argument("--mask-mode", choices=("full", "oracle", "zone"), default="full",
                     help="full: mask = whole frames >= t_e; oracle: mask = GT-changed region (dilated) + pasted object "
-                         "(upper bound, uses GT)")
+                         "(upper bound, uses GT); zone: dynamic zone from source motion + paste (src/zone.py, no GT)")
     ap.add_argument("--skip-paste-only", action="store_true")
     a = ap.parse_args()
-    suffix = "" if a.mask_mode == "full" else "_oracle"
+    suffix = {"full": "", "oracle": "_oracle", "zone": "_zone"}[a.mask_mode]
+    import sys
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from zone import composite, zone_mask
     manifest = json.loads((EVAL / "benchmark_manifest.json").read_text())
     edits = [e for e in manifest["edits"] if e["edit_kind"] == "ADD"]
 
@@ -80,7 +84,8 @@ def main():
     variants = [] if a.no_zero_shot else [("vace13b_paste", None)]
     for spec in a.lora:
         name, path = spec.split("=", 1) if "=" in spec else ("vace13b_lora", spec)
-        variants.append((name, Path(path)))
+        path, _, scale = path.partition("@")
+        variants.append((name, (Path(path), float(scale or 1.0))))
     log = []
     for e in edits:
         src, tgt = read(EVAL / e["source_video"]), read(EVAL / e["edited_video"])
@@ -97,11 +102,15 @@ def main():
             region |= np.abs(small.astype(np.int16) - src_small.astype(np.int16)).max(-1) > 25  # pasted object
             region = np.stack([cv2.dilate(r.astype(np.uint8), np.ones((15, 15), np.uint8)) for r in region]).astype(bool)
             region[:t_small] = False
+        elif a.mask_mode == "zone":
+            src_small, _ = down(src, t_e)
+            region = zone_mask(src_small, small, t_small)
         for name, lora in variants:
             if lora is not None:
-                pipe.load_lora_weights(lora, weight_name="pytorch_lora_weights.safetensors", adapter_name="insert")
+                pipe.load_lora_weights(lora[0], weight_name="pytorch_lora_weights.safetensors", adapter_name="insert")
+                pipe.set_adapters(["insert"], adapter_weights=[lora[1]])
             video = [Image.fromarray(f) for f in small]
-            if a.mask_mode == "oracle":
+            if a.mask_mode in ("oracle", "zone"):
                 m = [Image.fromarray(region[t].astype(np.uint8) * 255) for t in range(T)]
             else:
                 m = [Image.fromarray(np.full((H, W), 255 if t >= t_small else 0, np.uint8)) for t in range(T)]
@@ -111,7 +120,10 @@ def main():
                            generator=torch.Generator("cuda").manual_seed(seed), output_type="np").frames[0]
                 gen = (np.clip(gen, 0, 1) * 255).round().astype(np.uint8)
                 tag = (name if len(a.seeds) == 1 else f"{name}_s{seed}") + suffix
-                write(out(tag), up(gen, src.shape[0], (src.shape[2], src.shape[1])))
+                big = up(gen, src.shape[0], (src.shape[2], src.shape[1]))
+                if a.mask_mode == "zone":  # outside the zone: copy the full-res paste video exactly
+                    big = composite(big, paste, np.repeat(region, 2, axis=0)[: src.shape[0]])
+                write(out(tag), big)
             if lora is not None:
                 pipe.unload_lora_weights()
         log.append({"case": e["case_id"], "t_e": t_e, "paste_pixels": int(mask.sum())})

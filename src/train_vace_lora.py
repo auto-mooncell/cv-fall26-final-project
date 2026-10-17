@@ -50,11 +50,24 @@ def mask_tensor(t_e: int, shape, device, dtype):
     return m
 
 
+def frame_mask(mode: str, source, cond, t_e):
+    """T x H x W bool VACE mask: whole frames >= t_e ('full') or the dynamic zone ('zone', src/zone.py)."""
+    if mode == "zone":
+        from zone import zone_mask
+        return zone_mask(source, cond, t_e)
+    m = np.zeros(cond.shape[:3], bool)
+    m[t_e:] = True
+    return m
+
+
 @torch.no_grad()
-def encode(pipe, cond, target, t_e, device, dtype):
+def encode(pipe, cond, target, t_e, device, dtype, mask_np=None):
     cv = to_video_tensor(cond, device, dtype)
     tv = to_video_tensor(target, device, dtype)
-    m = mask_tensor(t_e, cv.shape, device, dtype)
+    if mask_np is None:
+        m = mask_tensor(t_e, cv.shape, device, dtype)
+    else:
+        m = torch.from_numpy(mask_np).to(device=device, dtype=dtype)[None, None]
     ctx = pipe.prepare_video_latents(cv, m, [[]], None, device)
     ctx = torch.cat([ctx, pipe.prepare_masks(m, [[]], None)], dim=1).to(dtype)
     # Target latents with the pipeline's normalisation. (prepare_video_latents(mask=None) is broken in
@@ -88,6 +101,7 @@ def main():
     ap.add_argument("--val-samples", type=int, default=4)
     ap.add_argument("--val-steps", type=int, default=30)
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--mask-mode", choices=("full", "zone"), default="full")
     a = ap.parse_args()
     a.out.mkdir(parents=True, exist_ok=True)
     torch.manual_seed(a.seed); random.seed(a.seed)
@@ -119,8 +133,8 @@ def main():
     t0 = time.time()
     for step in range(1, a.steps + 1):
         pool = random.choices(pools, weights=weights)[0]
-        cond, target, _, t_e, _ = load_pair(random.choice(pool))
-        ctx, x0 = encode(pipe, cond, target, t_e, device, dtype)
+        cond, target, source, t_e, _ = load_pair(random.choice(pool))
+        ctx, x0 = encode(pipe, cond, target, t_e, device, dtype, frame_mask(a.mask_mode, source, cond, t_e))
         u = torch.rand(1, device=device)
         sigma = a.shift * u / (1 + (a.shift - 1) * u)
         eps = torch.randn_like(x0)
@@ -151,7 +165,8 @@ def main():
             cond, target, source, t_e, meta = load_pair(f)
             h, w = cond.shape[1:3]
             video = [Image.fromarray(fr) for fr in cond]
-            mask = [Image.fromarray(np.full((h, w), 255 if t >= t_e else 0, np.uint8)) for t in range(len(cond))]
+            fm = frame_mask(a.mask_mode, source, cond, t_e)
+            mask = [Image.fromarray(fm[t].astype(np.uint8) * 255) for t in range(len(cond))]
             gen = pipe(video=video, mask=mask, prompt=PROMPT, negative_prompt="",
                        height=h, width=w, num_frames=len(cond), num_inference_steps=a.val_steps, guidance_scale=5.0,
                        generator=torch.Generator(device).manual_seed(0), output_type="np").frames[0]
