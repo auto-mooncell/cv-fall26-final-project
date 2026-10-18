@@ -27,11 +27,16 @@ import tracks as TR  # noqa: E402
 
 REAL = E.ROOT / "data/real_eval"
 T24 = 96
+BOX_DISCS = False
 
 
 def discs_for(iv: dict) -> tuple[list, bool]:
     x, y = iv["position_xy"]
     s = iv["size"]
+    if iv["type"] == "box" and BOX_DISCS:  # D5 encoding: 8 discs covering the rectangle
+        r = min(s["w"], s["h"]) / 4
+        return [(x + dx * s["w"] / 4, y + dy * s["h"] / 4, r) for dx, dy in
+                ((-1, -1), (0, -1), (1, -1), (1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0))], True
     if iv["type"] == "box":
         return [(x, y, (s["w"] + s["h"]) / 4)], True
     if iv["type"] == "ball":
@@ -66,7 +71,10 @@ def main():
     ap.add_argument("--tag", default="v1")
     ap.add_argument("--learned", type=Path, default=E.ROOT / "runs/track_model/v1/model.pt")
     ap.add_argument("--render", type=int, default=12, help="render this many clip/intervention pairs")
+    ap.add_argument("--box-discs", action="store_true", help="D5: boxes as 8 discs (match the model's training)")
     a = ap.parse_args()
+    global BOX_DISCS
+    BOX_DISCS = a.box_discs
     import track_model as M
     net = M.load(a.learned)
     m = json.loads((REAL / "manifest.json").read_text())

@@ -187,8 +187,20 @@ def sample_insertion(kind, rng, src_traj, scene, t_e):
     return {"kind": "stroke", "points": pts}
 
 
+BOX_DISCS = False  # set per worker from --box-discs (D5): boxes/blocks as 8 discs covering the square
+
+
 def ins_discs(ins, view, proj, z):
     """Intervention geometry as up to MMAX pixel discs at its insertion pose."""
+    if BOX_DISCS and ins.get("kind") in ("box", "block"):
+        a, yaw = 0.8 * ins["size"], ins.get("yaw", 0.0)
+        out = []
+        for dx, dy in ((-1, -1), (0, -1), (1, -1), (1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0)):
+            ox, oy = dx * a / 2, dy * a / 2
+            c = np.array([ins["pos"][0] + ox * math.cos(yaw) - oy * math.sin(yaw),
+                          ins["pos"][1] + ox * math.sin(yaw) + oy * math.cos(yaw), z])
+            out.append((project(view, proj, c), pixel_radius(view, proj, c, a / 2)))
+        return out
     if "points" not in ins:
         c = np.array([ins["pos"][0], ins["pos"][1], z])
         r = ins["size"] * (0.8 if ins["kind"] in ("box", "block") else 1.0)
@@ -204,7 +216,9 @@ def ins_discs(ins, view, proj, z):
 
 
 def make(args):
-    idx, kinds, seed = args
+    global BOX_DISCS
+    idx, kinds, seed, box_discs = args
+    BOX_DISCS = box_discs
     rng = np.random.default_rng(seed + idx)
     p.connect(p.DIRECT)
     try:
@@ -265,12 +279,13 @@ def main():
     ap.add_argument("--kinds", default="ball,disc,box,plank")
     ap.add_argument("--seed", type=int, default=7001)
     ap.add_argument("--workers", type=int, default=8)
+    ap.add_argument("--box-discs", action="store_true", help="D5: encode box/block interventions as 8 discs")
     a = ap.parse_args()
     a.out.mkdir(parents=True, exist_ok=True)
     kinds = a.kinds.split(",")
     with mp.Pool(a.workers) as pool:
         for sh, s0 in enumerate(range(0, a.count, a.per_shard)):
-            jobs = [(i, kinds, a.seed) for i in range(s0, min(s0 + a.per_shard, a.count))]
+            jobs = [(i, kinds, a.seed, a.box_discs) for i in range(s0, min(s0 + a.per_shard, a.count))]
             got = [r for r in pool.imap(make, jobs, chunksize=16) if r is not None]
             np.savez_compressed(a.out / f"shard_{sh:03d}.npz", **pack(got))
             print(f"shard {sh}: {len(got)}/{len(jobs)} kept", flush=True)
