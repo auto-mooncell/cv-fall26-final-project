@@ -164,8 +164,8 @@ def evaluate(net, data, device, bs=512):
 
 
 def train(a):
-    torch.manual_seed(0)
-    rng = np.random.default_rng(0)
+    torch.manual_seed(a.seed)
+    rng = np.random.default_rng(a.seed)
     device = "cuda" if torch.cuda.is_available() else "cpu"
     tr = load_split(a.data / "train", *a.extra_train)
     vals = {d.name: load_split(d) for d in sorted(a.data.iterdir()) if d.is_dir() and d.name.startswith(("val", "test"))}
@@ -231,6 +231,9 @@ def predict(net, inputs: dict, t_e: int, T_: int, W: int, H: int) -> dict:
     po, pi = run_batch(net, b, "cpu")
     out = {k: (po[0, i].numpy() * W_REF / s)[:T_] for i, k in enumerate(names)}
     out[INS] = (pi[0].numpy() * W_REF / s)[:T_]
+    if bool(ins.get("static", False)):  # static obstacle: stays at its geometric centre (run_batch anchors disc 0)
+        c = np.mean(np.array(dl)[:, :2], 0) if len(dl) > 1 else np.array(ins["c"])
+        out[INS] = np.repeat(np.asarray(c, np.float32)[None], T_, 0)
     for k in names:  # frames before t_e are the source as filmed
         uv = inputs[k]["uv"]
         out[k][:t_e] = np.where(np.isnan(uv[:t_e]), out[k][:t_e], uv[:t_e])
@@ -246,5 +249,6 @@ if __name__ == "__main__":
     ap.add_argument("--bs", type=int, default=256)
     ap.add_argument("--lr", type=float, default=3e-4)
     ap.add_argument("--oracle-params", action="store_true", help="diagnostic: feed true physical parameters")
+    ap.add_argument("--seed", type=int, default=0, help="init + batch order + augmentation seed")
     ap.add_argument("--extra-train", type=Path, nargs="*", default=[], help="additional training shard dirs")
     train(ap.parse_args())
