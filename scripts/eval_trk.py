@@ -81,7 +81,7 @@ def main():
         for name, net in models.items():
             preds[name] = M.predict(net, c_trk["inputs"], t_e, T, 1280, 720)
         for name, p in preds.items():
-            rows.append({"case": d.name, "kind": meta["kind"], "pred": name,
+            rows.append({"case": d.name, "kind": meta["kind"], "axis": meta.get("ood_axis") or "-", "pred": name,
                          "pes_trk": TR.track_pes(p, c_trk), "pes_gt": TR.track_pes(p, c_gt),
                          "err_trk_px": TR.track_error(p, c_trk) * 1280, "err_gt_px": TR.track_error(p, c_gt) * 1280})
     out = a.out or ROOT / "runs/trk_eval" / f"{a.split}.json"
@@ -94,6 +94,9 @@ def main():
         sel = [r for r in rows if r["pred"] == name and not np.isnan(r["pes_trk"])]
         lo, hi = boot_ci([r["pes_trk"] for r in sel])
         per_kind = " ".join(f"{k}={np.nanmean([r['pes_trk'] for r in sel if r['kind'] == k]):+.2f}" for k in kinds)
+        axes = sorted({r["axis"] for r in sel})
+        if axes != ["-"]:
+            per_kind += " || " + " ".join(f"{ax}={np.nanmean([r['pes_trk'] for r in sel if r['axis'] == ax]):+.2f}" for ax in axes)
         print(f"{name:12s} PES_trk {np.mean([r['pes_trk'] for r in sel]):+.3f} [{lo:+.3f},{hi:+.3f}]  "
               f"PES_gt {np.nanmean([r['pes_gt'] for r in sel]):+.3f}  err_trk {np.nanmean([r['err_trk_px'] for r in sel]):.1f}px  | {per_kind}")
 

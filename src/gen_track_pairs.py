@@ -44,10 +44,14 @@ def param_vector(scene, cam, ins, kind):
                      float(ins.get("mass", 0.0)), scene["size"] * 10], np.float32)
 
 
+CAM_WIDE = False  # C-cam (round 2): pitch down to -8 deg, distance up to 6 m
+SCALE_WIDE = False  # C-scale (round 2): object size up to 0.20 m
+
+
 def camera(rng):
     tgt = [float(rng.uniform(-0.3, 0.3)), float(rng.uniform(-0.2, 0.2)), 0.0]
-    c = {"target": tgt, "dist": float(rng.uniform(1.8, 4.0)), "yaw": float(rng.uniform(-180, 180)),
-         "pitch": float(rng.uniform(-75, -15)), "fov": float(rng.uniform(35, 60))}
+    c = {"target": tgt, "dist": float(rng.uniform(1.8, 6.0 if CAM_WIDE else 4.0)), "yaw": float(rng.uniform(-180, 180)),
+         "pitch": float(rng.uniform(-75, -8 if CAM_WIDE else -15)), "fov": float(rng.uniform(35, 60))}
     view = np.array(p.computeViewMatrixFromYawPitchRoll(tgt, c["dist"], c["yaw"], c["pitch"], 0, 2)).reshape(4, 4).T
     proj = np.array(p.computeProjectionMatrixFOV(c["fov"], W / H, 0.05, 30)).reshape(4, 4).T
     return c, view, proj
@@ -140,7 +144,7 @@ def rollout(scene, ins=None, t_e=0):
 
 def scene_spec(rng):
     kind = str(rng.choice(["sphere", "disc", "cube"], p=[0.5, 0.35, 0.15]))
-    size = float(rng.uniform(0.03, 0.12))
+    size = float(rng.uniform(0.03, 0.20 if SCALE_WIDE else 0.12))
     mat = {"rest": float(rng.uniform(0.05, 0.95)), "fric": float(rng.uniform(0.05, 0.6)),
            "roll": float(rng.uniform(0.0, 0.01)), "damp": float(rng.uniform(0.0, 0.6)), "wall_rest": float(rng.uniform(0.3, 0.9))}
     objs = []
@@ -216,9 +220,9 @@ def ins_discs(ins, view, proj, z):
 
 
 def make(args):
-    global BOX_DISCS
-    idx, kinds, seed, box_discs = args
-    BOX_DISCS = box_discs
+    global BOX_DISCS, CAM_WIDE, SCALE_WIDE
+    idx, kinds, seed, box_discs, cam_wide, scale_wide = args
+    BOX_DISCS, CAM_WIDE, SCALE_WIDE = box_discs, cam_wide, scale_wide
     rng = np.random.default_rng(seed + idx)
     p.connect(p.DIRECT)
     try:
@@ -280,12 +284,14 @@ def main():
     ap.add_argument("--seed", type=int, default=7001)
     ap.add_argument("--workers", type=int, default=8)
     ap.add_argument("--box-discs", action="store_true", help="D5: encode box/block interventions as 8 discs")
+    ap.add_argument("--cam-wide", action="store_true", help="C-cam: camera pitch to -8 deg, distance to 6 m")
+    ap.add_argument("--scale-wide", action="store_true", help="C-scale: object size to 0.20 m")
     a = ap.parse_args()
     a.out.mkdir(parents=True, exist_ok=True)
     kinds = a.kinds.split(",")
     with mp.Pool(a.workers) as pool:
         for sh, s0 in enumerate(range(0, a.count, a.per_shard)):
-            jobs = [(i, kinds, a.seed, a.box_discs) for i in range(s0, min(s0 + a.per_shard, a.count))]
+            jobs = [(i, kinds, a.seed, a.box_discs, a.cam_wide, a.scale_wide) for i in range(s0, min(s0 + a.per_shard, a.count))]
             got = [r for r in pool.imap(make, jobs, chunksize=16) if r is not None]
             np.savez_compressed(a.out / f"shard_{sh:03d}.npz", **pack(got))
             print(f"shard {sh}: {len(got)}/{len(jobs)} kept", flush=True)

@@ -56,13 +56,52 @@ def rollout_poses(scene, ins=None, t_e=0):
     return pos, quat, ins_pos, ins_quat
 
 
-def sample_case(idx, kinds, seed):
+OOD_AXES = ("camera", "scale", "speed", "material")
+
+
+def apply_ood(axis, scene, cam, rng):
+    """Push exactly one axis beyond the training ranges of gen_track_pairs (TRK-OOD, EXPERIMENTS.md C1).
+    Returns (scene, cam, view, proj) or None if the modified scene is invalid (overlaps)."""
+    if axis == "camera":
+        cam = {**cam, "pitch": float(rng.uniform(-15, -8)), "dist": float(rng.uniform(4.0, 6.0))}
+    elif axis == "scale":
+        new = float(rng.uniform(0.13, 0.20))
+        f = new / scene["size"]
+        for o in scene["objects"]:
+            o["size"] *= f
+        scene["size"] = new
+        objs = scene["objects"]
+        for i in range(len(objs)):
+            for j in range(i + 1, len(objs)):
+                if math.hypot(objs[i]["pos"][0] - objs[j]["pos"][0], objs[i]["pos"][1] - objs[j]["pos"][1]) < 2.2 * (objs[i]["size"] + objs[j]["size"]) / 2 * 2:
+                    return None
+    elif axis == "speed":
+        for o in scene["objects"]:
+            sp = math.hypot(*o["vel"])
+            if sp > 0:
+                v = float(rng.uniform(2.6, 4.0))
+                o["vel"] = [o["vel"][0] / sp * v, o["vel"][1] / sp * v]
+    elif axis == "material":
+        scene["mat"] = {**scene["mat"], "rest": float(rng.uniform(0.02, 0.08)), "damp": float(rng.uniform(0.6, 1.2))}
+    view = np.array(p.computeViewMatrixFromYawPitchRoll(cam["target"], cam["dist"], cam["yaw"], cam["pitch"], 0, 2)).reshape(4, 4).T
+    proj = np.array(p.computeProjectionMatrixFOV(cam["fov"], G.W / G.H, 0.05, 30)).reshape(4, 4).T
+    return scene, cam, view, proj
+
+
+def sample_case(idx, kinds, seed, ood=False):
     rng = np.random.default_rng(seed + idx)
     p.connect(p.DIRECT)
     try:
         for _ in range(40):
             scene = G.scene_spec(rng)
             cam, view, proj = G.camera(rng)
+            axis = None
+            if ood:
+                axis = OOD_AXES[int(rng.integers(len(OOD_AXES)))]
+                res = apply_ood(axis, scene, cam, rng)
+                if res is None:
+                    continue
+                scene, cam, view, proj = res
             kind = str(rng.choice(kinds))
             t_e = 1 if rng.random() < 0.5 else int(rng.integers(2, 25))
             spos, squat, _, _ = rollout_poses(scene)
@@ -84,7 +123,7 @@ def sample_case(idx, kinds, seed):
                     "spos": spos, "squat": squat, "tpos": tpos, "tquat": tquat, "ipos": ipos, "iquat": iquat,
                     "src_uv": src_uv.transpose(1, 0, 2), "tgt_uv": tgt_uv.transpose(1, 0, 2), "ins_uv": ins_uv,
                     "r_px": np.array(r_px, np.float32), "discs": np.array([[c[0], c[1], r] for c, r in discs], np.float32),
-                    "static": "points" in ins or bool(ins.get("static")), "effect_m": effect, "rng": rng}
+                    "static": "points" in ins or bool(ins.get("static")), "effect_m": effect, "rng": rng, "ood_axis": axis}
         return None
     finally:
         p.disconnect()
@@ -258,6 +297,7 @@ def main():
     ap.add_argument("--seed", type=int, default=11001)
     ap.add_argument("--kinds", default="ball,disc,box,plank,block,post,stroke")
     ap.add_argument("--samples", type=int, default=24)
+    ap.add_argument("--ood", action="store_true", help="TRK-OOD: shift one scene axis beyond the training ranges")
     a = ap.parse_args()
     import bpy
     device = setup_device(bpy)
@@ -269,7 +309,7 @@ def main():
         if (d / "meta.json").exists():
             continue
         t0 = time.time()
-        case = sample_case(idx, kinds, a.seed)
+        case = sample_case(idx, kinds, a.seed, a.ood)
         if case is None:
             print("no case", idx, flush=True)
             continue
@@ -280,7 +320,7 @@ def main():
         np.savez_compressed(d / "gt.npz", src_uv=case["src_uv"].astype(np.float32), tgt_uv=case["tgt_uv"].astype(np.float32),
                             ins_uv=case["ins_uv"].astype(np.float32), r_px=case["r_px"], discs=case["discs"],
                             static=np.bool_(case["static"]), t_e=np.int32(case["t_e"]))
-        meta = {"idx": idx, "split": a.split, "kind": case["kind"], "t_e": case["t_e"], "static": case["static"],
+        meta = {"idx": idx, "split": a.split, "kind": case["kind"], "t_e": case["t_e"], "static": case["static"], "ood_axis": case["ood_axis"],
                 "effect_m": case["effect_m"], "obj_kind": case["scene"]["kind"], "rest": case["scene"]["mat"]["rest"],
                 "walls": "walls" in case["scene"], "cam": case["cam"], "hdri": hdri, "floor": floor,
                 "seconds": round(time.time() - t0, 1), "device": device, "samples": a.samples}
