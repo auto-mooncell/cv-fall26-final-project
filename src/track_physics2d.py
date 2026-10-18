@@ -1,0 +1,176 @@
+"""Explicit image-plane physics baseline for counterfactual tracks (no learning, no 3D).
+
+Source-anchored: every object follows its filmed source track ("anchored") until the counterfactual makes it
+diverge; only then is it simulated ("free"). Objects are discs with the pixel radius of their median mask
+and equal mass (mass is not observable; r^2 made small radius errors flip outcomes). Rules, per substep:
+  - anchored: position/velocity from the (smoothed, interpolated) source track;
+  - free: constant-decay motion, v <- v * d per frame, d = median speed ratio of the source tracks;
+  - contact between two discs where at least one is free (the inserted object starts free and at rest):
+    restitution-e impulse along the normal, overlap pushed apart, both become free;
+  - a source contact event (sudden velocity change of an anchored object next to another object) whose
+    partner is now free is not replayed: the anchored object becomes free with its pre-event velocity;
+  - walls: a source velocity jump with no object nearby is a wall/cushion contact; it defines a half-plane
+    (contact centre, normal = direction of the velocity change) that free objects bounce off, with the
+    restitution measured there.
+Limits by construction: perspective is ignored (pixels, not metres), walls are infinite lines, no spin.
+`predict(inputs, t_e, T)` takes `tracks.load_case(...)["inputs"]` and returns {key: (T, 2)}.
+"""
+from __future__ import annotations
+
+import numpy as np
+
+from tracks import INS, fill
+
+
+def smooth(x: np.ndarray, k: int = 5) -> np.ndarray:
+    pad = np.pad(x, ((k // 2, k // 2), (0, 0)), mode="edge")
+    ker = np.ones(k) / k
+    return np.stack([np.convolve(pad[:, j], ker, mode="valid") for j in range(x.shape[1])], 1)
+
+
+def decay_rate(tracks: dict) -> float:
+    ratios = []
+    for uv in tracks.values():
+        s = np.linalg.norm(np.diff(smooth(uv), axis=0), axis=1)
+        good = (s[:-1] > 1.0) & (s[1:] > 1.0)
+        r = s[1:][good] / s[:-1][good]
+        ratios += list(r[(r > 0.8) & (r < 1.05)])
+    return float(np.clip(np.median(ratios), 0.9, 1.0)) if ratios else 0.99
+
+
+def source_events(tracks: dict, radii: dict, thresh: float = 1.5, walls: list | None = None) -> dict:
+    """{name: [(frame, partner)]}: frames where an object's velocity jumps while another object is in contact.
+    Jumps with no object nearby are appended to `walls` as (point, unit normal, restitution)."""
+    ev = {n: [] for n in tracks}
+    vel = {n: np.gradient(smooth(uv), axis=0) for n, uv in tracks.items()}
+    for n, v in vel.items():
+        dv = np.linalg.norm(np.diff(v, axis=0), axis=1)
+        for t in np.nonzero(dv > thresh)[0]:
+            best, bd = None, 1e9
+            for m, uv in tracks.items():
+                if m == n:
+                    continue
+                d = np.linalg.norm(tracks[n][t] - uv[t]) - radii[n] - radii[m]
+                if d < bd:
+                    best, bd = m, d
+            if best is not None and bd < 0.6 * (radii[n] + radii[best]):
+                if not ev[n] or t - ev[n][-1][0] > 3:
+                    ev[n].append((int(t), best))
+            elif walls is not None and (best is None or bd > 2.0 * (radii[n] + radii[best])):
+                vb, va = v[max(t - 2, 0)], v[min(t + 3, len(v) - 1)]
+                jump = va - vb
+                if np.linalg.norm(jump) < 1e-6 or np.linalg.norm(vb) < 1.0:
+                    continue
+                nrm = jump / np.linalg.norm(jump)
+                vin = float(np.dot(vb, nrm))
+                if vin >= 0:  # not moving into the wall
+                    continue
+                if vin > -1.0 or float(np.dot(va, nrm)) < 0.3 * -vin:  # need a clear reversal, not a stop
+                    continue
+                rest = float(np.clip(np.dot(va, nrm) / -vin, 0.2, 1.0))
+                p = tracks[n][t]
+                if not any(np.linalg.norm(p - q) < 2 * radii[n] and np.dot(nrm, m_) > 0.9 for q, m_, _ in walls):
+                    walls.append((p.copy(), nrm, rest))
+    return ev
+
+
+def restitution(tracks: dict, events: dict, default: float = 0.9) -> float:
+    """Median restitution of the object-object contacts seen in the source (relative normal velocity
+    after / before), i.e. the scene's material behaviour identified from the input video."""
+    vel = {n: np.gradient(smooth(uv), axis=0) for n, uv in tracks.items()}
+    es = []
+    for n, evs in events.items():
+        for t, m in evs:
+            T = len(tracks[n])
+            b, a = max(t - 3, 0), min(t + 3, T - 1)
+            nrm = tracks[m][t] - tracks[n][t]
+            if np.linalg.norm(nrm) < 1e-6:
+                continue
+            nrm = nrm / np.linalg.norm(nrm)
+            before = float(np.dot(vel[m][b] - vel[n][b], nrm))
+            after = float(np.dot(vel[m][a] - vel[n][a], nrm))
+            if before < -0.5:
+                es.append(np.clip(-after / before, 0.0, 1.0))
+    return float(np.median(es)) if es else default
+
+
+def predict(inputs: dict, t_e: int, T: int, e_rest: float | None = None, substeps: int = 8) -> dict:
+    raw = {k: fill(v["uv"][:T]) for k, v in inputs.items() if k != INS}
+    src = {k: smooth(uv) for k, uv in raw.items()}  # for velocities and event detection
+    radii = {k: max(v["r"], 2.0) for k, v in inputs.items()}
+    d = decay_rate(src)
+    walls: list = []
+    events = source_events(src, radii, walls=walls)
+    if e_rest is None:
+        e_rest = restitution(src, events)
+    vsrc = {k: np.gradient(uv, axis=0) for k, uv in src.items()}
+    names = list(src) + [INS]
+    pos = {k: raw[k][t_e].copy() for k in src}
+    pos[INS] = inputs[INS]["c"].astype(np.float64).copy()
+    vel = {k: vsrc[k][t_e].copy() for k in src}
+    vel[INS] = np.zeros(2)
+    free = {k: False for k in src}
+    free[INS] = True
+    static = {k: False for k in names}
+    static[INS] = bool(inputs[INS].get("static", False))
+    mass = {k: 1.0 for k in names}
+    out = {k: np.full((T, 2), np.nan, np.float32) for k in names}
+    for k in src:
+        out[k][:t_e] = raw[k][:t_e]
+    for t in range(t_e, T):
+        for n in src:  # do not replay a source contact whose partner has diverged
+            if not free[n]:
+                for (te_, partner) in events[n]:
+                    if t <= te_ <= t + 1 and free.get(partner, False):
+                        free[n] = True
+                        vel[n] = vsrc[n][max(te_ - 2, 0)].copy()
+        for n in names:  # record the state at frame t, then integrate to t + 1
+            if n in src and not free[n]:
+                pos[n] = raw[n][t].copy()
+            out[n][t] = pos[n]
+        for s in range(1, substeps + 1):
+            tau = t + s / substeps
+            for n in names:
+                if n in src and not free[n]:
+                    i0 = min(int(tau), T - 1)
+                    i1 = min(i0 + 1, T - 1)
+                    a = tau - i0
+                    pos[n] = (1 - a) * raw[n][i0] + a * raw[n][i1]
+                    vel[n] = vsrc[n][i0]
+                elif not static[n]:
+                    pos[n] = pos[n] + vel[n] / substeps
+                    vel[n] = vel[n] * d ** (1 / substeps)
+                    for p_w, n_w, e_w in walls:  # bounce off cushions seen in the source
+                        depth = float(np.dot(pos[n] - p_w, n_w))
+                        if depth < 0 and float(np.dot(vel[n], n_w)) < 0:
+                            pos[n] = pos[n] - depth * n_w
+                            vel[n] = vel[n] - (1 + e_w) * float(np.dot(vel[n], n_w)) * n_w
+            for i, a_ in enumerate(names):
+                for b_ in names[i + 1:]:
+                    if not (free[a_] or free[b_]):
+                        continue
+                    dv = pos[b_] - pos[a_]
+                    dist = float(np.linalg.norm(dv))
+                    rr = radii[a_] + radii[b_]
+                    if dist >= rr or dist < 1e-6:
+                        continue
+                    nrm = dv / dist
+                    rel = float(np.dot(vel[b_] - vel[a_], nrm))
+                    ma = np.inf if static[a_] else mass[a_]
+                    mb = np.inf if static[b_] else mass[b_]
+                    inv = (0 if np.isinf(ma) else 1 / ma) + (0 if np.isinf(mb) else 1 / mb)
+                    if rel < 0 and inv > 0:
+                        j = -(1 + e_rest) * rel / inv
+                        if not np.isinf(ma):
+                            vel[a_] = vel[a_] - j / ma * nrm
+                        if not np.isinf(mb):
+                            vel[b_] = vel[b_] + j / mb * nrm
+                    over = rr - dist
+                    if not static[a_]:
+                        pos[a_] = pos[a_] - nrm * over * (0.5 if not static[b_] else 1.0)
+                    if not static[b_]:
+                        pos[b_] = pos[b_] + nrm * over * (0.5 if not static[a_] else 1.0)
+                    for n in (a_, b_):
+                        if n != INS and not free[n]:
+                            free[n] = True
+    return out

@@ -1,0 +1,229 @@
+"""Learned counterfactual track predictor (track space, appearance-free).
+
+Tokens: one per source object (its whole source track relative to its position at t_e, visibility, an
+"after t_e" flag, absolute position at t_e, pixel radius), one per intervention disc (x, y, r, static) and a
+learned INS token. A transformer (no positional order over objects, so it is permutation-equivariant)
+mixes them; each object head outputs a residual track added to its source track (so "change nothing" is the
+default) and the INS head outputs the inserted object's track relative to its centre (zero if static).
+Coordinates are divided by the image width. Trained with L1 on frames >= t_e on data/tracks_v1
+(src/gen_track_pairs.py) with tracker-like noise, dropped frames, radius jitter and horizontal flips.
+
+  python src/track_model.py train --data data/tracks_v1 --out runs/track_model/v1
+`load(ckpt)` / `predict(model, inputs, t_e, T, W, H)` are used by scripts/eval_tracks.py on PCVE inputs.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import time
+from pathlib import Path
+
+import numpy as np
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+
+T = 96
+W_REF = 1280.0
+
+
+def interp_fill(uv: np.ndarray) -> np.ndarray:
+    """(..., T, 2) with NaN -> linearly filled along time (ends held); all-NaN rows -> 0."""
+    out = uv.copy()
+    flat = out.reshape(-1, uv.shape[-2], 2)
+    idx = np.arange(uv.shape[-2])
+    for i in range(flat.shape[0]):
+        ok = ~np.isnan(flat[i, :, 0])
+        if ok.all():
+            continue
+        if not ok.any():
+            flat[i] = 0
+            continue
+        for k in range(2):
+            flat[i, :, k] = np.interp(idx, idx[ok], flat[i, ok, k])
+    return flat.reshape(uv.shape)
+
+
+class Net(nn.Module):
+    def __init__(self, d: int = 256, layers: int = 6, heads: int = 8):
+        super().__init__()
+        self.obj_in = nn.Sequential(nn.Linear(T * 4 + 3, 512), nn.GELU(), nn.Linear(512, d))
+        self.disc_in = nn.Sequential(nn.Linear(4, 128), nn.GELU(), nn.Linear(128, d))
+        self.ins_tok = nn.Parameter(torch.zeros(1, 1, d))
+        self.type_emb = nn.Parameter(torch.zeros(3, d))
+        layer = nn.TransformerEncoderLayer(d, heads, 4 * d, dropout=0.0, batch_first=True, norm_first=True)
+        self.enc = nn.TransformerEncoder(layer, layers)
+        self.obj_out = nn.Sequential(nn.Linear(d, 512), nn.GELU(), nn.Linear(512, T * 2))
+        self.ins_out = nn.Sequential(nn.Linear(d, 512), nn.GELU(), nn.Linear(512, T * 2))
+        for head in (self.obj_out, self.ins_out):  # start at "change nothing"
+            nn.init.zeros_(head[-1].weight)
+            nn.init.zeros_(head[-1].bias)
+
+    def forward(self, obj_feat, obj_mask, disc_feat, disc_mask):
+        B, N, _ = obj_feat.shape
+        o = self.obj_in(obj_feat) + self.type_emb[0]
+        dsc = self.disc_in(disc_feat) + self.type_emb[1]
+        ins = self.ins_tok.expand(B, 1, -1) + self.type_emb[2]
+        x = torch.cat([o, dsc, ins], 1)
+        pad = torch.cat([~obj_mask, ~disc_mask, torch.zeros(B, 1, dtype=torch.bool, device=x.device)], 1)
+        h = self.enc(x, src_key_padding_mask=pad)
+        return self.obj_out(h[:, :N]).view(B, N, T, 2), self.ins_out(h[:, -1]).view(B, T, 2)
+
+
+def features(src_uv, r_px, obj_mask, discs, disc_mask, static, t_e):
+    """numpy batch -> torch inputs. src_uv (B,N,T,2) pixels (NaN = unseen), r_px (B,N), discs (B,M,3)."""
+    B, N = r_px.shape
+    vis = ~np.isnan(src_uv[..., 0])
+    filled = interp_fill(src_uv) / W_REF
+    p0 = filled[np.arange(B)[:, None], np.arange(N)[None], t_e[:, None]]  # (B,N,2)
+    rel = filled - p0[:, :, None]
+    after = (np.arange(T)[None] >= t_e[:, None]).astype(np.float32)  # (B,T)
+    obj = np.concatenate([rel, vis[..., None].astype(np.float32), np.repeat(after[:, None, :, None], N, 1)], -1).reshape(B, N, -1)
+    obj = np.concatenate([obj, p0, (r_px / W_REF)[..., None]], -1)
+    dfeat = np.concatenate([discs[..., :2] / W_REF, discs[..., 2:3] / W_REF, np.repeat(static[:, None, None], discs.shape[1], 1).astype(np.float32)], -1)
+    t = lambda a, dt=torch.float32: torch.as_tensor(a, dtype=dt)
+    return t(obj * obj_mask[..., None]), t(obj_mask, torch.bool), t(dfeat * disc_mask[..., None]), t(disc_mask, torch.bool), t(filled)
+
+
+def load_split(d: Path) -> dict:
+    zs = [np.load(f) for f in sorted(d.glob("shard_*.npz"))]
+    return {k: np.concatenate([z[k] for z in zs]) for k in zs[0].files if k != "meta"}
+
+
+def augment(b: dict, rng) -> dict:
+    b = {k: v.copy() for k, v in b.items()}
+    B = len(b["t_e"])
+    sigma = rng.uniform(0, 2.0, (B, 1, 1, 1))
+    b["src_uv"] = b["src_uv"] + rng.normal(0, 1, b["src_uv"].shape) * sigma
+    drop = rng.random(b["src_uv"].shape[:3]) < 0.05
+    b["src_uv"][drop] = np.nan
+    b["r_px"] = b["r_px"] * rng.uniform(0.85, 1.15, b["r_px"].shape)
+    b["discs"][..., 2] *= rng.uniform(0.85, 1.15, b["discs"].shape[:2])
+    flip = rng.random(B) < 0.5
+    for k in ("src_uv", "tgt_uv"):
+        b[k][flip, ..., 0] = W_REF - b[k][flip, ..., 0]
+    b["ins_uv"][flip, :, 0] = W_REF - b["ins_uv"][flip, :, 0]
+    b["discs"][flip, :, 0] = np.where(b["disc_mask"][flip], W_REF - b["discs"][flip, :, 0], 0)
+    return b
+
+
+def run_batch(net, b, device):
+    obj, om, dfeat, dm, filled = features(b["src_uv"], b["r_px"], b["obj_mask"], b["discs"], b["disc_mask"], b["static"], b["t_e"])
+    obj, om, dfeat, dm, filled = (x.to(device) for x in (obj, om, dfeat, dm, filled))
+    d_obj, d_ins = net(obj, om, dfeat, dm)
+    pred_obj = filled + d_obj
+    centre = torch.as_tensor(b["discs"][:, 0, :2] / W_REF, device=device)
+    static = torch.as_tensor(b["static"], device=device)
+    pred_ins = centre[:, None] + d_ins * (~static)[:, None, None]
+    return pred_obj, pred_ins
+
+
+def loss_fn(pred_obj, pred_ins, b, device):
+    tgt = torch.as_tensor(b["tgt_uv"] / W_REF, device=device)
+    tin = torch.as_tensor(b["ins_uv"] / W_REF, device=device)
+    after = torch.as_tensor(np.arange(T)[None] >= b["t_e"][:, None], device=device)
+    m = after[:, None] & torch.as_tensor(b["obj_mask"], device=device)[..., None] & ~torch.isnan(tgt[..., 0])
+    lo = (pred_obj - torch.nan_to_num(tgt)).abs().sum(-1)[m].mean()
+    mi = after & ~torch.isnan(tin[..., 0]) & ~torch.as_tensor(b["static"], device=device)[:, None]
+    li = (pred_ins - torch.nan_to_num(tin)).abs().sum(-1)[mi].mean() if mi.any() else pred_ins.sum() * 0
+    return lo + 0.5 * li, lo, li
+
+
+@torch.no_grad()
+def evaluate(net, data, device, bs=512):
+    net.eval()
+    tot, null, n = 0.0, 0.0, 0
+    for s in range(0, len(data["t_e"]), bs):
+        b = {k: v[s:s + bs] for k, v in data.items()}
+        po, _ = run_batch(net, b, device)
+        tgt = torch.as_tensor(b["tgt_uv"] / W_REF, device=device)
+        src = torch.as_tensor(interp_fill(b["src_uv"]) / W_REF, device=device)
+        after = torch.as_tensor(np.arange(T)[None] >= b["t_e"][:, None], device=device)
+        m = after[:, None] & torch.as_tensor(b["obj_mask"], device=device)[..., None] & ~torch.isnan(tgt[..., 0])
+        tot += float((po - torch.nan_to_num(tgt)).norm(dim=-1)[m].sum())
+        null += float((src - torch.nan_to_num(tgt)).norm(dim=-1)[m].sum())
+        n += int(m.sum())
+    net.train()
+    return {"err_px": tot / n * W_REF, "null_px": null / n * W_REF, "track_pes": 1 - tot / max(null, 1e-9)}
+
+
+def train(a):
+    torch.manual_seed(0)
+    rng = np.random.default_rng(0)
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+    tr = load_split(a.data / "train")
+    vals = {d.name: load_split(d) for d in (a.data / "val", a.data / "test_stroke") if d.exists()}
+    net = Net().to(device)
+    opt = torch.optim.AdamW(net.parameters(), lr=a.lr, weight_decay=0.01)
+    n = len(tr["t_e"])
+    steps = a.epochs * (n // a.bs)
+    sched = torch.optim.lr_scheduler.OneCycleLR(opt, a.lr, total_steps=steps, pct_start=0.05)
+    a.out.mkdir(parents=True, exist_ok=True)
+    log = open(a.out / "train_log.jsonl", "a")
+    t0, step = time.time(), 0
+    for ep in range(a.epochs):
+        perm = rng.permutation(n)
+        for s in range(0, n - a.bs + 1, a.bs):
+            b = augment({k: v[perm[s:s + a.bs]] for k, v in tr.items()}, rng)
+            po, pi = run_batch(net, b, device)
+            loss, lo, li = loss_fn(po, pi, b, device)
+            opt.zero_grad(set_to_none=True)
+            loss.backward()
+            nn.utils.clip_grad_norm_(net.parameters(), 1.0)
+            opt.step()
+            sched.step()
+            step += 1
+            if step % 100 == 0:
+                print({"step": step, "loss": round(loss.item(), 5), "obj": round(lo.item(), 5), "ins": round(li.item(), 5),
+                       "sec": round(time.time() - t0)}, flush=True)
+        rec = {"epoch": ep + 1, **{f"{k}_{m}": round(v, 4) for k, d in vals.items() for m, v in evaluate(net, d, device).items()}}
+        print(rec, flush=True)
+        log.write(json.dumps(rec) + "\n"); log.flush()
+        torch.save({"state": net.state_dict()}, a.out / "model.pt")
+
+
+def load(ckpt: Path):
+    net = Net()
+    net.load_state_dict(torch.load(ckpt, map_location="cpu")["state"])
+    return net.eval()
+
+
+@torch.no_grad()
+def predict(net, inputs: dict, t_e: int, T_: int, W: int, H: int) -> dict:
+    """PCVE/real inputs (tracks.load_case(...)['inputs']) -> {key: (T_, 2) pixels}. Pixels are rescaled to the
+    1280-wide frame the model was trained in."""
+    from tracks import INS
+    names = [k for k in inputs if k != INS][:6]
+    s = W_REF / W
+    src = np.full((1, 6, T, 2), np.nan, np.float32)
+    r = np.zeros((1, 6), np.float32)
+    om = np.zeros((1, 6), bool)
+    for i, k in enumerate(names):
+        uv = inputs[k]["uv"][:T]
+        src[0, i, :len(uv)] = uv * s
+        r[0, i], om[0, i] = inputs[k]["r"] * s, True
+    ins = inputs[INS]
+    discs = np.zeros((1, 8, 3), np.float32)
+    dm = np.zeros((1, 8), bool)
+    discs[0, 0] = [ins["c"][0] * s, ins["c"][1] * s, ins["r"] * s]
+    dm[0, 0] = True
+    b = {"src_uv": src, "r_px": r, "obj_mask": om, "discs": discs, "disc_mask": dm,
+         "static": np.array([bool(ins.get("static", False))]), "t_e": np.array([t_e])}
+    po, pi = run_batch(net, b, "cpu")
+    out = {k: (po[0, i].numpy() * W_REF / s)[:T_] for i, k in enumerate(names)}
+    out[INS] = (pi[0].numpy() * W_REF / s)[:T_]
+    for k in names:  # frames before t_e are the source as filmed
+        uv = inputs[k]["uv"]
+        out[k][:t_e] = np.where(np.isnan(uv[:t_e]), out[k][:t_e], uv[:t_e])
+    return out
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser()
+    ap.add_argument("cmd", choices=["train"])
+    ap.add_argument("--data", type=Path, default=Path("data/tracks_v1"))
+    ap.add_argument("--out", type=Path, default=Path("runs/track_model/v1"))
+    ap.add_argument("--epochs", type=int, default=30)
+    ap.add_argument("--bs", type=int, default=256)
+    ap.add_argument("--lr", type=float, default=3e-4)
+    train(ap.parse_args())
