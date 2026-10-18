@@ -6,7 +6,8 @@ an intervention inserted at t_e. Stored per object: the projected 2D centre trac
 discs (x, y, r in pixels at t_e) with a static flag, plus its own target track. Randomised per scene: camera,
 object kinds (sphere / disc like curling stones and mallets / cube), sizes, counts, sliding and rolling
 friction, restitution (0.05-0.95, shared material), cushions (walls on a random rectangle, half the scenes),
-intervention kind (ball, disc, box dynamic; plank, stroke static; stroke is held out by default) and t_e.
+intervention kind (ball, disc, box dynamic; block, post, plank, stroke static -- block/post are immovable
+single obstacles, added for D4; stroke is held out by default) and t_e.
 About 20% of samples are kept even if the intervention has no effect, so the model learns to change nothing.
 Shards of --per-shard samples in one compressed npz each (few files). Each sample also stores its true
 physical parameters (`params`, see PARAM_NAMES; `obj_mass`) for the oracle-parameter diagnostic only; they are
@@ -39,7 +40,7 @@ def param_vector(scene, cam, ins, kind):
                      math.sin(math.radians(cam["yaw"])), math.cos(math.radians(cam["yaw"])), cam["pitch"] / 90,
                      cam["dist"] / 4, cam["fov"] / 60,
                      *[float(scene["kind"] == k) for k in ("sphere", "disc", "cube")],
-                     *[float(kind == k) for k in ("ball", "disc", "box", "plank", "stroke")],
+                     *[float(kind == k) for k in ("ball", "disc", "box", "plank", "stroke")],  # block/post: all 0
                      float(ins.get("mass", 0.0)), scene["size"] * 10], np.float32)
 
 
@@ -112,9 +113,9 @@ def build(scene):
 
 
 def insert_bodies(ins, mat):
-    if ins["kind"] in ("ball", "disc", "box"):
-        kind = {"ball": "sphere", "disc": "disc", "box": "cube"}[ins["kind"]]
-        return [body({**ins, "kind": kind}, mat)]
+    if ins["kind"] in ("ball", "disc", "box", "block", "post"):
+        kind = {"ball": "sphere", "disc": "disc", "box": "cube", "block": "cube", "post": "disc"}[ins["kind"]]
+        return [body({**ins, "kind": kind, "static": ins["kind"] in ("block", "post")}, mat)]
     out = []
     for (x0, y0), (x1, y1) in zip(ins["points"][:-1], ins["points"][1:]):
         out.append(body({"kind": "plank", "len": math.hypot(x1 - x0, y1 - y0), "pos": [(x0 + x1) / 2, (y0 + y1) / 2],
@@ -174,6 +175,8 @@ def sample_insertion(kind, rng, src_traj, scene, t_e):
     s = scene["size"] * float(rng.uniform(0.8, 1.6))
     if kind in ("ball", "disc", "box"):
         return {"kind": kind, "size": s, "pos": [float(x), float(y)], "mass": float(rng.uniform(0.5, 2.0)), "vel": [0, 0], "yaw": yaw}
+    if kind in ("block", "post"):  # immovable single obstacle
+        return {"kind": kind, "size": s, "pos": [float(x), float(y)], "static": True, "vel": [0, 0], "yaw": yaw}
     if kind == "plank":
         L = float(rng.uniform(4, 8)) * scene["size"]
         return {"kind": kind, "points": [(x - L / 2 * math.cos(yaw), y - L / 2 * math.sin(yaw)), (x + L / 2 * math.cos(yaw), y + L / 2 * math.sin(yaw))]}
@@ -188,7 +191,7 @@ def ins_discs(ins, view, proj, z):
     """Intervention geometry as up to MMAX pixel discs at its insertion pose."""
     if "points" not in ins:
         c = np.array([ins["pos"][0], ins["pos"][1], z])
-        r = ins["size"] * (0.8 if ins["kind"] == "box" else 1.0)
+        r = ins["size"] * (0.8 if ins["kind"] in ("box", "block") else 1.0)
         return [(project(view, proj, c), pixel_radius(view, proj, c, r))]
     out = []
     for (x0, y0), (x1, y1) in zip(ins["points"][:-1], ins["points"][1:]):
@@ -228,7 +231,7 @@ def make(args):
                 continue
             return {"src_uv": src_uv.transpose(1, 0, 2).astype(np.float32), "tgt_uv": tgt_uv.transpose(1, 0, 2).astype(np.float32),
                     "r_px": np.array(r_px, np.float32), "discs": np.array([[c[0], c[1], r] for c, r in discs], np.float32),
-                    "static": "points" in ins, "ins_uv": project(view, proj, ins_tr).astype(np.float32), "t_e": t_e,
+                    "static": "points" in ins or bool(ins.get("static")), "ins_uv": project(view, proj, ins_tr).astype(np.float32), "t_e": t_e,
                     "params": param_vector(scene, cam, ins, kind), "obj_mass": np.array([o["mass"] for o in scene["objects"]], np.float32),
                     "meta": {"kind": kind, "obj_kind": scene["kind"], "rest": scene["mat"]["rest"], "walls": "walls" in scene,
                              "effect_m": effect, "cam": cam}}

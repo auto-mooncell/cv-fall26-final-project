@@ -168,7 +168,7 @@ def train(a):
     rng = np.random.default_rng(0)
     device = "cuda" if torch.cuda.is_available() else "cpu"
     tr = load_split(a.data / "train", *a.extra_train)
-    vals = {d.name: load_split(d) for d in (a.data / "val", a.data / "test_stroke") if d.exists()}
+    vals = {d.name: load_split(d) for d in sorted(a.data.iterdir()) if d.is_dir() and d.name.startswith(("val", "test"))}
     net = Net(n_params=tr["params"].shape[1] if a.oracle_params else 0).to(device)
     opt = torch.optim.AdamW(net.parameters(), lr=a.lr, weight_decay=0.01)
     n = len(tr["t_e"])
