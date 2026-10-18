@@ -8,7 +8,9 @@ object kinds (sphere / disc like curling stones and mallets / cube), sizes, coun
 friction, restitution (0.05-0.95, shared material), cushions (walls on a random rectangle, half the scenes),
 intervention kind (ball, disc, box dynamic; plank, stroke static; stroke is held out by default) and t_e.
 About 20% of samples are kept even if the intervention has no effect, so the model learns to change nothing.
-Shards of --per-shard samples in one compressed npz each (few files).
+Shards of --per-shard samples in one compressed npz each (few files). Each sample also stores its true
+physical parameters (`params`, see PARAM_NAMES; `obj_mass`) for the oracle-parameter diagnostic only; they are
+derived from values already drawn, so adding them does not change the random stream or the samples.
 """
 from __future__ import annotations
 
@@ -24,6 +26,21 @@ import pybullet as p
 FPS, SUB, T = 24, 10, 96
 W, H = 1280, 720
 NMAX, MMAX = 6, 8
+PARAM_NAMES = ["rest", "fric", "roll_x100", "damp", "wall_rest", "has_walls", "wall_x0", "wall_x1", "wall_y0", "wall_y1",
+               "cam_sin_yaw", "cam_cos_yaw", "cam_pitch_div90", "cam_dist_div4", "cam_fov_div60",
+               "obj_sphere", "obj_disc", "obj_cube", "ins_ball", "ins_disc", "ins_box", "ins_plank", "ins_stroke",
+               "ins_mass", "size_x10"]
+
+
+def param_vector(scene, cam, ins, kind):
+    m = scene["mat"]
+    w = scene.get("walls") or [0.0, 0.0, 0.0, 0.0]
+    return np.array([m["rest"], m["fric"], m["roll"] * 100, m["damp"], m["wall_rest"], float("walls" in scene), *w,
+                     math.sin(math.radians(cam["yaw"])), math.cos(math.radians(cam["yaw"])), cam["pitch"] / 90,
+                     cam["dist"] / 4, cam["fov"] / 60,
+                     *[float(scene["kind"] == k) for k in ("sphere", "disc", "cube")],
+                     *[float(kind == k) for k in ("ball", "disc", "box", "plank", "stroke")],
+                     float(ins.get("mass", 0.0)), scene["size"] * 10], np.float32)
 
 
 def camera(rng):
@@ -212,6 +229,7 @@ def make(args):
             return {"src_uv": src_uv.transpose(1, 0, 2).astype(np.float32), "tgt_uv": tgt_uv.transpose(1, 0, 2).astype(np.float32),
                     "r_px": np.array(r_px, np.float32), "discs": np.array([[c[0], c[1], r] for c, r in discs], np.float32),
                     "static": "points" in ins, "ins_uv": project(view, proj, ins_tr).astype(np.float32), "t_e": t_e,
+                    "params": param_vector(scene, cam, ins, kind), "obj_mass": np.array([o["mass"] for o in scene["objects"]], np.float32),
                     "meta": {"kind": kind, "obj_kind": scene["kind"], "rest": scene["mat"]["rest"], "walls": "walls" in scene,
                              "effect_m": effect, "cam": cam}}
         return None
@@ -224,12 +242,14 @@ def pack(samples):
     out = {"src_uv": np.full((S, NMAX, T, 2), np.nan, np.float32), "tgt_uv": np.full((S, NMAX, T, 2), np.nan, np.float32),
            "r_px": np.zeros((S, NMAX), np.float32), "obj_mask": np.zeros((S, NMAX), bool),
            "discs": np.zeros((S, MMAX, 3), np.float32), "disc_mask": np.zeros((S, MMAX), bool),
-           "static": np.zeros(S, bool), "ins_uv": np.full((S, T, 2), np.nan, np.float32), "t_e": np.zeros(S, np.int32)}
+           "static": np.zeros(S, bool), "ins_uv": np.full((S, T, 2), np.nan, np.float32), "t_e": np.zeros(S, np.int32),
+           "params": np.zeros((S, len(PARAM_NAMES)), np.float32), "obj_mass": np.zeros((S, NMAX), np.float32)}
     for i, s in enumerate(samples):
         n, m = len(s["r_px"]), len(s["discs"])
         out["src_uv"][i, :n], out["tgt_uv"][i, :n], out["r_px"][i, :n], out["obj_mask"][i, :n] = s["src_uv"], s["tgt_uv"], s["r_px"], True
         out["discs"][i, :m], out["disc_mask"][i, :m] = s["discs"], True
         out["static"][i], out["ins_uv"][i], out["t_e"][i] = s["static"], s["ins_uv"], s["t_e"]
+        out["params"][i], out["obj_mass"][i, :n] = s["params"], s["obj_mass"]
     out["meta"] = np.frombuffer(json.dumps([s["meta"] for s in samples]).encode(), np.uint8)
     return out
 
@@ -248,7 +268,7 @@ def main():
     with mp.Pool(a.workers) as pool:
         for sh, s0 in enumerate(range(0, a.count, a.per_shard)):
             jobs = [(i, kinds, a.seed) for i in range(s0, min(s0 + a.per_shard, a.count))]
-            got = [r for r in pool.imap_unordered(make, jobs, chunksize=16) if r is not None]
+            got = [r for r in pool.imap(make, jobs, chunksize=16) if r is not None]
             np.savez_compressed(a.out / f"shard_{sh:03d}.npz", **pack(got))
             print(f"shard {sh}: {len(got)}/{len(jobs)} kept", flush=True)
 
