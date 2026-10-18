@@ -10,6 +10,9 @@ Coordinates are divided by the image width. Trained with L1 on frames >= t_e on 
 
   python src/track_model.py train --data data/tracks_v1 --out runs/track_model/v1
 `load(ckpt)` / `predict(model, inputs, t_e, T, W, H)` are used by scripts/eval_tracks.py on PCVE inputs.
+Hybrid (round 2, D): --hybrid adds the explicit image-plane physics prediction (src/track_physics2d.py) to every
+object token, relative to its source position at t_e; it is precomputed for training data
+(scripts/precompute_physics2d.py, <split>_phys dirs) and computed on the fly in `predict`.
 Diagnostics: --oracle-params adds a token with the sample's true physical parameters (and per-object masses on
 the object tokens); --extra-train adds training shards; neither is usable on real video.
 """
@@ -47,10 +50,11 @@ def interp_fill(uv: np.ndarray) -> np.ndarray:
 
 
 class Net(nn.Module):
-    def __init__(self, d: int = 256, layers: int = 6, heads: int = 8, n_params: int = 0):
+    def __init__(self, d: int = 256, layers: int = 6, heads: int = 8, n_params: int = 0, hybrid: bool = False):
         super().__init__()
         self.n_params = n_params
-        self.obj_in = nn.Sequential(nn.Linear(T * 4 + 3 + (1 if n_params else 0), 512), nn.GELU(), nn.Linear(512, d))
+        self.hybrid = hybrid
+        self.obj_in = nn.Sequential(nn.Linear(T * 4 + 3 + (1 if n_params else 0) + (T * 2 if hybrid else 0), 512), nn.GELU(), nn.Linear(512, d))
         if n_params:
             self.param_in = nn.Sequential(nn.Linear(n_params, 128), nn.GELU(), nn.Linear(128, d))
         self.disc_in = nn.Sequential(nn.Linear(4, 128), nn.GELU(), nn.Linear(128, d))
@@ -79,7 +83,7 @@ class Net(nn.Module):
         return self.obj_out(h[:, :N]).view(B, N, T, 2), self.ins_out(h[:, -1]).view(B, T, 2)
 
 
-def features(src_uv, r_px, obj_mask, discs, disc_mask, static, t_e, obj_mass=None):
+def features(src_uv, r_px, obj_mask, discs, disc_mask, static, t_e, obj_mass=None, phys_uv=None):
     """numpy batch -> torch inputs. src_uv (B,N,T,2) pixels (NaN = unseen), r_px (B,N), discs (B,M,3)."""
     B, N = r_px.shape
     vis = ~np.isnan(src_uv[..., 0])
@@ -91,14 +95,26 @@ def features(src_uv, r_px, obj_mask, discs, disc_mask, static, t_e, obj_mass=Non
     obj = np.concatenate([obj, p0, (r_px / W_REF)[..., None]], -1)
     if obj_mass is not None:
         obj = np.concatenate([obj, obj_mass[..., None]], -1)
+    if phys_uv is not None:  # hybrid: physics prediction relative to the source position at t_e
+        ph = interp_fill(phys_uv) / W_REF - p0[:, :, None]
+        obj = np.concatenate([obj, np.nan_to_num(ph).reshape(B, N, -1)], -1)
     dfeat = np.concatenate([discs[..., :2] / W_REF, discs[..., 2:3] / W_REF, np.repeat(static[:, None, None], discs.shape[1], 1).astype(np.float32)], -1)
     t = lambda a, dt=torch.float32: torch.as_tensor(a, dtype=dt)
     return t(obj * obj_mask[..., None]), t(obj_mask, torch.bool), t(dfeat * disc_mask[..., None]), t(disc_mask, torch.bool), t(filled)
 
 
 def load_split(*dirs: Path) -> dict:
-    zs = [np.load(f) for d in dirs for f in sorted(Path(d).glob("shard_*.npz"))]
-    return {k: np.concatenate([z[k] for z in zs]) for k in zs[0].files if k != "meta"}
+    out = []
+    for d in dirs:
+        d = Path(d)
+        pd_ = d.parent / f"{d.name}_phys"
+        for f in sorted(d.glob("shard_*.npz")):
+            z = dict(np.load(f))
+            if (pd_ / f.name).exists():
+                z.update(dict(np.load(pd_ / f.name)))
+            out.append(z)
+    keys = set.intersection(*[set(z) for z in out]) - {"meta"}
+    return {k: np.concatenate([z[k] for z in out]) for k in keys}
 
 
 def augment(b: dict, rng) -> dict:
@@ -111,8 +127,9 @@ def augment(b: dict, rng) -> dict:
     b["r_px"] = b["r_px"] * rng.uniform(0.85, 1.15, b["r_px"].shape)
     b["discs"][..., 2] *= rng.uniform(0.85, 1.15, b["discs"].shape[:2])
     flip = rng.random(B) < 0.5
-    for k in ("src_uv", "tgt_uv"):
-        b[k][flip, ..., 0] = W_REF - b[k][flip, ..., 0]
+    for k in ("src_uv", "tgt_uv", "phys_uv"):
+        if k in b:
+            b[k][flip, ..., 0] = W_REF - b[k][flip, ..., 0]
     b["ins_uv"][flip, :, 0] = W_REF - b["ins_uv"][flip, :, 0]
     b["discs"][flip, :, 0] = np.where(b["disc_mask"][flip], W_REF - b["discs"][flip, :, 0], 0)
     if "params" in b:  # mirror the camera yaw; wall geometry is only approximately consistent under a flip
@@ -122,8 +139,9 @@ def augment(b: dict, rng) -> dict:
 
 def run_batch(net, b, device):
     oracle = getattr(net, "n_params", 0) > 0
+    hybrid = getattr(net, "hybrid", False)
     obj, om, dfeat, dm, filled = features(b["src_uv"], b["r_px"], b["obj_mask"], b["discs"], b["disc_mask"], b["static"], b["t_e"],
-                                          b["obj_mass"] if oracle else None)
+                                          b["obj_mass"] if oracle else None, b["phys_uv"] if hybrid else None)
     obj, om, dfeat, dm, filled = (x.to(device) for x in (obj, om, dfeat, dm, filled))
     params = torch.as_tensor(b["params"], dtype=torch.float32, device=device) if oracle else None
     d_obj, d_ins = net(obj, om, dfeat, dm, params)
@@ -168,8 +186,10 @@ def train(a):
     rng = np.random.default_rng(a.seed)
     device = "cuda" if torch.cuda.is_available() else "cpu"
     tr = load_split(a.data / "train", *a.extra_train)
-    vals = {d.name: load_split(d) for d in sorted(a.data.iterdir()) if d.is_dir() and d.name.startswith(("val", "test"))}
-    net = Net(n_params=tr["params"].shape[1] if a.oracle_params else 0).to(device)
+    vals = {d.name: load_split(d) for d in sorted(a.data.iterdir()) if d.is_dir() and d.name.startswith(("val", "test")) and not d.name.endswith("_phys")}
+    if a.hybrid:
+        assert "phys_uv" in tr and all("phys_uv" in v for v in vals.values()), "run scripts/precompute_physics2d.py first"
+    net = Net(n_params=tr["params"].shape[1] if a.oracle_params else 0, hybrid=a.hybrid).to(device)
     opt = torch.optim.AdamW(net.parameters(), lr=a.lr, weight_decay=0.01)
     n = len(tr["t_e"])
     steps = a.epochs * (n // a.bs)
@@ -195,12 +215,12 @@ def train(a):
         rec = {"epoch": ep + 1, **{f"{k}_{m}": round(v, 4) for k, d in vals.items() for m, v in evaluate(net, d, device).items()}}
         print(rec, flush=True)
         log.write(json.dumps(rec) + "\n"); log.flush()
-        torch.save({"state": net.state_dict(), "n_params": net.n_params}, a.out / "model.pt")
+        torch.save({"state": net.state_dict(), "n_params": net.n_params, "hybrid": net.hybrid}, a.out / "model.pt")
 
 
 def load(ckpt: Path):
     ck = torch.load(ckpt, map_location="cpu")
-    net = Net(n_params=ck.get("n_params", 0))
+    net = Net(n_params=ck.get("n_params", 0), hybrid=ck.get("hybrid", False))
     net.load_state_dict(ck["state"])
     return net.eval()
 
@@ -228,6 +248,12 @@ def predict(net, inputs: dict, t_e: int, T_: int, W: int, H: int) -> dict:
         dm[0, j] = True
     b = {"src_uv": src, "r_px": r, "obj_mask": om, "discs": discs, "disc_mask": dm,
          "static": np.array([bool(ins.get("static", False))]), "t_e": np.array([t_e])}
+    if getattr(net, "hybrid", False):
+        import track_physics2d as P
+        ph = P.predict(inputs, t_e, T)  # in the input pixel frame
+        b["phys_uv"] = np.full((1, 6, T, 2), np.nan, np.float32)
+        for i, k in enumerate(names):
+            b["phys_uv"][0, i, :len(ph[k])] = ph[k][:T] * s
     po, pi = run_batch(net, b, "cpu")
     out = {k: (po[0, i].numpy() * W_REF / s)[:T_] for i, k in enumerate(names)}
     out[INS] = (pi[0].numpy() * W_REF / s)[:T_]
@@ -250,5 +276,6 @@ if __name__ == "__main__":
     ap.add_argument("--lr", type=float, default=3e-4)
     ap.add_argument("--oracle-params", action="store_true", help="diagnostic: feed true physical parameters")
     ap.add_argument("--seed", type=int, default=0, help="init + batch order + augmentation seed")
+    ap.add_argument("--hybrid", action="store_true", help="D: add the physics2d prediction channel")
     ap.add_argument("--extra-train", type=Path, nargs="*", default=[], help="additional training shard dirs")
     train(ap.parse_args())

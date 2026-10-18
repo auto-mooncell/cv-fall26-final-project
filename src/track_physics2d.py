@@ -104,15 +104,25 @@ def predict(inputs: dict, t_e: int, T: int, e_rest: float | None = None, substep
     if e_rest is None:
         e_rest = restitution(src, events)
     vsrc = {k: np.gradient(uv, axis=0) for k, uv in src.items()}
-    names = list(src) + [INS]
+    ins_static = bool(inputs[INS].get("static", False))
+    discs = inputs[INS].get("discs") or []
+    # a static multi-disc obstacle (plank, stroke) is one static body per disc; otherwise one disc
+    ins_bodies = [f"{INS}#{k}" for k in range(len(discs))] if ins_static and len(discs) > 1 else [INS]
+    names = list(src) + ins_bodies
     pos = {k: raw[k][t_e].copy() for k in src}
-    pos[INS] = inputs[INS]["c"].astype(np.float64).copy()
     vel = {k: vsrc[k][t_e].copy() for k in src}
-    vel[INS] = np.zeros(2)
     free = {k: False for k in src}
-    free[INS] = True
     static = {k: False for k in names}
-    static[INS] = bool(inputs[INS].get("static", False))
+    if ins_bodies == [INS]:
+        pos[INS] = inputs[INS]["c"].astype(np.float64).copy()
+    else:
+        for k, (x, y, r) in zip(ins_bodies, discs):
+            pos[k] = np.array([x, y], np.float64)
+            radii[k] = max(float(r), 2.0)
+    for k in ins_bodies:
+        vel[k] = np.zeros(2)
+        free[k] = True
+        static[k] = ins_static
     mass = {k: 1.0 for k in names}
     out = {k: np.full((T, 2), np.nan, np.float32) for k in names}
     for k in src:
@@ -171,6 +181,10 @@ def predict(inputs: dict, t_e: int, T: int, e_rest: float | None = None, substep
                     if not static[b_]:
                         pos[b_] = pos[b_] + nrm * over * (0.5 if not static[a_] else 1.0)
                     for n in (a_, b_):
-                        if n != INS and not free[n]:
+                        if n not in ins_bodies and not free[n]:
                             free[n] = True
+    if ins_bodies != [INS]:
+        for k in ins_bodies:
+            out.pop(k)
+        out[INS] = np.repeat(np.asarray(inputs[INS]["c"], np.float32)[None], T, 0)
     return out
