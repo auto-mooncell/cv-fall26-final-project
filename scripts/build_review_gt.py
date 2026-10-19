@@ -10,7 +10,7 @@ obstacle drawn as a flat shape):
   gt        exact projected GT tracks.
 Sprites are displaced by (track - track at the sprite frame), so GT (projected centres) and tracker-based tracks
 (mask centroids) are rendered the same way. Presentation (same for all variants, clearer than review_r3): source
-upscaled to 1280x720, 2x2 grid of 960x540 panels (1920x1080), all frames, played at half speed (12 fps), obstacle
+upscaled to 1280x720, 2x2 grid of 960x540 panels (1920x1080), all frames at full speed (24 fps), obstacle
 with a dark outline. Writes runs/review_r4gt/{videos/<case>.mp4, key.json (not for the rater), pairs.json}.
 """
 from __future__ import annotations
@@ -139,7 +139,7 @@ def main():
                 cv2.rectangle(f, (0, 0), (959, 539), (255, 255, 255), 2)
             panels.append(p)
         grid = np.concatenate([np.concatenate(panels[:2], 2), np.concatenate(panels[2:], 2)], 1)
-        iio.imwrite(OUT / "videos" / f"{pid}.mp4", grid, fps=12, codec="libx264", quality=9, macro_block_size=8)
+        iio.imwrite(OUT / "videos" / f"{pid}.mp4", grid, fps=24, codec="libx264", quality=9, macro_block_size=8)
         key[pid] = dict(zip("ABCD", order))
         pairs.append({"pair": pid, "clip": pid, "intervention": meta["kind"]})
         print(pid, meta["kind"], key[pid], flush=True)
