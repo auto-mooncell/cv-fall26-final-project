@@ -29,7 +29,7 @@ import track_model as M  # noqa: E402
 import track_physics2d as P  # noqa: E402
 import tracks as TR  # noqa: E402
 
-OUT = E.ROOT / "runs/review_r3"
+OUT = E.ROOT / ("runs/review_r3e" if "--contact" in sys.argv else "runs/review_r3")
 LABEL = {"A": (40, 40, 40), "B": (40, 40, 40), "C": (40, 40, 40)}
 
 
@@ -104,6 +104,9 @@ def main():
             if not PL.score(none, inputs, t_e)["n_affected"]:
                 continue
             preds = {"none": none, "physics": P.predict(inputs, t_e, ER.T24), "learned": M.predict(net, inputs, t_e, ER.T24, W, H)}
+            if "--contact" in sys.argv:  # option E: learned + contact layer replaces learned
+                import contact_layer as CL
+                preds["learned"] = CL.apply(preds["learned"], inputs, t_e)
             src = video[idx]
             cover = np.zeros(src.shape[:3], bool)
             for n, d in raw.items():
@@ -112,7 +115,8 @@ def main():
                         cover[j] |= cv2.dilate(O.full(d["mask"][t], W, H).astype(np.uint8), np.ones((15, 15), np.uint8)).astype(bool)
             plate = O.clean_plate(src, cover)
             pid = f"{c['id']}__{k}"
-            order = list(np.random.default_rng(int(hashlib.md5(pid.encode()).hexdigest()[:8], 16)).permutation(["none", "physics", "learned"]))
+            salt = "E" if "--contact" in sys.argv else ""  # a new random order for the second review
+            order = list(np.random.default_rng(int(hashlib.md5((pid + salt).encode()).hexdigest()[:8], 16)).permutation(["none", "physics", "learned"]))
             vids = [render_pred(video, idx, raw, preds[o], iv, static, t_e, W, H, plate) for o in order]
             small = [np.stack([cv2.resize(f, (W // 2, H // 2)) for f in v]) for v in vids]
             for v, lab in zip(small, "ABC"):

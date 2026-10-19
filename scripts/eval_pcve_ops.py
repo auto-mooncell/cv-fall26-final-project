@@ -47,7 +47,8 @@ def main():
             if not a.no_render:
                 E.write(ROOT / "predictions" / f"track_{name}" / "videos" / e["scene"] / f"{e['case_id']}.mp4", TR.render(case, p))
         print(e["case_id"], op, case["inputs"][TR.INS]["target"], {r["pred"]: round(r["track_pes"], 2) for r in rows[-len(preds):]}, flush=True)
-    out = E.ROOT / "runs/track_eval/pcve_r3_ops.json"
+    import os
+    out = E.ROOT / os.environ.get("PCVE_OPS_OUT", "runs/track_eval/pcve_r3_ops.json")
     out.write_text(json.dumps({"rows": rows, "skipped": skipped}, indent=1))
     print("skipped:", skipped)
     for op in ("delete", "force"):

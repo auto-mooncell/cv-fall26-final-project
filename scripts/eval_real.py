@@ -118,6 +118,8 @@ def main():
                               TR.INS: np.repeat(np.array([[cx, cy]], np.float32), T24, 0)},
                      "physics2d": P.predict(inputs, t_e, T24),
                      "learned": M.predict(net, inputs, t_e, T24, W, H)}
+            import contact_layer as CL
+            preds["learned+E"] = CL.apply(preds["learned"], inputs, t_e)
             for name, p in preds.items():
                 s = PL.score(p, inputs, t_e)
                 rows.append({"clip": c["id"], "k": k, "type": iv["type"], "pred": name, "t_e_shift": t_e_native - iv["t_e"],
@@ -158,7 +160,7 @@ def main():
                     E.write(out_dir / f"{c['id']}__{k}__{name}.mp4", vid, fps=24)
             print(rows[-3:], flush=True)
     (out_dir / "scores.json").write_text(json.dumps(rows, indent=1))
-    for name in ("null", "physics2d", "learned"):
+    for name in ("null", "physics2d", "learned", "learned+E"):
         sel = [r for r in rows if r["pred"] == name and r["n_affected"]]
         print(f"{name:10s} n={len(sel)} plaus {np.nanmean([r['plausibility'] for r in sel]):.3f} pen {np.nanmean([r['penetration'] for r in sel]):.2f} "
               f"resp {np.nanmean([r['response'] for r in sel]):.2f} energy {np.nanmean([r['energy'] for r in sel]):.2f} "

@@ -77,6 +77,7 @@ def main():
     ap.add_argument("--split", default="dev")
     ap.add_argument("--model", action="append", default=[], help="NAME=CKPT")
     ap.add_argument("--out", type=Path, default=None)
+    ap.add_argument("--contact", action="store_true", help="also score each model + contact layer (option E)")
     a = ap.parse_args()
     import track_model as M
     models = {s.split("=", 1)[0]: M.load(Path(s.split("=", 1)[1])) for s in a.model}
@@ -91,6 +92,9 @@ def main():
         preds = {"null": TR.null_prediction(c_trk), "physics2d": P.predict(c_trk["inputs"], t_e, T)}
         for name, net in models.items():
             preds[name] = M.predict(net, c_trk["inputs"], t_e, T, 1280, 720)
+            if a.contact:
+                import contact_layer as CL
+                preds[name + "+E"] = CL.apply(preds[name], c_trk["inputs"], t_e)
         for name, p in preds.items():
             rows.append({"case": d.name, "kind": meta["kind"], "axis": meta.get("ood_axis") or "-", "pred": name,
                          "pes_trk": TR.track_pes(p, c_trk), "pes_gt": TR.track_pes(p, c_gt),
