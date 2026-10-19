@@ -97,23 +97,29 @@ def restitution(tracks: dict, events: dict, default: float = 0.9) -> float:
 def predict(inputs: dict, t_e: int, T: int, e_rest: float | None = None, substeps: int = 8) -> dict:
     raw = {k: fill(v["uv"][:T]) for k, v in inputs.items() if k != INS}
     src = {k: smooth(uv) for k, uv in raw.items()}  # for velocities and event detection
-    radii = {k: max(v["r"], 2.0) for k, v in inputs.items()}
+    radii = {k: max(v["r"], 2.0) for k, v in inputs.items() if "r" in v}  # delete/force entries carry no radius
     d = decay_rate(src)
     walls: list = []
     events = source_events(src, radii, walls=walls)
     if e_rest is None:
         e_rest = restitution(src, events)
     vsrc = {k: np.gradient(uv, axis=0) for k, uv in src.items()}
+    op = inputs[INS].get("op")  # round 3: "delete" / "force" act on an existing object, no inserted body
     ins_static = bool(inputs[INS].get("static", False))
     discs = inputs[INS].get("discs") or []
     # a static multi-disc obstacle (plank, stroke) is one static body per disc; otherwise one disc
-    ins_bodies = [f"{INS}#{k}" for k in range(len(discs))] if ins_static and len(discs) > 1 else [INS]
+    if op in ("delete", "force"):
+        ins_bodies = []
+    else:
+        ins_bodies = [f"{INS}#{k}" for k in range(len(discs))] if ins_static and len(discs) > 1 else [INS]
     names = list(src) + ins_bodies
     pos = {k: raw[k][t_e].copy() for k in src}
     vel = {k: vsrc[k][t_e].copy() for k in src}
     free = {k: False for k in src}
     static = {k: False for k in names}
-    if ins_bodies == [INS]:
+    if not ins_bodies:
+        pass
+    elif ins_bodies == [INS]:
         pos[INS] = inputs[INS]["c"].astype(np.float64).copy()
     else:
         for k, (x, y, r) in zip(ins_bodies, discs):
@@ -127,6 +133,14 @@ def predict(inputs: dict, t_e: int, T: int, e_rest: float | None = None, substep
     out = {k: np.full((T, 2), np.nan, np.float32) for k in names}
     for k in src:
         out[k][:t_e] = raw[k][:t_e]
+    gone = set()
+    if op == "delete" and inputs[INS]["target"] in src:  # removed at t_e: its source contacts are not replayed
+        gone.add(inputs[INS]["target"])
+        free[inputs[INS]["target"]] = True
+    elif op == "force" and inputs[INS]["target"] in src:
+        k = inputs[INS]["target"]
+        free[k] = True
+        vel[k] = vsrc[k][t_e] + np.asarray(inputs[INS]["force"], np.float64)
     for t in range(t_e, T):
         for n in src:  # do not replay a source contact whose partner has diverged
             if not free[n]:
@@ -135,12 +149,16 @@ def predict(inputs: dict, t_e: int, T: int, e_rest: float | None = None, substep
                         free[n] = True
                         vel[n] = vsrc[n][max(te_ - 2, 0)].copy()
         for n in names:  # record the state at frame t, then integrate to t + 1
+            if n in gone:
+                continue
             if n in src and not free[n]:
                 pos[n] = raw[n][t].copy()
             out[n][t] = pos[n]
         for s in range(1, substeps + 1):
             tau = t + s / substeps
             for n in names:
+                if n in gone:
+                    continue
                 if n in src and not free[n]:
                     i0 = min(int(tau), T - 1)
                     i1 = min(i0 + 1, T - 1)
@@ -157,7 +175,7 @@ def predict(inputs: dict, t_e: int, T: int, e_rest: float | None = None, substep
                             vel[n] = vel[n] - (1 + e_w) * float(np.dot(vel[n], n_w)) * n_w
             for i, a_ in enumerate(names):
                 for b_ in names[i + 1:]:
-                    if not (free[a_] or free[b_]):
+                    if a_ in gone or b_ in gone or not (free[a_] or free[b_]):
                         continue
                     dv = pos[b_] - pos[a_]
                     dist = float(np.linalg.norm(dv))
@@ -183,7 +201,9 @@ def predict(inputs: dict, t_e: int, T: int, e_rest: float | None = None, substep
                     for n in (a_, b_):
                         if n not in ins_bodies and not free[n]:
                             free[n] = True
-    if ins_bodies != [INS]:
+    if not ins_bodies:
+        out[INS] = np.full((T, 2), np.nan, np.float32)
+    elif ins_bodies != [INS]:
         for k in ins_bodies:
             out.pop(k)
         out[INS] = np.repeat(np.asarray(inputs[INS]["c"], np.float32)[None], T, 0)

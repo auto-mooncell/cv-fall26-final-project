@@ -42,11 +42,22 @@ def load_case(d: Path):
             u2[tt[n]["area"] <= 0] = np.nan
             lab_trk[n] = u2[:T]
     discs = [tuple(map(float, x)) for x in g["discs"]]
-    c = np.mean(np.array(discs)[:, :2], 0).astype(np.float32)
-    inputs[TR.INS] = {"uv": np.full((T, 2), np.nan, np.float32), "c": c, "r": max(x[2] for x in discs),
-                      "static": bool(g["static"]), "discs": discs}
-    lab_gt[TR.INS] = g["ins_uv"]
-    if "ins" in tt:
+    op = int(g["op"]) if "op" in g.files else 0
+    if op:  # round 3: delete / force an existing object
+        tgt = f"obj{int(g['op_obj'])}"
+        inputs[TR.INS] = {"op": {1: "delete", 2: "force"}[op], "target": tgt, "force": tuple(map(float, g["force_px"])),
+                          "discs": []}
+        if op == 1:  # a deleted object has no label after t_e (the tracker may latch onto something else)
+            for lab in (lab_trk, lab_gt):
+                if tgt in lab:
+                    lab[tgt] = lab[tgt].copy()
+                    lab[tgt][t_e:] = np.nan
+    else:
+        c = np.mean(np.array(discs)[:, :2], 0).astype(np.float32)
+        inputs[TR.INS] = {"uv": np.full((T, 2), np.nan, np.float32), "c": c, "r": max(x[2] for x in discs),
+                          "static": bool(g["static"]), "discs": discs}
+        lab_gt[TR.INS] = g["ins_uv"]
+    if "ins" in tt and not op:
         u2 = tt["ins"]["uv"].astype(np.float32) * 2
         u2[tt["ins"]["area"] <= 0] = np.nan
         lab_trk[TR.INS] = u2[:T]

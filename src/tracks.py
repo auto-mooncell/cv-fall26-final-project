@@ -104,7 +104,18 @@ def load_case(e: dict, video: bool = True) -> dict:
 def null_prediction(case: dict) -> dict:
     """paste_only in track space: sources as filmed, the inserted object stays where it was put."""
     pred = {k: fill(v["uv"]) for k, v in case["inputs"].items() if k != INS}
-    pred[INS] = np.repeat(case["inputs"][INS]["c"][None], case["T"], 0)
+    ins = case["inputs"][INS]
+    if ins.get("op") == "delete":  # object removed, everything else as filmed
+        pred[ins["target"]] = pred[ins["target"]].copy()
+        pred[ins["target"]][case["t_e"]:] = np.nan
+        pred[INS] = np.full((case["T"], 2), np.nan, np.float32)
+    elif ins.get("op") == "force":  # pushed object drifts by the arrow, everything else as filmed
+        k, t_e = ins["target"], case["t_e"]
+        pred[k] = pred[k].copy()
+        pred[k][t_e:] += np.arange(case["T"] - t_e)[:, None] * np.asarray(ins["force"], np.float32)[None]
+        pred[INS] = np.full((case["T"], 2), np.nan, np.float32)
+    else:
+        pred[INS] = np.repeat(ins["c"][None], case["T"], 0)
     return pred
 
 
@@ -139,6 +150,8 @@ def render(case: dict, pred: dict) -> np.ndarray:
     plate = O.clean_plate(src, cover)
     sprites = {}
     for n in pred:
+        if n == INS and case["inputs"][INS].get("op"):  # delete / force: nothing inserted
+            continue
         if n == INS:
             img, m = paste[t_e], case["inputs"][INS]["mask"]
         else:

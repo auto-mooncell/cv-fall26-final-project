@@ -56,10 +56,11 @@ def main():
             src = iio.imread(d / "source.mp4", plugin="pyav")
             save(d / "source_tracks.npz", run(tracker, src, boxes, None, anchors))
             discs = g["discs"] * SCALE
-            x0, y0 = (discs[:, :2] - discs[:, 2:3]).min(0)
-            x1, y1 = (discs[:, :2] + discs[:, 2:3]).max(0)
-            boxes["ins"] = np.array([x0, y0, x1, y1], np.float32)
-            anchors["ins"] = t_e
+            if len(discs):  # ADD: also track the inserted object from t_e (delete/force insert nothing)
+                x0, y0 = (discs[:, :2] - discs[:, 2:3]).min(0)
+                x1, y1 = (discs[:, :2] + discs[:, 2:3]).max(0)
+                boxes["ins"] = np.array([x0, y0, x1, y1], np.float32)
+                anchors["ins"] = t_e
             tgt = iio.imread(d / "target.mp4", plugin="pyav")
             save(d / "target_tracks.npz", run(tracker, tgt, boxes, None, anchors))
             print(d.name, meta["kind"], "objects", len(boxes) - 1, flush=True)

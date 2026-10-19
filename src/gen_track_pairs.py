@@ -127,14 +127,30 @@ def insert_bodies(ins, mat):
     return out
 
 
+def apply_op(ins, ids):
+    """Round 3 operations on existing bodies at t_e: delete removes the body, force sets a new velocity.
+    Returns the index of a removed body (or None)."""
+    if ins["kind"] == "delete":
+        p.removeBody(ids[ins["target"]])
+        return ins["target"]
+    if ins["kind"] == "force":
+        _, ang = p.getBaseVelocity(ids[ins["target"]])
+        p.resetBaseVelocity(ids[ins["target"]], ins["vel"] + [0.0], ang)
+    return None
+
+
 def rollout(scene, ins=None, t_e=0):
     ids = build(scene)
     traj = np.zeros((T, len(ids), 3))
     ins_ids, ins_traj = [], np.full((T, 3), np.nan)
+    removed = None
     for t in range(T):
         if ins is not None and t == t_e:
-            ins_ids = insert_bodies(ins, scene["mat"])
-        traj[t] = [p.getBasePositionAndOrientation(b)[0] for b in ids]
+            if ins["kind"] in ("delete", "force"):
+                removed = apply_op(ins, ids)
+            else:
+                ins_ids = insert_bodies(ins, scene["mat"])
+        traj[t] = [p.getBasePositionAndOrientation(b)[0] if i != removed else (np.nan, np.nan, np.nan) for i, b in enumerate(ids)]
         if ins_ids:
             ins_traj[t] = np.mean([p.getBasePositionAndOrientation(b)[0] for b in ins_ids], 0)
         for _ in range(SUB):
@@ -169,7 +185,26 @@ def scene_spec(rng):
     return scene
 
 
+def sample_op(kind, rng, src_traj, scene, t_e):
+    """Round 3: delete or force an existing object (prefer movers for force, any object for delete)."""
+    n = len(scene["objects"])
+    if kind == "delete":
+        return {"kind": "delete", "target": int(rng.integers(n))}
+    movers = [i for i, o in enumerate(scene["objects"]) if np.hypot(*o["vel"]) > 0]
+    k = int(rng.choice(movers)) if movers and rng.random() < 0.7 else int(rng.integers(n))
+    v = (src_traj[min(t_e + 1, T - 1), k, :2] - src_traj[max(t_e - 1, 0), k, :2]) * FPS / 2
+    sp = float(np.hypot(*v))
+    if sp > 0.2:
+        ang = math.atan2(v[1], v[0]) + math.radians(float(rng.uniform(-60, 60)))
+        sp = sp * float(rng.uniform(0.0, 4.0))
+    else:
+        ang, sp = float(rng.uniform(-math.pi, math.pi)), float(rng.uniform(0.5, 2.5))
+    return {"kind": "force", "target": k, "vel": [sp * math.cos(ang), sp * math.sin(ang)]}
+
+
 def sample_insertion(kind, rng, src_traj, scene, t_e):
+    if kind in ("delete", "force"):
+        return sample_op(kind, rng, src_traj, scene, t_e)
     movers = [i for i, o in enumerate(scene["objects"]) if np.hypot(*o["vel"]) > 0]
     a = int(rng.choice(movers))
     t_c = int(rng.integers(min(t_e + 6, T - 12), T - 10))
@@ -234,7 +269,7 @@ def make(args):
             src, _ = rollout(scene)
             ins = sample_insertion(kind, rng, src, scene, t_e)
             tgt, ins_tr = rollout(scene, ins, t_e)
-            effect = float(np.linalg.norm(tgt[t_e:, :, :2] - src[t_e:, :, :2], axis=-1).max())
+            effect = float(np.nanmax(np.linalg.norm(tgt[t_e:, :, :2] - src[t_e:, :, :2], axis=-1)))
             if effect < 0.05 and rng.random() > 0.2:
                 continue
             n = len(scene["objects"])
@@ -244,11 +279,25 @@ def make(args):
             if np.isnan(src_uv[t_e]).any():  # every object must be in view at t_e
                 continue
             r_px = [pixel_radius(view, proj, src[t_e, i], scene["objects"][i]["size"]) for i in range(n)]
-            discs = ins_discs(ins, view, proj, 0.05 if "points" in ins else ins["size"])
-            if any(np.isnan(c).any() or np.isnan(r) for c, r in discs) or any(np.isnan(r_px)):
-                continue
+            op = {"add": 0, "delete": 1, "force": 2}["add" if kind not in ("delete", "force") else kind]
+            if op == 0:
+                discs = ins_discs(ins, view, proj, 0.05 if "points" in ins else ins["size"])
+                if any(np.isnan(c).any() or np.isnan(r) for c, r in discs) or any(np.isnan(r_px)):
+                    continue
+                op_obj, force_px = -1, np.zeros(2, np.float32)
+            else:
+                discs, op_obj = [], ins["target"]
+                if any(np.isnan(r_px)) or t_e + 1 >= T or (op == 1 and n < 2):  # a delete needs someone left to react
+                    continue
+                if op == 2:  # image-space velocity change of the pushed object at t_e (px/frame)
+                    force_px = ((tgt_uv[t_e + 1, op_obj] - tgt_uv[t_e, op_obj]) - (src_uv[t_e + 1, op_obj] - src_uv[t_e, op_obj])).astype(np.float32)
+                    if np.isnan(force_px).any():
+                        continue
+                else:
+                    force_px = np.zeros(2, np.float32)
             return {"src_uv": src_uv.transpose(1, 0, 2).astype(np.float32), "tgt_uv": tgt_uv.transpose(1, 0, 2).astype(np.float32),
-                    "r_px": np.array(r_px, np.float32), "discs": np.array([[c[0], c[1], r] for c, r in discs], np.float32),
+                    "r_px": np.array(r_px, np.float32), "discs": np.array([[c[0], c[1], r] for c, r in discs], np.float32).reshape(-1, 3),
+                    "op": op, "op_obj": op_obj, "force_px": force_px,
                     "static": "points" in ins or bool(ins.get("static")), "ins_uv": project(view, proj, ins_tr).astype(np.float32), "t_e": t_e,
                     "params": param_vector(scene, cam, ins, kind), "obj_mass": np.array([o["mass"] for o in scene["objects"]], np.float32),
                     "meta": {"kind": kind, "obj_kind": scene["kind"], "rest": scene["mat"]["rest"], "walls": "walls" in scene,
@@ -264,13 +313,15 @@ def pack(samples):
            "r_px": np.zeros((S, NMAX), np.float32), "obj_mask": np.zeros((S, NMAX), bool),
            "discs": np.zeros((S, MMAX, 3), np.float32), "disc_mask": np.zeros((S, MMAX), bool),
            "static": np.zeros(S, bool), "ins_uv": np.full((S, T, 2), np.nan, np.float32), "t_e": np.zeros(S, np.int32),
-           "params": np.zeros((S, len(PARAM_NAMES)), np.float32), "obj_mass": np.zeros((S, NMAX), np.float32)}
+           "params": np.zeros((S, len(PARAM_NAMES)), np.float32), "obj_mass": np.zeros((S, NMAX), np.float32),
+           "op": np.zeros(S, np.int8), "op_obj": np.full(S, -1, np.int8), "force_px": np.zeros((S, 2), np.float32)}
     for i, s in enumerate(samples):
         n, m = len(s["r_px"]), len(s["discs"])
         out["src_uv"][i, :n], out["tgt_uv"][i, :n], out["r_px"][i, :n], out["obj_mask"][i, :n] = s["src_uv"], s["tgt_uv"], s["r_px"], True
         out["discs"][i, :m], out["disc_mask"][i, :m] = s["discs"], True
         out["static"][i], out["ins_uv"][i], out["t_e"][i] = s["static"], s["ins_uv"], s["t_e"]
         out["params"][i], out["obj_mass"][i, :n] = s["params"], s["obj_mass"]
+        out["op"][i], out["op_obj"][i], out["force_px"][i] = s.get("op", 0), s.get("op_obj", -1), s.get("force_px", np.zeros(2))
     out["meta"] = np.frombuffer(json.dumps([s["meta"] for s in samples]).encode(), np.uint8)
     return out
 

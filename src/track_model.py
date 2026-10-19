@@ -13,6 +13,8 @@ Coordinates are divided by the image width. Trained with L1 on frames >= t_e on 
 Hybrid (round 2, D): --hybrid adds the explicit image-plane physics prediction (src/track_physics2d.py) to every
 object token, relative to its source position at t_e; it is precomputed for training data
 (scripts/precompute_physics2d.py, <split>_phys dirs) and computed on the fly in `predict`.
+Operations (round 3): --ops adds 4 inputs per object token -- deleted flag, forced flag and the force arrow
+(image-space velocity change at t_e in px/frame, /12.8) -- so one model covers add (disc tokens), delete and force.
 Diagnostics: --oracle-params adds a token with the sample's true physical parameters (and per-object masses on
 the object tokens); --extra-train adds training shards; neither is usable on real video.
 """
@@ -50,11 +52,13 @@ def interp_fill(uv: np.ndarray) -> np.ndarray:
 
 
 class Net(nn.Module):
-    def __init__(self, d: int = 256, layers: int = 6, heads: int = 8, n_params: int = 0, hybrid: bool = False):
+    def __init__(self, d: int = 256, layers: int = 6, heads: int = 8, n_params: int = 0, hybrid: bool = False, ops: bool = False):
         super().__init__()
         self.n_params = n_params
         self.hybrid = hybrid
-        self.obj_in = nn.Sequential(nn.Linear(T * 4 + 3 + (1 if n_params else 0) + (T * 2 if hybrid else 0), 512), nn.GELU(), nn.Linear(512, d))
+        self.ops = ops
+        self.obj_in = nn.Sequential(nn.Linear(T * 4 + 3 + (1 if n_params else 0) + (T * 2 if hybrid else 0) + (4 if ops else 0), 512),
+                                    nn.GELU(), nn.Linear(512, d))
         if n_params:
             self.param_in = nn.Sequential(nn.Linear(n_params, 128), nn.GELU(), nn.Linear(128, d))
         self.disc_in = nn.Sequential(nn.Linear(4, 128), nn.GELU(), nn.Linear(128, d))
@@ -83,7 +87,7 @@ class Net(nn.Module):
         return self.obj_out(h[:, :N]).view(B, N, T, 2), self.ins_out(h[:, -1]).view(B, T, 2)
 
 
-def features(src_uv, r_px, obj_mask, discs, disc_mask, static, t_e, obj_mass=None, phys_uv=None):
+def features(src_uv, r_px, obj_mask, discs, disc_mask, static, t_e, obj_mass=None, phys_uv=None, ops=None):
     """numpy batch -> torch inputs. src_uv (B,N,T,2) pixels (NaN = unseen), r_px (B,N), discs (B,M,3)."""
     B, N = r_px.shape
     vis = ~np.isnan(src_uv[..., 0])
@@ -95,6 +99,16 @@ def features(src_uv, r_px, obj_mask, discs, disc_mask, static, t_e, obj_mass=Non
     obj = np.concatenate([obj, p0, (r_px / W_REF)[..., None]], -1)
     if obj_mass is not None:
         obj = np.concatenate([obj, obj_mass[..., None]], -1)
+    if ops is not None:  # (op (B,), op_obj (B,), force_px (B,2)): per-object delete/force flags and arrow
+        op, op_obj, fpx = ops
+        f = np.zeros((B, N, 4), np.float32)
+        for bi in range(B):
+            k = int(op_obj[bi])
+            if 0 <= k < N and op[bi] in (1, 2):
+                f[bi, k, 0] = float(op[bi] == 1)
+                f[bi, k, 1] = float(op[bi] == 2)
+                f[bi, k, 2:] = fpx[bi] / 12.8
+        obj = np.concatenate([obj, f], -1)
     if phys_uv is not None:  # hybrid: physics prediction relative to the source position at t_e
         ph = interp_fill(phys_uv) / W_REF - p0[:, :, None]
         obj = np.concatenate([obj, np.nan_to_num(ph).reshape(B, N, -1)], -1)
@@ -112,6 +126,9 @@ def load_split(*dirs: Path) -> dict:
             z = dict(np.load(f))
             if (pd_ / f.name).exists():
                 z.update(dict(np.load(pd_ / f.name)))
+            if "op" not in z:  # data from before round 3: every sample is an ADD
+                S_ = len(z["t_e"])
+                z.update(op=np.zeros(S_, np.int8), op_obj=np.full(S_, -1, np.int8), force_px=np.zeros((S_, 2), np.float32))
             out.append(z)
     keys = set.intersection(*[set(z) for z in out]) - {"meta"}
     return {k: np.concatenate([z[k] for z in out]) for k in keys}
@@ -132,6 +149,8 @@ def augment(b: dict, rng) -> dict:
             b[k][flip, ..., 0] = W_REF - b[k][flip, ..., 0]
     b["ins_uv"][flip, :, 0] = W_REF - b["ins_uv"][flip, :, 0]
     b["discs"][flip, :, 0] = np.where(b["disc_mask"][flip], W_REF - b["discs"][flip, :, 0], 0)
+    if "force_px" in b:
+        b["force_px"][flip, 0] *= -1
     if "params" in b:  # mirror the camera yaw; wall geometry is only approximately consistent under a flip
         b["params"][flip, 10] *= -1
     return b
@@ -140,8 +159,9 @@ def augment(b: dict, rng) -> dict:
 def run_batch(net, b, device):
     oracle = getattr(net, "n_params", 0) > 0
     hybrid = getattr(net, "hybrid", False)
+    ops = (b["op"], b["op_obj"], b["force_px"]) if getattr(net, "ops", False) else None
     obj, om, dfeat, dm, filled = features(b["src_uv"], b["r_px"], b["obj_mask"], b["discs"], b["disc_mask"], b["static"], b["t_e"],
-                                          b["obj_mass"] if oracle else None, b["phys_uv"] if hybrid else None)
+                                          b["obj_mass"] if oracle else None, b["phys_uv"] if hybrid else None, ops)
     obj, om, dfeat, dm, filled = (x.to(device) for x in (obj, om, dfeat, dm, filled))
     params = torch.as_tensor(b["params"], dtype=torch.float32, device=device) if oracle else None
     d_obj, d_ins = net(obj, om, dfeat, dm, params)
@@ -189,7 +209,9 @@ def train(a):
     vals = {d.name: load_split(d) for d in sorted(a.data.iterdir()) if d.is_dir() and d.name.startswith(("val", "test")) and not d.name.endswith("_phys")}
     if a.hybrid:
         assert "phys_uv" in tr and all("phys_uv" in v for v in vals.values()), "run scripts/precompute_physics2d.py first"
-    net = Net(n_params=tr["params"].shape[1] if a.oracle_params else 0, hybrid=a.hybrid).to(device)
+    if a.ops:
+        assert "op" in tr, "data without delete/force fields"
+    net = Net(n_params=tr["params"].shape[1] if a.oracle_params else 0, hybrid=a.hybrid, ops=a.ops).to(device)
     opt = torch.optim.AdamW(net.parameters(), lr=a.lr, weight_decay=0.01)
     n = len(tr["t_e"])
     steps = a.epochs * (n // a.bs)
@@ -215,12 +237,12 @@ def train(a):
         rec = {"epoch": ep + 1, **{f"{k}_{m}": round(v, 4) for k, d in vals.items() for m, v in evaluate(net, d, device).items()}}
         print(rec, flush=True)
         log.write(json.dumps(rec) + "\n"); log.flush()
-        torch.save({"state": net.state_dict(), "n_params": net.n_params, "hybrid": net.hybrid}, a.out / "model.pt")
+        torch.save({"state": net.state_dict(), "n_params": net.n_params, "hybrid": net.hybrid, "ops": net.ops}, a.out / "model.pt")
 
 
 def load(ckpt: Path):
     ck = torch.load(ckpt, map_location="cpu")
-    net = Net(n_params=ck.get("n_params", 0), hybrid=ck.get("hybrid", False))
+    net = Net(n_params=ck.get("n_params", 0), hybrid=ck.get("hybrid", False), ops=ck.get("ops", False))
     net.load_state_dict(ck["state"])
     return net.eval()
 
@@ -242,12 +264,19 @@ def predict(net, inputs: dict, t_e: int, T_: int, W: int, H: int) -> dict:
     ins = inputs[INS]
     discs = np.zeros((1, 8, 3), np.float32)
     dm = np.zeros((1, 8), bool)
-    dl = ins.get("discs") or [(ins["c"][0], ins["c"][1], ins["r"])]
+    is_op = ins.get("op") in ("delete", "force")
+    dl = [] if is_op else (ins.get("discs") or [(ins["c"][0], ins["c"][1], ins["r"])])
     for j, (x, y, rr) in enumerate(dl[:8]):  # plank / stroke = chain of static discs
         discs[0, j] = [x * s, y * s, rr * s]
         dm[0, j] = True
     b = {"src_uv": src, "r_px": r, "obj_mask": om, "discs": discs, "disc_mask": dm,
          "static": np.array([bool(ins.get("static", False))]), "t_e": np.array([t_e])}
+    opd = ins if is_op else None  # inputs[INS] = {"op": "delete"|"force", "target": name, "force": (fx, fy) px/frame}
+    if getattr(net, "ops", False):
+        k = names.index(opd["target"]) if opd and opd["target"] in names else -1
+        b["op"] = np.array([{"delete": 1, "force": 2}.get(opd["op"], 0) if opd else 0])
+        b["op_obj"] = np.array([k])
+        b["force_px"] = np.array([np.asarray(opd.get("force", (0.0, 0.0)), np.float32) * s if opd else np.zeros(2, np.float32)])
     if getattr(net, "hybrid", False):
         import track_physics2d as P
         ph = P.predict(inputs, t_e, T)  # in the input pixel frame
@@ -257,7 +286,11 @@ def predict(net, inputs: dict, t_e: int, T_: int, W: int, H: int) -> dict:
     po, pi = run_batch(net, b, "cpu")
     out = {k: (po[0, i].numpy() * W_REF / s)[:T_] for i, k in enumerate(names)}
     out[INS] = (pi[0].numpy() * W_REF / s)[:T_]
-    if bool(ins.get("static", False)):  # static obstacle: stays at its geometric centre (run_batch anchors disc 0)
+    if is_op:
+        out[INS] = np.full((T_, 2), np.nan, np.float32)
+        if opd["op"] == "delete" and opd["target"] in out:
+            out[opd["target"]][t_e:] = np.nan
+    elif bool(ins.get("static", False)):  # static obstacle: stays at its geometric centre (run_batch anchors disc 0)
         c = np.mean(np.array(dl)[:, :2], 0) if len(dl) > 1 else np.array(ins["c"])
         out[INS] = np.repeat(np.asarray(c, np.float32)[None], T_, 0)
     for k in names:  # frames before t_e are the source as filmed
@@ -277,5 +310,6 @@ if __name__ == "__main__":
     ap.add_argument("--oracle-params", action="store_true", help="diagnostic: feed true physical parameters")
     ap.add_argument("--seed", type=int, default=0, help="init + batch order + augmentation seed")
     ap.add_argument("--hybrid", action="store_true", help="D: add the physics2d prediction channel")
+    ap.add_argument("--ops", action="store_true", help="round 3: delete/force flags and force arrow per object")
     ap.add_argument("--extra-train", type=Path, nargs="*", default=[], help="additional training shard dirs")
     train(ap.parse_args())

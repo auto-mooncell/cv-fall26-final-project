@@ -39,13 +39,19 @@ def rollout_poses(scene, ins=None, t_e=0):
     T = G.T
     pos = np.zeros((T, len(ids), 3))
     quat = np.zeros((T, len(ids), 4))
-    ins_ids, ins_pos, ins_quat = [], None, None
+    ins_ids, ins_pos, ins_quat, removed = [], None, None, None
     for t in range(T):
         if ins is not None and t == t_e:
-            ins_ids = G.insert_bodies(ins, scene["mat"])
-            ins_pos = np.full((T, len(ins_ids), 3), np.nan)
-            ins_quat = np.zeros((T, len(ins_ids), 4))
+            if ins["kind"] in ("delete", "force"):  # round 3 operations on existing bodies
+                removed = G.apply_op(ins, ids)
+            else:
+                ins_ids = G.insert_bodies(ins, scene["mat"])
+                ins_pos = np.full((T, len(ins_ids), 3), np.nan)
+                ins_quat = np.zeros((T, len(ins_ids), 4))
         for i, b in enumerate(ids):
+            if i == removed:
+                pos[t, i], quat[t, i] = np.nan, (0, 0, 0, 1)
+                continue
             pp, qq = p.getBasePositionAndOrientation(b)
             pos[t, i], quat[t, i] = pp, qq
         for i, b in enumerate(ins_ids):
@@ -107,7 +113,7 @@ def sample_case(idx, kinds, seed, ood=False):
             spos, squat, _, _ = rollout_poses(scene)
             ins = G.sample_insertion(kind, rng, spos, scene, t_e)
             tpos, tquat, ipos, iquat = rollout_poses(scene, ins, t_e)
-            effect = float(np.linalg.norm(tpos[t_e:, :, :2] - spos[t_e:, :, :2], axis=-1).max())
+            effect = float(np.nanmax(np.linalg.norm(tpos[t_e:, :, :2] - spos[t_e:, :, :2], axis=-1)))
             if effect < 0.05 and rng.random() > 0.2:
                 continue
             n = len(scene["objects"])
@@ -115,14 +121,28 @@ def sample_case(idx, kinds, seed, ood=False):
             if np.isnan(src_uv[t_e]).any() or n > G.NMAX:
                 continue
             r_px = [G.pixel_radius(view, proj, spos[t_e, i], scene["objects"][i]["size"]) for i in range(n)]
-            discs = G.ins_discs(ins, view, proj, 0.05 if "points" in ins else ins["size"])
-            if any(np.isnan(c).any() or np.isnan(r) for c, r in discs) or any(np.isnan(r_px)):
-                continue
-            ins_uv = G.project(view, proj, np.nanmean(ipos, axis=1))
+            op = {"delete": 1, "force": 2}.get(kind, 0)
+            force_px = np.zeros(2, np.float32)
+            if op:
+                discs = []
+                if any(np.isnan(r_px)) or (op == 1 and n < 2) or t_e + 1 >= G.T:
+                    continue
+                k = ins["target"]
+                if op == 2:
+                    force_px = ((tgt_uv[t_e + 1, k] - tgt_uv[t_e, k]) - (src_uv[t_e + 1, k] - src_uv[t_e, k])).astype(np.float32)
+                    if np.isnan(force_px).any():
+                        continue
+                ins_uv = np.full((G.T, 2), np.nan)
+            else:
+                discs = G.ins_discs(ins, view, proj, 0.05 if "points" in ins else ins["size"])
+                if any(np.isnan(c).any() or np.isnan(r) for c, r in discs) or any(np.isnan(r_px)):
+                    continue
+                ins_uv = G.project(view, proj, np.nanmean(ipos, axis=1))
             return {"scene": scene, "cam": cam, "view": view, "proj": proj, "ins": ins, "kind": kind, "t_e": t_e,
                     "spos": spos, "squat": squat, "tpos": tpos, "tquat": tquat, "ipos": ipos, "iquat": iquat,
                     "src_uv": src_uv.transpose(1, 0, 2), "tgt_uv": tgt_uv.transpose(1, 0, 2), "ins_uv": ins_uv,
-                    "r_px": np.array(r_px, np.float32), "discs": np.array([[c[0], c[1], r] for c, r in discs], np.float32),
+                    "r_px": np.array(r_px, np.float32), "discs": np.array([[c[0], c[1], r] for c, r in discs], np.float32).reshape(-1, 3),
+                    "op": op, "op_obj": ins.get("target", -1), "force_px": force_px,
                     "static": "points" in ins or bool(ins.get("static")), "effect_m": effect, "rng": rng, "ood_axis": axis}
         return None
     finally:
@@ -245,7 +265,7 @@ def render_video(bpy, case, which, out_mp4, samples, device, man, rng_seed):
     ins = case["ins"]
     ins_mat = material(bpy, "ins", rng, man["textures"])
     ins_objs = []
-    if which == "target":
+    if which == "target" and ins["kind"] not in ("delete", "force"):
         if "points" in ins:
             for (xa, ya), (xb, yb) in zip(ins["points"][:-1], ins["points"][1:]):
                 ins_objs.append(add_shape(bpy, "box", (math.hypot(xb - xa, yb - ya) / 2, 0.025, 0.05), ins_mat))
@@ -269,6 +289,10 @@ def render_video(bpy, case, which, out_mp4, samples, device, man, rng_seed):
     try:
         for f in range(G.T):
             for i, ob in enumerate(objs):
+                if np.isnan(pos[f, i]).any():  # deleted from t_e on
+                    ob.hide_render = True
+                    continue
+                ob.hide_render = False
                 ob.location = pos[f, i]
                 qx, qy, qz, qw = quat[f, i]
                 ob.rotation_quaternion = (qw, qx, qy, qz)
@@ -319,7 +343,8 @@ def main():
             hdri, floor = render_video(bpy, case, which, d / f"{which}.mp4", a.samples, device, man, look)
         np.savez_compressed(d / "gt.npz", src_uv=case["src_uv"].astype(np.float32), tgt_uv=case["tgt_uv"].astype(np.float32),
                             ins_uv=case["ins_uv"].astype(np.float32), r_px=case["r_px"], discs=case["discs"],
-                            static=np.bool_(case["static"]), t_e=np.int32(case["t_e"]))
+                            static=np.bool_(case["static"]), t_e=np.int32(case["t_e"]), op=np.int8(case["op"]),
+                            op_obj=np.int8(case["op_obj"]), force_px=case["force_px"])
         meta = {"idx": idx, "split": a.split, "kind": case["kind"], "t_e": case["t_e"], "static": case["static"], "ood_axis": case["ood_axis"],
                 "effect_m": case["effect_m"], "obj_kind": case["scene"]["kind"], "rest": case["scene"]["mat"]["rest"],
                 "walls": "walls" in case["scene"], "cam": case["cam"], "hdri": hdri, "floor": floor,

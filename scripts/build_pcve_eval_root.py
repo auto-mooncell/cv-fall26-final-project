@@ -46,6 +46,8 @@ def main() -> None:
     p.add_argument("--baseline", action="append", default=[],
                    help="name=dir holding simulator.<Pxx>.mp4 predictions (repeatable)")
     p.add_argument("--all-add", action="store_true", help="include every ADD task of the benchmark")
+    p.add_argument("--include", type=Path, default=None,
+                   help="JSON list of [scene, case_id, ...]: build a root with exactly these cases (ids R01..)")
     a = p.parse_args()
 
     full = json.loads((LOCAL / "benchmark_manifest.json").read_text())
@@ -55,6 +57,9 @@ def main() -> None:
 
     edits, mapping = [], {}
     selected = []
+    if a.include is not None:  # round 3: explicit case list instead of the Gate 0 cases
+        ours = {}
+        selected = [(f"R{i + 1:02d}", c[0], c[1]) for i, c in enumerate(json.loads(a.include.read_text()))]
     for pid, case in sorted(ours.items()):
         _, scene, _, case_id = Path(case["asset_id"]).parts  # scenes/<scene>/cases/<case_id>
         selected.append((pid, scene, case_id))
