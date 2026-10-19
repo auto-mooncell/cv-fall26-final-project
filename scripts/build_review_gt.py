@@ -4,7 +4,7 @@ TRK-Render static-obstacle cases (block / post / plank / stroke, dev + test) whe
 object departs from the source after t_e. 32 cases, 8 per kind, seeded sample. Four variants per case, all through
 the same compositor as the real-clip review (source sprites moved along tracks over a clean plate, the inserted
 obstacle pasted on top without depth order -- its pixels are taken from the 3D target render, rev. 2 after the user
-found the flat discs unreadable):
+found the flat discs unreadable; temporal median of the target after t_e, so passing objects are not baked in):
   none      nothing reacts (source tracks),
   physics   track_physics2d,
   learned   D4 seed 0,
@@ -49,22 +49,31 @@ def affected(c_gt, t_e, thr=5.0):
     return False
 
 
-def obstacle_layer(src, tgt, discs, t_e, thr=20):
-    """Pixels of the rendered 3D obstacle (with its shadow) from the target render: source vs target difference at
-    the insertion frame, restricted to a box around the intervention discs. Static, so one layer for all frames."""
+def obstacle_layer(tgt, tgt_cover, plate, discs, t_e, thr=22):
+    """Pixels of the rendered 3D obstacle (with its shadow): per-pixel temporal median of the target render after the
+    insertion (moving objects pass, the static obstacle stays) compared with the source clean plate, restricted to a
+    box around the intervention discs; holes are closed. One static layer for all frames."""
     d = np.array(discs)
     m = int(1.5 * d[:, 2].max()) + 24
     x0, y0 = max(int((d[:, 0] - d[:, 2]).min()) - m, 0), max(int((d[:, 1] - d[:, 2]).min()) - m, 0)
     x1, y1 = min(int((d[:, 0] + d[:, 2]).max()) + m, W), min(int((d[:, 1] + d[:, 2]).max()) + m, H)
-    for t in (t_e, min(t_e + 1, len(tgt) - 1), min(t_e + 2, len(tgt) - 1)):
-        diff = np.abs(src[t].astype(np.int16) - tgt[t].astype(np.int16)).max(-1) > thr
-        box = np.zeros_like(diff)
-        box[y0:y1, x0:x1] = True
-        diff = cv2.morphologyEx((diff & box).astype(np.uint8), cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
-        diff = cv2.dilate(diff, np.ones((5, 5), np.uint8)).astype(bool)
-        if diff.sum() > 200:
-            return diff, tgt[t].copy()
-    return None, None
+    med = plate.copy()
+    win = tgt[t_e:, y0:y1, x0:x1].astype(np.float32)
+    win[tgt_cover[t_e:, y0:y1, x0:x1]] = np.nan  # scene objects (target tracker masks) never enter the layer
+    with np.errstate(all="ignore"):
+        mw = np.nanmedian(win, axis=0)
+    holes = np.isnan(mw[..., 0])
+    mw[holes] = np.median(tgt[t_e:, y0:y1, x0:x1], axis=0)[holes]
+    med[y0:y1, x0:x1] = mw.clip(0, 255).astype(np.uint8)
+    diff = np.abs(med.astype(np.int16) - plate.astype(np.int16)).max(-1) > thr
+    k = np.ones((5, 5), np.uint8)
+    diff = cv2.morphologyEx(diff.astype(np.uint8), cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+    diff = cv2.morphologyEx(diff, cv2.MORPH_CLOSE, np.ones((15, 15), np.uint8))
+    cnts, _ = cv2.findContours(diff, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    filled = np.zeros_like(diff)
+    cv2.drawContours(filled, cnts, -1, 1, -1)
+    filled = cv2.dilate(filled, k).astype(bool)
+    return (filled, med) if filled.sum() > 200 else (None, None)
 
 
 def composite(src, raw, pred, ref, discs, t_e, plate, obst=(None, None)):
@@ -151,7 +160,14 @@ def main():
         discs = [tuple(map(float, x)) for x in g["discs"]]
         tgt = np.stack(list(iio.imiter(d / "target.mp4")))[:T]
         tgt = np.stack([cv2.resize(f, (W, H), interpolation=cv2.INTER_CUBIC) for f in tgt])
-        obst = obstacle_layer(src, tgt, discs, t_e)
+        tgt_cover = np.zeros(tgt.shape[:3], bool)
+        for n, tr in O.tracks(d / "target_tracks.npz").items():
+            if n == "ins":  # the inserted obstacle itself
+                continue
+            for j in range(min(T, len(tr["area"]))):
+                if tr["area"][j] > 0:
+                    tgt_cover[j] |= cv2.dilate(O.full(tr["mask"][j], W, H).astype(np.uint8), np.ones((15, 15), np.uint8)).astype(bool)
+        obst = obstacle_layer(tgt, tgt_cover, plate, discs, t_e)
         n_fallback += obst[0] is None
         pid = f"{d.parent.name}_{d.name}"
         order = list(np.random.default_rng(int(hashlib.md5(pid.encode()).hexdigest()[:8], 16)).permutation(["none", "physics", "learned", "gt"]))
