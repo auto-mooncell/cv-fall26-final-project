@@ -3,14 +3,15 @@
 TRK-Render static-obstacle cases (block / post / plank / stroke, dev + test) where the GT motion of at least one
 object departs from the source after t_e. 32 cases, 8 per kind, seeded sample. Four variants per case, all through
 the same compositor as the real-clip review (source sprites moved along tracks over a clean plate, the inserted
-obstacle drawn as a flat shape):
+obstacle pasted on top without depth order -- its pixels are taken from the 3D target render, rev. 2 after the user
+found the flat discs unreadable):
   none      nothing reacts (source tracks),
   physics   track_physics2d,
   learned   D4 seed 0,
   gt        exact projected GT tracks.
 Sprites are displaced by (track - track at the sprite frame), so GT (projected centres) and tracker-based tracks
 (mask centroids) are rendered the same way. Presentation (same for all variants, clearer than review_r3): source
-upscaled to 1280x720, 2x2 grid of 960x540 panels (1920x1080), all frames, played at half speed (12 fps), obstacle
+upscaled to 1280x720, 2x2 grid of 960x540 panels (1920x1080), all frames at full speed (24 fps). Fallback obstacle
 with a dark outline. Writes runs/review_r4gt/{videos/<case>.mp4, key.json (not for the rater), pairs.json}.
 """
 from __future__ import annotations
@@ -48,7 +49,25 @@ def affected(c_gt, t_e, thr=5.0):
     return False
 
 
-def composite(src, raw, pred, ref, discs, t_e, plate):
+def obstacle_layer(src, tgt, discs, t_e, thr=20):
+    """Pixels of the rendered 3D obstacle (with its shadow) from the target render: source vs target difference at
+    the insertion frame, restricted to a box around the intervention discs. Static, so one layer for all frames."""
+    d = np.array(discs)
+    m = int(1.5 * d[:, 2].max()) + 24
+    x0, y0 = max(int((d[:, 0] - d[:, 2]).min()) - m, 0), max(int((d[:, 1] - d[:, 2]).min()) - m, 0)
+    x1, y1 = min(int((d[:, 0] + d[:, 2]).max()) + m, W), min(int((d[:, 1] + d[:, 2]).max()) + m, H)
+    for t in (t_e, min(t_e + 1, len(tgt) - 1), min(t_e + 2, len(tgt) - 1)):
+        diff = np.abs(src[t].astype(np.int16) - tgt[t].astype(np.int16)).max(-1) > thr
+        box = np.zeros_like(diff)
+        box[y0:y1, x0:x1] = True
+        diff = cv2.morphologyEx((diff & box).astype(np.uint8), cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+        diff = cv2.dilate(diff, np.ones((5, 5), np.uint8)).astype(bool)
+        if diff.sum() > 200:
+            return diff, tgt[t].copy()
+    return None, None
+
+
+def composite(src, raw, pred, ref, discs, t_e, plate, obst=(None, None)):
     """src: T x H x W x 3 at 1280x720; raw: tracker tracks (masks); pred / ref: name -> T x 2 (1280 coords)."""
     out = src.copy()
     sprites = {}
@@ -76,8 +95,12 @@ def composite(src, raw, pred, ref, discs, t_e, plate):
                 sub = mm[ya - y0:yb - y0, xa - x0:xb - x0]
                 fr[ya:yb, xa:xb][sub] = img[ya - y0:yb - y0, xa - x0:xb - x0][sub]
         out[j] = fr
+    mask, pix = obst
     for j in range(t_e, len(src)):
-        for x, y, r in discs:
+        if mask is not None:  # the rendered obstacle, drawn on top (no depth order, as in the real-clip review)
+            out[j][mask] = pix[mask]
+            continue
+        for x, y, r in discs:  # fallback: flat discs with an outline
             cv2.circle(out[j], (int(x), int(y)), int(r) + 2, (30, 30, 30), -1, cv2.LINE_AA)
         for x, y, r in discs:
             cv2.circle(out[j], (int(x), int(y)), int(r), (200, 60, 200), -1, cv2.LINE_AA)
@@ -103,7 +126,7 @@ def main():
         print(k, "candidates", len(cands[k]), flush=True)
         chosen += [cands[k][i] for i in sorted(rng.choice(len(cands[k]), min(PER_KIND, len(cands[k])), replace=False))]
     (OUT / "videos").mkdir(parents=True, exist_ok=True)
-    key, pairs = {}, []
+    key, pairs, n_fallback = {}, [], 0
     for d in chosen:
         c_trk, c_gt, meta = ET.load_case(d)
         t_e, T = c_trk["t_e"], c_trk["T"]
@@ -126,10 +149,14 @@ def main():
                     cover[j] |= cv2.dilate(O.full(tr["mask"][j], W, H).astype(np.uint8), np.ones((21, 21), np.uint8)).astype(bool)
         plate = O.clean_plate(src, cover)
         discs = [tuple(map(float, x)) for x in g["discs"]]
+        tgt = np.stack(list(iio.imiter(d / "target.mp4")))[:T]
+        tgt = np.stack([cv2.resize(f, (W, H), interpolation=cv2.INTER_CUBIC) for f in tgt])
+        obst = obstacle_layer(src, tgt, discs, t_e)
+        n_fallback += obst[0] is None
         pid = f"{d.parent.name}_{d.name}"
         order = list(np.random.default_rng(int(hashlib.md5(pid.encode()).hexdigest()[:8], 16)).permutation(["none", "physics", "learned", "gt"]))
         vids = [composite(src, raw, {n: np.asarray(v, np.float64) for n, v in preds[o].items()},
-                          {n: np.asarray(v, np.float64) for n, v in refs[o].items()}, discs, t_e, plate) for o in order]
+                          {n: np.asarray(v, np.float64) for n, v in refs[o].items()}, discs, t_e, plate, obst) for o in order]
         panels = []
         for v, lab in zip(vids, "ABCD"):
             p = np.stack([cv2.resize(f, (960, 540), interpolation=cv2.INTER_AREA) for f in v])
@@ -145,7 +172,7 @@ def main():
         print(pid, meta["kind"], key[pid], flush=True)
     (OUT / "key.json").write_text(json.dumps(key, indent=1))
     (OUT / "pairs.json").write_text(json.dumps(pairs, indent=1))
-    print(len(pairs), "cases")
+    print(len(pairs), "cases; obstacle layer fell back to discs in", n_fallback)
 
 
 if __name__ == "__main__":
