@@ -1,0 +1,131 @@
+"""Blind human review package for the real-video set (round 3, option 4).
+
+For every clip / intervention pair of data/real_eval with at least one tracked object whose source path meets
+the intervention, render three variants on the predictors' timeline (24 fps, 96 frames):
+  none      the intervention appears, nothing reacts (paste-only),
+  physics   explicit image-plane physics (track_physics2d),
+  learned   the learned track model (D4),
+composite them side by side in a random order (A | B | C, seeded per pair) and write
+runs/review_r3/videos/<pair>.mp4 plus key.json (pair -> order; not to be opened by the rater) and pairs.json
+(what the rater sees: clip, intervention text, expected-consequence hint withheld).
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import sys
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import eval_pcve_paste as E  # noqa: E402
+import eval_real as ER  # noqa: E402
+import oracle_sprites as O  # noqa: E402
+import plausibility as PL  # noqa: E402
+import track_model as M  # noqa: E402
+import track_physics2d as P  # noqa: E402
+import tracks as TR  # noqa: E402
+
+OUT = E.ROOT / "runs/review_r3"
+LABEL = {"A": (40, 40, 40), "B": (40, 40, 40), "C": (40, 40, 40)}
+
+
+def render_pred(video, idx, raw, pred, iv, static, t_e, W, H, plate):
+    vid = video[idx].copy()
+    sprites = {}
+    for n, d in raw.items():
+        f0 = int(np.argmax(d["area"] > 0))
+        mm = cv2.erode(O.full(d["mask"][f0], W, H).astype(np.uint8), np.ones((3, 3), np.uint8)).astype(bool)
+        ys, xs = np.nonzero(mm)
+        if len(xs):
+            y0, y1, x0, x1 = ys.min(), ys.max() + 1, xs.min(), xs.max() + 1
+            sprites[n] = (video[f0][y0:y1, x0:x1].copy(), mm[y0:y1, x0:x1], np.array([xs.mean() - x0, ys.mean() - y0]))
+    for j in range(len(idx)):
+        fr = plate.copy() if j >= t_e else vid[j]
+        if j >= t_e:
+            for n in sorted(sprites, key=lambda n: pred[n][j, 1]):
+                img, mm, cc = sprites[n]
+                if np.isnan(pred[n][j]).any():
+                    continue
+                x0, y0 = int(round(pred[n][j, 0] - cc[0])), int(round(pred[n][j, 1] - cc[1]))
+                h, w = mm.shape
+                xa, ya, xb, yb = max(x0, 0), max(y0, 0), min(x0 + w, W), min(y0 + h, H)
+                if xa < xb and ya < yb:
+                    sub = mm[ya - y0:yb - y0, xa - x0:xb - x0]
+                    fr[ya:yb, xa:xb][sub] = img[ya - y0:yb - y0, xa - x0:xb - x0][sub]
+            shift = (0.0, 0.0) if static else tuple(pred[TR.INS][j] - pred[TR.INS][t_e])
+            ER.draw(fr, iv, shift)
+        vid[j] = fr
+    return vid
+
+
+def main():
+    net = M.load(E.ROOT / "runs/track_model/d4_static/model.pt")
+    m = json.loads((ER.REAL / "manifest.json").read_text())
+    clips = m["clips"] if isinstance(m, dict) else m
+    (OUT / "videos").mkdir(parents=True, exist_ok=True)
+    key, pairs = {}, []
+    for c in clips:
+        tf = ER.REAL / "tracks" / f"{c['id']}.npz"
+        if not tf.exists():
+            continue
+        raw = TR.dedupe(O.tracks(tf))
+        raw = {n: d for n, d in raw.items() if (d["area"] > 0).sum() >= 10}
+        raw = dict(sorted(raw.items(), key=lambda kv: -(kv[1]["area"] > 0).sum())[:6])
+        if not raw:
+            continue
+        video = E.read(ER.REAL / c["clip"])
+        H, W = video.shape[1:3]
+        fps = float(c["fps"])
+        first = min(int(np.argmax(d["area"] > 0)) for d in raw.values())
+        for k, iv in enumerate(c["interventions"]):
+            t_nat = max(iv["t_e"], first + 3)
+            if t_nat > iv.get("t_contact_est", 10 ** 6) - 3:
+                continue
+            te24 = int(round(t_nat * 24 / fps))
+            s0 = max(0, te24 - 8)
+            idx = np.clip(np.round((s0 + np.arange(ER.T24)) * fps / 24).astype(int), 0, len(video) - 1)
+            t_e = te24 - s0
+            inputs = {}
+            for n, d in raw.items():
+                uv = d["uv"].astype(np.float32).copy()
+                uv[d["area"] <= 0] = np.nan
+                inputs[n] = {"uv": uv[idx], "r": TR._radius(d["area"])}
+            dl, static = ER.discs_for(iv)
+            dl = dl[:: max(1, len(dl) // 8)][:8]
+            cx, cy = np.mean([d[0] for d in dl]), np.mean([d[1] for d in dl])
+            inputs[TR.INS] = {"uv": np.full((ER.T24, 2), np.nan, np.float32), "c": np.array([cx, cy], np.float32),
+                              "r": float(max(d[2] for d in dl)), "static": static, "discs": dl}
+            none = {**{n: TR.fill(v["uv"]) for n, v in inputs.items() if n != TR.INS},
+                    TR.INS: np.repeat(np.array([[cx, cy]], np.float32), ER.T24, 0)}
+            if not PL.score(none, inputs, t_e)["n_affected"]:
+                continue
+            preds = {"none": none, "physics": P.predict(inputs, t_e, ER.T24), "learned": M.predict(net, inputs, t_e, ER.T24, W, H)}
+            src = video[idx]
+            cover = np.zeros(src.shape[:3], bool)
+            for n, d in raw.items():
+                for j, t in enumerate(idx):
+                    if d["area"][t] > 0:
+                        cover[j] |= cv2.dilate(O.full(d["mask"][t], W, H).astype(np.uint8), np.ones((15, 15), np.uint8)).astype(bool)
+            plate = O.clean_plate(src, cover)
+            pid = f"{c['id']}__{k}"
+            order = list(np.random.default_rng(int(hashlib.md5(pid.encode()).hexdigest()[:8], 16)).permutation(["none", "physics", "learned"]))
+            vids = [render_pred(video, idx, raw, preds[o], iv, static, t_e, W, H, plate) for o in order]
+            small = [np.stack([cv2.resize(f, (W // 2, H // 2)) for f in v]) for v in vids]
+            for v, lab in zip(small, "ABC"):
+                for f in v:
+                    cv2.putText(f, lab, (12, 40), cv2.FONT_HERSHEY_SIMPLEX, 1.4, (255, 255, 0), 3)
+            E.write(OUT / "videos" / f"{pid}.mp4", np.concatenate(small, axis=2), fps=12)
+            key[pid] = dict(zip("ABC", order))
+            pairs.append({"pair": pid, "clip": c["id"], "intervention": iv["type"], "t_e_shift": t_nat - iv["t_e"]})
+            print(pid, key[pid], flush=True)
+    (OUT / "key.json").write_text(json.dumps(key, indent=1))
+    (OUT / "pairs.json").write_text(json.dumps(pairs, indent=1))
+    print(len(pairs), "pairs")
+
+
+if __name__ == "__main__":
+    main()
