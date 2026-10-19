@@ -33,13 +33,17 @@ def main():
             skipped.append((e["case_id"], why))
             continue
         T, t_e = case["T"], case["t_e"]
-        preds = {"null": TR.null_prediction(case), "physics2d": P.predict(case["inputs"], t_e, T)}
+        noedit = {k: TR.fill(v["uv"]) for k, v in case["inputs"].items() if k != TR.INS}  # every object as filmed
+        noedit[TR.INS] = np.full((T, 2), np.nan, np.float32)
+        preds = {"null": TR.null_prediction(case), "noedit": noedit, "physics2d": P.predict(case["inputs"], t_e, T)}
         for name, net in models.items():
             preds[name] = M.predict(net, case["inputs"], t_e, T, 1280, 720)
         op = case["inputs"][TR.INS]["op"]
         for name, p in preds.items():
+            te_ne = TR.track_error(noedit, case)
             rows.append({"scene": e["scene"], "case": e["case_id"], "op": op, "pred": name,
-                         "track_pes": TR.track_pes(p, case), "err_px": TR.track_error(p, case) * 1280})
+                         "track_pes": TR.track_pes(p, case), "err_px": TR.track_error(p, case) * 1280,
+                         "pes_vs_noedit": max(-1.0, 1 - TR.track_error(p, case) / max(te_ne, 1e-9))})
             if not a.no_render:
                 E.write(ROOT / "predictions" / f"track_{name}" / "videos" / e["scene"] / f"{e['case_id']}.mp4", TR.render(case, p))
         print(e["case_id"], op, case["inputs"][TR.INS]["target"], {r["pred"]: round(r["track_pes"], 2) for r in rows[-len(preds):]}, flush=True)
@@ -50,7 +54,9 @@ def main():
         for name in dict.fromkeys(r["pred"] for r in rows):
             v = [r["track_pes"] for r in rows if r["op"] == op and r["pred"] == name]
             if v:
-                print(f"{op:6s} {name:10s} n={len(v)} track-PES mean {np.mean(v):+.3f} median {np.median(v):+.3f} pos {sum(x > 0 for x in v)}/{len(v)}")
+                w = [r["pes_vs_noedit"] for r in rows if r["op"] == op and r["pred"] == name]
+                print(f"{op:6s} {name:10s} n={len(v)} track-PES mean {np.mean(v):+.3f} median {np.median(v):+.3f} pos {sum(x > 0 for x in v)}/{len(v)}"
+                      f" | vs no-edit mean {np.mean(w):+.3f} pos {sum(x > 0 for x in w)}/{len(w)}")
 
 
 if __name__ == "__main__":

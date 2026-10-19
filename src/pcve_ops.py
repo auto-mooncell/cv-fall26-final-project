@@ -29,7 +29,14 @@ import tracks as TR  # noqa: E402
 def load_op_case(e: dict, root: Path, video: bool = True):
     gt_f = next(O.CACHE.glob(f"{e['scene']}__{e['case_id']}__*.v2.npz"))
     key = gt_f.name.split("__")[-1]
-    gt, st = TR.dedupe(O.tracks(gt_f)), TR.dedupe(O.tracks(O.CACHE / f"{e['scene']}__SRC__{e['source_case_id']}__{key}"))
+    src_f = O.CACHE / f"{e['scene']}__SRC__{e['source_case_id']}__{key}"
+    if not src_f.exists():  # DELETE cases are tracked with a different prompt set: use the source cache with most objects
+        cands = sorted(O.CACHE.glob(f"{e['scene']}__SRC__{e['source_case_id']}__*.v2.npz"),
+                       key=lambda f: -len({k.split("__")[0] for k in np.load(f).files}))
+        if not cands:
+            return None, "no source track cache"
+        src_f = cands[0]
+    gt, st = TR.dedupe(O.tracks(gt_f)), TR.dedupe(O.tracks(src_f))
     t_e = int(e.get("applies_from_frame") or 0)
     dsl = e["edit_dsl"] if isinstance(e["edit_dsl"], str) else json.dumps(e["edit_dsl"])
     pair = O.match(gt, st, f=max(t_e - 1, 0))
