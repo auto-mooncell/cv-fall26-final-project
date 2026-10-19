@@ -10,7 +10,7 @@ obstacle drawn as a flat shape):
   gt        exact projected GT tracks.
 Sprites are displaced by (track - track at the sprite frame), so GT (projected centres) and tracker-based tracks
 (mask centroids) are rendered the same way. Presentation (same for all variants, clearer than review_r3): source
-upscaled to 1280x720, 2x2 grid of 960x540 panels (1920x1080), all frames at full speed (24 fps), obstacle
+upscaled to 1280x720, 2x2 grid of 960x540 panels (1920x1080), all frames, played at half speed (12 fps), obstacle
 with a dark outline. Writes runs/review_r4gt/{videos/<case>.mp4, key.json (not for the rater), pairs.json}.
 """
 from __future__ import annotations
@@ -116,7 +116,7 @@ def main():
                  "gt": {n: c_gt["gt"][n] for n in src_ref if n in c_gt["gt"]}}
         refs = {"none": src_ref, "physics": src_ref, "learned": src_ref,
                 "gt": {n: g["src_uv"][int(n[3:])] for n in preds["gt"]}}
-        src = iio.imread(d / "source.mp4", plugin="pyav")[:T]
+        src = np.stack(list(iio.imiter(d / "source.mp4")))[:T]
         src = np.stack([cv2.resize(f, (W, H), interpolation=cv2.INTER_CUBIC) for f in src])
         raw = O.tracks(d / "source_tracks.npz")
         cover = np.zeros(src.shape[:3], bool)
