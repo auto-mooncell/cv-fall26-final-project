@@ -29,11 +29,14 @@ import track_model as M  # noqa: E402
 import track_physics2d as P  # noqa: E402
 import tracks as TR  # noqa: E402
 
-OUT = E.ROOT / ("runs/review_r3e" if "--contact" in sys.argv else "runs/review_r3")
+OUT = E.ROOT / ("runs/review_r6" if "--r6" in sys.argv else "runs/review_r3e" if "--contact" in sys.argv else "runs/review_r3")
 LABEL = {"A": (40, 40, 40), "B": (40, 40, 40), "C": (40, 40, 40)}
 
 
-def render_pred(video, idx, raw, pred, iv, static, t_e, W, H, plate):
+def render_pred(video, idx, raw, pred, iv, static, t_e, W, H, plate, discs=None):
+    """Composite one variant. With `discs` (round 6), the inserted shape is drawn with a painter's rule: sprites whose
+    centre is higher in the image than the nearest (shifted) intervention disc are drawn before the shape (hidden by
+    it), the others after it. Without `discs` the shape is drawn over everything (review_r3)."""
     vid = video[idx].copy()
     sprites = {}
     for n, d in raw.items():
@@ -43,27 +46,37 @@ def render_pred(video, idx, raw, pred, iv, static, t_e, W, H, plate):
         if len(xs):
             y0, y1, x0, x1 = ys.min(), ys.max() + 1, xs.min(), xs.max() + 1
             sprites[n] = (video[f0][y0:y1, x0:x1].copy(), mm[y0:y1, x0:x1], np.array([xs.mean() - x0, ys.mean() - y0]))
+
+    def paste(fr, n, j):
+        img, mm, cc = sprites[n]
+        x0, y0 = int(round(pred[n][j, 0] - cc[0])), int(round(pred[n][j, 1] - cc[1]))
+        h, w = mm.shape
+        xa, ya, xb, yb = max(x0, 0), max(y0, 0), min(x0 + w, W), min(y0 + h, H)
+        if xa < xb and ya < yb:
+            sub = mm[ya - y0:yb - y0, xa - x0:xb - x0]
+            fr[ya:yb, xa:xb][sub] = img[ya - y0:yb - y0, xa - x0:xb - x0][sub]
+
     for j in range(len(idx)):
         fr = plate.copy() if j >= t_e else vid[j]
         if j >= t_e:
-            for n in sorted(sprites, key=lambda n: pred[n][j, 1]):
-                img, mm, cc = sprites[n]
-                if np.isnan(pred[n][j]).any():
-                    continue
-                x0, y0 = int(round(pred[n][j, 0] - cc[0])), int(round(pred[n][j, 1] - cc[1]))
-                h, w = mm.shape
-                xa, ya, xb, yb = max(x0, 0), max(y0, 0), min(x0 + w, W), min(y0 + h, H)
-                if xa < xb and ya < yb:
-                    sub = mm[ya - y0:yb - y0, xa - x0:xb - x0]
-                    fr[ya:yb, xa:xb][sub] = img[ya - y0:yb - y0, xa - x0:xb - x0][sub]
             shift = (0.0, 0.0) if static else tuple(pred[TR.INS][j] - pred[TR.INS][t_e])
+            live = [n for n in sorted(sprites, key=lambda n: pred[n][j, 1]) if not np.isnan(pred[n][j]).any()]
+            back = []
+            if discs is not None:
+                dd = np.array([(x + shift[0], y + shift[1]) for x, y, _ in discs])
+                back = [n for n in live if pred[n][j, 1] < dd[int(np.argmin(np.linalg.norm(dd - pred[n][j], axis=-1))), 1]]
+            for n in back:
+                paste(fr, n, j)
             ER.draw(fr, iv, shift)
+            for n in live:
+                if n not in back:
+                    paste(fr, n, j)
         vid[j] = fr
     return vid
 
 
 def main():
-    net = M.load(E.ROOT / "runs/track_model/d4_static/model.pt")
+    net = M.load(E.ROOT / ("runs/track_model/d4g_s0/model.pt" if "--r6" in sys.argv else "runs/track_model/d4_static/model.pt"))
     m = json.loads((ER.REAL / "manifest.json").read_text())
     clips = m["clips"] if isinstance(m, dict) else m
     (OUT / "videos").mkdir(parents=True, exist_ok=True)
@@ -115,14 +128,31 @@ def main():
                         cover[j] |= cv2.dilate(O.full(d["mask"][t], W, H).astype(np.uint8), np.ones((15, 15), np.uint8)).astype(bool)
             plate = O.clean_plate(src, cover)
             pid = f"{c['id']}__{k}"
-            salt = "E" if "--contact" in sys.argv else ""  # a new random order for the second review
+            salt = "R6" if "--r6" in sys.argv else "E" if "--contact" in sys.argv else ""  # a new random order per review
             order = list(np.random.default_rng(int(hashlib.md5((pid + salt).encode()).hexdigest()[:8], 16)).permutation(["none", "physics", "learned"]))
-            vids = [render_pred(video, idx, raw, preds[o], iv, static, t_e, W, H, plate) for o in order]
-            small = [np.stack([cv2.resize(f, (W // 2, H // 2)) for f in v]) for v in vids]
-            for v, lab in zip(small, "ABC"):
-                for f in v:
-                    cv2.putText(f, lab, (12, 40), cv2.FONT_HERSHEY_SIMPLEX, 1.4, (255, 255, 0), 3)
-            E.write(OUT / "videos" / f"{pid}.mp4", np.concatenate(small, axis=2), fps=12)
+            vids = [render_pred(video, idx, raw, preds[o], iv, static, t_e, W, H, plate, dl if "--r6" in sys.argv else None) for o in order]
+            if "--r6" in sys.argv:  # 2x2 of 960x540 panels at full speed; D = the unedited source, labelled, not a choice
+                panels = []
+                for v, lab in zip(vids + [video[idx]], ["A", "B", "C", "原视频"]):
+                    p = np.stack([cv2.resize(f, (960, 540), interpolation=cv2.INTER_AREA) for f in v])
+                    for f in p:
+                        tw = 62 if len(lab) == 1 else 150
+                        cv2.rectangle(f, (8, 8), (8 + tw, 78), (0, 0, 0), -1)
+                        if len(lab) == 1:
+                            cv2.putText(f, lab, (16, 68), cv2.FONT_HERSHEY_SIMPLEX, 2.2, (255, 255, 0), 4, cv2.LINE_AA)
+                        else:
+                            cv2.putText(f, "SOURCE", (16, 58), cv2.FONT_HERSHEY_SIMPLEX, 1.1, (200, 200, 200), 2, cv2.LINE_AA)
+                        cv2.rectangle(f, (0, 0), (959, 539), (255, 255, 255), 2)
+                    panels.append(p)
+                grid = np.concatenate([np.concatenate(panels[:2], 2), np.concatenate(panels[2:], 2)], 1)
+                import imageio.v3 as iio
+                iio.imwrite(OUT / "videos" / f"{pid}.mp4", grid, fps=24, codec="libx264", quality=9, macro_block_size=8)
+            else:
+                small = [np.stack([cv2.resize(f, (W // 2, H // 2)) for f in v]) for v in vids]
+                for v, lab in zip(small, "ABC"):
+                    for f in v:
+                        cv2.putText(f, lab, (12, 40), cv2.FONT_HERSHEY_SIMPLEX, 1.4, (255, 255, 0), 3)
+                E.write(OUT / "videos" / f"{pid}.mp4", np.concatenate(small, axis=2), fps=12)
             key[pid] = dict(zip("ABC", order))
             pairs.append({"pair": pid, "clip": c["id"], "intervention": iv["type"], "t_e_shift": t_nat - iv["t_e"]})
             print(pid, key[pid], flush=True)
