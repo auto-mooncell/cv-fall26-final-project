@@ -29,7 +29,10 @@ import track_model as M  # noqa: E402
 import track_physics2d as P  # noqa: E402
 import tracks as TR  # noqa: E402
 
-OUT = E.ROOT / ("runs/review_r6" if "--r6" in sys.argv else "runs/review_r3e" if "--contact" in sys.argv else "runs/review_r3")
+R6B = "--r6b" in sys.argv
+if R6B and "--r6" not in sys.argv:
+    sys.argv.append("--r6")
+OUT = E.ROOT / ("runs/review_r6c" if "--out-r6c" in sys.argv else "runs/review_r6b" if R6B else "runs/review_r6" if "--r6" in sys.argv else "runs/review_r3e" if "--contact" in sys.argv else "runs/review_r3")
 LABEL = {"A": (40, 40, 40), "B": (40, 40, 40), "C": (40, 40, 40)}
 
 
@@ -126,11 +129,26 @@ def main():
                 for j, t in enumerate(idx):
                     if d["area"][t] > 0:
                         cover[j] |= cv2.dilate(O.full(d["mask"][t], W, H).astype(np.uint8), np.ones((15, 15), np.uint8)).astype(bool)
+            if "--r6" in sys.argv:  # round 6: wider cover so object edges / lost frames leave no ghost (6b: 25 px, +-2 frames; 41 / +-6 left large never-uncovered, inpainted patches)
+                CW, CT = (25, 2) if R6B else (41, 6)
+                big = np.zeros_like(cover)
+                for n, d in raw.items():
+                    for j, t in enumerate(idx):
+                        if d["area"][t] > 0:
+                            big[j] |= cv2.dilate(O.full(d["mask"][t], W, H).astype(np.uint8), np.ones((CW, CW), np.uint8)).astype(bool)
+                cover = big.copy()
+                for s_ in range(1, CT + 1):
+                    cover[s_:] |= big[:-s_]
+                    cover[:-s_] |= big[s_:]
             plate = O.clean_plate(src, cover)
             pid = f"{c['id']}__{k}"
             salt = "R6" if "--r6" in sys.argv else "E" if "--contact" in sys.argv else ""  # a new random order per review
             order = list(np.random.default_rng(int(hashlib.md5((pid + salt).encode()).hexdigest()[:8], 16)).permutation(["none", "physics", "learned"]))
-            vids = [render_pred(video, idx, raw, preds[o], iv, static, t_e, W, H, plate, dl if "--r6" in sys.argv else None) for o in order]
+            if R6B:  # round 6b: minimal-edit compositor with sharp sprites and shaded inserted objects
+                import composite_real as CR
+                vids = [CR.render(video, idx, raw, preds[o], iv, static, t_e, plate, dl, TR.INS, ER.discs_for) for o in order]
+            else:
+                vids = [render_pred(video, idx, raw, preds[o], iv, static, t_e, W, H, plate, dl if "--r6" in sys.argv else None) for o in order]
             if "--r6" in sys.argv:  # 2x2 of 960x540 panels at full speed; D = the unedited source, labelled, not a choice
                 panels = []
                 for v, lab in zip(vids + [video[idx]], ["A", "B", "C", "原视频"]):
