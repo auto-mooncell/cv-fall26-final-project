@@ -17,6 +17,9 @@ Physics residual (round 4, D4r): --residual uses the same physics channel as inp
 intervention, anchors the object heads on the physics prediction instead of the source track (output = physics +
 learned correction, correction initialised at zero), so contact reactions start from explicit physics and the network
 learns where physics is wrong. Dynamic insertions keep the source anchor.
+Contact head (round 4, D4k): --contact-head adds an auxiliary per-object, per-frame logit "this object touches the
+intervention in 3D" (PyBullet contact labels, data field `contact`), trained with weighted BCE next to the track loss;
+it does not change the predicted tracks directly.
 Operations (round 3): --ops adds 4 inputs per object token -- deleted flag, forced flag and the force arrow
 (image-space velocity change at t_e in px/frame, /12.8) -- so one model covers add (disc tokens), delete and force.
 Diagnostics: --oracle-params adds a token with the sample's true physical parameters (and per-object masses on
@@ -57,8 +60,10 @@ def interp_fill(uv: np.ndarray) -> np.ndarray:
 
 class Net(nn.Module):
     def __init__(self, d: int = 256, layers: int = 6, heads: int = 8, n_params: int = 0, hybrid: bool = False, ops: bool = False,
-                 residual: bool = False):
+                 residual: bool = False, contact_head: bool = False):
         super().__init__()
+        self.contact_head = contact_head
+        self.last_contact_logits = None
         self.n_params = n_params
         self.hybrid = hybrid
         self.ops = ops
@@ -74,6 +79,8 @@ class Net(nn.Module):
         self.enc = nn.TransformerEncoder(layer, layers)
         self.obj_out = nn.Sequential(nn.Linear(d, 512), nn.GELU(), nn.Linear(512, T * 2))
         self.ins_out = nn.Sequential(nn.Linear(d, 512), nn.GELU(), nn.Linear(512, T * 2))
+        if contact_head:
+            self.contact_out = nn.Sequential(nn.Linear(d, 512), nn.GELU(), nn.Linear(512, T))
         for head in (self.obj_out, self.ins_out):  # start at "change nothing"
             nn.init.zeros_(head[-1].weight)
             nn.init.zeros_(head[-1].bias)
@@ -90,6 +97,8 @@ class Net(nn.Module):
         x = torch.cat(toks + [ins], 1)
         pad = torch.cat(pads + [torch.zeros(B, 1, dtype=torch.bool, device=x.device)], 1)
         h = self.enc(x, src_key_padding_mask=pad)
+        if self.contact_head:
+            self.last_contact_logits = self.contact_out(h[:, :N])  # (B, N, T)
         return self.obj_out(h[:, :N]).view(B, N, T, 2), self.ins_out(h[:, -1]).view(B, T, 2)
 
 
@@ -184,6 +193,17 @@ def run_batch(net, b, device):
     return pred_obj, pred_ins
 
 
+CONTACT_W, CONTACT_POS_W = 0.1, 5.0
+
+
+def contact_loss(logits, b, device):
+    lab = torch.as_tensor(b["contact"], dtype=torch.float32, device=device)
+    after = torch.as_tensor(np.arange(T)[None] >= b["t_e"][:, None], device=device)
+    m = after[:, None] & torch.as_tensor(b["obj_mask"], device=device)[..., None]
+    pw = torch.tensor(CONTACT_POS_W, device=device)
+    return F.binary_cross_entropy_with_logits(logits[m], lab[m], pos_weight=pw)
+
+
 def loss_fn(pred_obj, pred_ins, b, device):
     tgt = torch.as_tensor(b["tgt_uv"] / W_REF, device=device)
     tin = torch.as_tensor(b["ins_uv"] / W_REF, device=device)
@@ -199,9 +219,16 @@ def loss_fn(pred_obj, pred_ins, b, device):
 def evaluate(net, data, device, bs=512):
     net.eval()
     tot, null, n = 0.0, 0.0, 0
+    tp = fp = fn = 0
     for s in range(0, len(data["t_e"]), bs):
         b = {k: v[s:s + bs] for k, v in data.items()}
         po, _ = run_batch(net, b, device)
+        if getattr(net, "contact_head", False) and "contact" in b:
+            lab = torch.as_tensor(b["contact"], device=device)
+            aft = torch.as_tensor(np.arange(T)[None] >= b["t_e"][:, None], device=device)
+            cm = aft[:, None] & torch.as_tensor(b["obj_mask"], device=device)[..., None]
+            pr = net.last_contact_logits > 0
+            tp += int((pr & lab & cm).sum()); fp += int((pr & ~lab & cm).sum()); fn += int((~pr & lab & cm).sum())
         tgt = torch.as_tensor(b["tgt_uv"] / W_REF, device=device)
         src = torch.as_tensor(interp_fill(b["src_uv"]) / W_REF, device=device)
         after = torch.as_tensor(np.arange(T)[None] >= b["t_e"][:, None], device=device)
@@ -210,7 +237,10 @@ def evaluate(net, data, device, bs=512):
         null += float((src - torch.nan_to_num(tgt)).norm(dim=-1)[m].sum())
         n += int(m.sum())
     net.train()
-    return {"err_px": tot / n * W_REF, "null_px": null / n * W_REF, "track_pes": 1 - tot / max(null, 1e-9)}
+    out = {"err_px": tot / n * W_REF, "null_px": null / n * W_REF, "track_pes": 1 - tot / max(null, 1e-9)}
+    if tp + fp + fn:
+        out.update(contact_p=tp / max(tp + fp, 1), contact_r=tp / max(tp + fn, 1), contact_f1=2 * tp / max(2 * tp + fp + fn, 1))
+    return out
 
 
 def train(a):
@@ -223,7 +253,10 @@ def train(a):
         assert "phys_uv" in tr and all("phys_uv" in v for v in vals.values()), "run scripts/precompute_physics2d.py first"
     if a.ops:
         assert "op" in tr, "data without delete/force fields"
-    net = Net(n_params=tr["params"].shape[1] if a.oracle_params else 0, hybrid=a.hybrid, ops=a.ops, residual=a.residual).to(device)
+    if a.contact_head:
+        assert "contact" in tr, "data without contact labels (gen_track_pairs.py from round 4)"
+    net = Net(n_params=tr["params"].shape[1] if a.oracle_params else 0, hybrid=a.hybrid, ops=a.ops, residual=a.residual,
+              contact_head=a.contact_head).to(device)
     opt = torch.optim.AdamW(net.parameters(), lr=a.lr, weight_decay=0.01)
     n = len(tr["t_e"])
     steps = a.epochs * (n // a.bs)
@@ -237,6 +270,8 @@ def train(a):
             b = augment({k: v[perm[s:s + a.bs]] for k, v in tr.items()}, rng)
             po, pi = run_batch(net, b, device)
             loss, lo, li = loss_fn(po, pi, b, device)
+            if a.contact_head:
+                loss = loss + CONTACT_W * contact_loss(net.last_contact_logits, b, device)
             opt.zero_grad(set_to_none=True)
             loss.backward()
             nn.utils.clip_grad_norm_(net.parameters(), 1.0)
@@ -249,13 +284,15 @@ def train(a):
         rec = {"epoch": ep + 1, **{f"{k}_{m}": round(v, 4) for k, d in vals.items() for m, v in evaluate(net, d, device).items()}}
         print(rec, flush=True)
         log.write(json.dumps(rec) + "\n"); log.flush()
-        torch.save({"state": net.state_dict(), "n_params": net.n_params, "hybrid": net.hybrid, "ops": net.ops, "residual": net.residual},
+        torch.save({"state": net.state_dict(), "n_params": net.n_params, "hybrid": net.hybrid, "ops": net.ops, "residual": net.residual,
+                    "contact_head": net.contact_head},
                    a.out / "model.pt")
 
 
 def load(ckpt: Path):
     ck = torch.load(ckpt, map_location="cpu")
-    net = Net(n_params=ck.get("n_params", 0), hybrid=ck.get("hybrid", False), ops=ck.get("ops", False), residual=ck.get("residual", False))
+    net = Net(n_params=ck.get("n_params", 0), hybrid=ck.get("hybrid", False), ops=ck.get("ops", False), residual=ck.get("residual", False),
+              contact_head=ck.get("contact_head", False))
     net.load_state_dict(ck["state"])
     return net.eval()
 
@@ -325,5 +362,6 @@ if __name__ == "__main__":
     ap.add_argument("--hybrid", action="store_true", help="D: add the physics2d prediction channel")
     ap.add_argument("--ops", action="store_true", help="round 3: delete/force flags and force arrow per object")
     ap.add_argument("--residual", action="store_true", help="round 4: physics-anchored output for static interventions")
+    ap.add_argument("--contact-head", action="store_true", help="round 4: auxiliary 3D-contact head (BCE, weight 0.1)")
     ap.add_argument("--extra-train", type=Path, nargs="*", default=[], help="additional training shard dirs")
     train(ap.parse_args())

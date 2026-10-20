@@ -14,4 +14,4 @@ splits = {d.name: M.load_split(d) for d in sorted(root.iterdir()) if d.is_dir() 
 for spec in sys.argv[2:]:
     name, ck = spec.split("=", 1)
     net = M.load(Path(ck)).to(dev)
-    print(name, {k: round(M.evaluate(net, v, dev)["track_pes"], 4) for k, v in splits.items()}, flush=True)
+    print(name, {k: {m: round(x, 4) for m, x in M.evaluate(net, v, dev).items() if m in ("track_pes", "contact_p", "contact_r", "contact_f1")} for k, v in splits.items()}, flush=True)

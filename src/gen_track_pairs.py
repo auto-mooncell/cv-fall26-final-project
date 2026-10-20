@@ -140,13 +140,15 @@ def apply_op(ins, ids):
 
 
 LAST_OVERLAP = False  # set by rollout: did an inserted body overlap (or touch) a scene object when it appeared?
+LAST_CONTACT = None  # set by rollout: (T, n) bool, scene object i touches an inserted body during the substeps after frame t
 OVERLAP_MARGIN = 0.002  # m
 
 
 def rollout(scene, ins=None, t_e=0):
-    global LAST_OVERLAP
+    global LAST_OVERLAP, LAST_CONTACT
     LAST_OVERLAP = False
     ids = build(scene)
+    LAST_CONTACT = np.zeros((T, len(ids)), bool)
     traj = np.zeros((T, len(ids), 3))
     ins_ids, ins_traj = [], np.full((T, 3), np.nan)
     removed = None
@@ -163,6 +165,10 @@ def rollout(scene, ins=None, t_e=0):
             ins_traj[t] = np.mean([p.getBasePositionAndOrientation(b)[0] for b in ins_ids], 0)
         for _ in range(SUB):
             p.stepSimulation()
+            if ins_ids:  # round 4: true 3D contact labels with the intervention (no RNG use: samples unchanged)
+                for i, b in enumerate(ids):
+                    if i != removed and not LAST_CONTACT[t, i] and any(p.getContactPoints(a, b) for a in ins_ids):
+                        LAST_CONTACT[t, i] = True
     return traj, ins_traj
 
 
@@ -277,6 +283,7 @@ def make(args):
             src, _ = rollout(scene)
             ins = sample_insertion(kind, rng, src, scene, t_e)
             tgt, ins_tr = rollout(scene, ins, t_e)
+            contact = LAST_CONTACT.T.copy()
             if no_overlap and LAST_OVERLAP:  # inserted geometry overlaps a scene object at t_e -> the simulator ejects it
                 continue
             effect = float(np.nanmax(np.linalg.norm(tgt[t_e:, :, :2] - src[t_e:, :, :2], axis=-1)))
@@ -307,7 +314,7 @@ def make(args):
                     force_px = np.zeros(2, np.float32)
             return {"src_uv": src_uv.transpose(1, 0, 2).astype(np.float32), "tgt_uv": tgt_uv.transpose(1, 0, 2).astype(np.float32),
                     "r_px": np.array(r_px, np.float32), "discs": np.array([[c[0], c[1], r] for c, r in discs], np.float32).reshape(-1, 3),
-                    "op": op, "op_obj": op_obj, "force_px": force_px,
+                    "op": op, "op_obj": op_obj, "force_px": force_px, "contact": contact,
                     "static": "points" in ins or bool(ins.get("static")), "ins_uv": project(view, proj, ins_tr).astype(np.float32), "t_e": t_e,
                     "params": param_vector(scene, cam, ins, kind), "obj_mass": np.array([o["mass"] for o in scene["objects"]], np.float32),
                     "meta": {"kind": kind, "obj_kind": scene["kind"], "rest": scene["mat"]["rest"], "walls": "walls" in scene,
@@ -324,7 +331,8 @@ def pack(samples):
            "discs": np.zeros((S, MMAX, 3), np.float32), "disc_mask": np.zeros((S, MMAX), bool),
            "static": np.zeros(S, bool), "ins_uv": np.full((S, T, 2), np.nan, np.float32), "t_e": np.zeros(S, np.int32),
            "params": np.zeros((S, len(PARAM_NAMES)), np.float32), "obj_mass": np.zeros((S, NMAX), np.float32),
-           "op": np.zeros(S, np.int8), "op_obj": np.full(S, -1, np.int8), "force_px": np.zeros((S, 2), np.float32)}
+           "op": np.zeros(S, np.int8), "op_obj": np.full(S, -1, np.int8), "force_px": np.zeros((S, 2), np.float32),
+           "contact": np.zeros((S, NMAX, T), bool)}
     for i, s in enumerate(samples):
         n, m = len(s["r_px"]), len(s["discs"])
         out["src_uv"][i, :n], out["tgt_uv"][i, :n], out["r_px"][i, :n], out["obj_mask"][i, :n] = s["src_uv"], s["tgt_uv"], s["r_px"], True
@@ -332,6 +340,8 @@ def pack(samples):
         out["static"][i], out["ins_uv"][i], out["t_e"][i] = s["static"], s["ins_uv"], s["t_e"]
         out["params"][i], out["obj_mass"][i, :n] = s["params"], s["obj_mass"]
         out["op"][i], out["op_obj"][i], out["force_px"][i] = s.get("op", 0), s.get("op_obj", -1), s.get("force_px", np.zeros(2))
+        if "contact" in s:
+            out["contact"][i, :n] = s["contact"]
     out["meta"] = np.frombuffer(json.dumps([s["meta"] for s in samples]).encode(), np.uint8)
     return out
 
