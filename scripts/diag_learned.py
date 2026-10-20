@@ -80,11 +80,21 @@ def summarise(name, rows):
 
 
 def main():
-    net = M.load(R / "runs/track_model/d4_static/model.pt")
-    rows = {"learned": [], "physics2d": []}
+    """Usage: diag_learned.py [--syn DIR] [--exclude-ejected] NAME=CKPT ...  (default: D4 seed 0 on tracks_v2/val_static)."""
+    args = sys.argv[1:]
+    syn_dir = R / "data/tracks_v2/val_static"
+    if "--syn" in args:
+        syn_dir = Path(args[args.index("--syn") + 1]); del args[args.index("--syn"):args.index("--syn") + 2]
+    excl = "--exclude-ejected" in args
+    args = [x for x in args if x != "--exclude-ejected"]
+    nets = {x.split("=", 1)[0]: M.load(Path(x.split("=", 1)[1])) for x in args} or {"learned": M.load(R / "runs/track_model/d4_static/model.pt")}
+    names = list(nets) + ["physics2d"]
+    rows = {n: [] for n in names}
     for split in ("dev", "test"):
         for d in sorted((R / "data/trk_render" / split).glob("case_*")):
             if not (d / "target_tracks.npz").exists():
+                continue
+            if excl and ET.ejected(d):
                 continue
             c_trk, c_gt, meta = ET.load_case(d)
             ins = c_trk["inputs"][INS]
@@ -92,7 +102,8 @@ def main():
                 continue
             t_e, T = c_trk["t_e"], c_trk["T"]
             g = np.load(d / "gt.npz")
-            preds = {"learned": M.predict(net, c_trk["inputs"], t_e, T, 1280, 720), "physics2d": P.predict(c_trk["inputs"], t_e, T)}
+            preds = {n: M.predict(net, c_trk["inputs"], t_e, T, 1280, 720) for n, net in nets.items()}
+            preds["physics2d"] = P.predict(c_trk["inputs"], t_e, T)
             for k, v in c_trk["inputs"].items():
                 if k == INS:
                     continue
@@ -103,9 +114,9 @@ def main():
                         rows[name].append(x)
     for name, x in rows.items():
         summarise(f"TRK dev+test {name}", x)
-    z = np.load(R / "data/tracks_v2/val_static/shard_000.npz")
-    syn = {"learned": [], "physics2d": []}
-    for s in range(1500):
+    z = np.load(sorted(syn_dir.glob("shard_*.npz"))[0])
+    syn = {n: [] for n in names}
+    for s in range(min(1500, len(z["t_e"]))):
         if not z["static"][s]:
             continue
         t_e = int(z["t_e"][s])
@@ -114,14 +125,15 @@ def main():
         discs = [tuple(map(float, q)) for q, m in zip(z["discs"][s], z["disc_mask"][s]) if m]
         c = np.mean(np.array(discs)[:, :2], 0).astype(np.float32)
         inputs[INS] = {"uv": np.full((96, 2), np.nan, np.float32), "c": c, "r": max(q[2] for q in discs), "static": True, "discs": discs}
-        preds = {"learned": M.predict(net, inputs, t_e, 96, 1280, 720), "physics2d": P.predict(inputs, t_e, 96)}
+        preds = {n: M.predict(net, inputs, t_e, 96, 1280, 720) for n, net in nets.items()}
+        preds["physics2d"] = P.predict(inputs, t_e, 96)
         for i in ok:
             for name, p in preds.items():
                 x = per_object(z["src_uv"][s, i], z["tgt_uv"][s, i], fill(np.asarray(p[f"obj{i}"], np.float64)), z["r_px"][s, i], discs, t_e)
                 if x:
                     syn[name].append(x)
     for name, x in syn.items():
-        summarise(f"synthetic val_static {name}", x)
+        summarise(f"synthetic {syn_dir.name} {name}", x)
 
 
 if __name__ == "__main__":

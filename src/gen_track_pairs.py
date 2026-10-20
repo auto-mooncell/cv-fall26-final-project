@@ -139,7 +139,13 @@ def apply_op(ins, ids):
     return None
 
 
+LAST_OVERLAP = False  # set by rollout: did an inserted body overlap (or touch) a scene object when it appeared?
+OVERLAP_MARGIN = 0.002  # m
+
+
 def rollout(scene, ins=None, t_e=0):
+    global LAST_OVERLAP
+    LAST_OVERLAP = False
     ids = build(scene)
     traj = np.zeros((T, len(ids), 3))
     ins_ids, ins_traj = [], np.full((T, 3), np.nan)
@@ -150,6 +156,8 @@ def rollout(scene, ins=None, t_e=0):
                 removed = apply_op(ins, ids)
             else:
                 ins_ids = insert_bodies(ins, scene["mat"])
+                p.performCollisionDetection()
+                LAST_OVERLAP = any(p.getClosestPoints(a, b, OVERLAP_MARGIN) for a in ins_ids for b in ids)
         traj[t] = [p.getBasePositionAndOrientation(b)[0] if i != removed else (np.nan, np.nan, np.nan) for i, b in enumerate(ids)]
         if ins_ids:
             ins_traj[t] = np.mean([p.getBasePositionAndOrientation(b)[0] for b in ins_ids], 0)
@@ -256,7 +264,7 @@ def ins_discs(ins, view, proj, z):
 
 def make(args):
     global BOX_DISCS, CAM_WIDE, SCALE_WIDE
-    idx, kinds, seed, box_discs, cam_wide, scale_wide = args
+    idx, kinds, seed, box_discs, cam_wide, scale_wide, no_overlap = args
     BOX_DISCS, CAM_WIDE, SCALE_WIDE = box_discs, cam_wide, scale_wide
     rng = np.random.default_rng(seed + idx)
     p.connect(p.DIRECT)
@@ -269,6 +277,8 @@ def make(args):
             src, _ = rollout(scene)
             ins = sample_insertion(kind, rng, src, scene, t_e)
             tgt, ins_tr = rollout(scene, ins, t_e)
+            if no_overlap and LAST_OVERLAP:  # inserted geometry overlaps a scene object at t_e -> the simulator ejects it
+                continue
             effect = float(np.nanmax(np.linalg.norm(tgt[t_e:, :, :2] - src[t_e:, :, :2], axis=-1)))
             if effect < 0.05 and rng.random() > 0.2:
                 continue
@@ -337,12 +347,13 @@ def main():
     ap.add_argument("--box-discs", action="store_true", help="D5: encode box/block interventions as 8 discs")
     ap.add_argument("--cam-wide", action="store_true", help="C-cam: camera pitch to -8 deg, distance to 6 m")
     ap.add_argument("--scale-wide", action="store_true", help="C-scale: object size to 0.20 m")
+    ap.add_argument("--no-overlap", action="store_true", help="round 4: reject insertions that overlap / touch a scene object at t_e")
     a = ap.parse_args()
     a.out.mkdir(parents=True, exist_ok=True)
     kinds = a.kinds.split(",")
     with mp.Pool(a.workers) as pool:
         for sh, s0 in enumerate(range(0, a.count, a.per_shard)):
-            jobs = [(i, kinds, a.seed, a.box_discs, a.cam_wide, a.scale_wide) for i in range(s0, min(s0 + a.per_shard, a.count))]
+            jobs = [(i, kinds, a.seed, a.box_discs, a.cam_wide, a.scale_wide, a.no_overlap) for i in range(s0, min(s0 + a.per_shard, a.count))]
             got = [r for r in pool.imap(make, jobs, chunksize=16) if r is not None]
             np.savez_compressed(a.out / f"shard_{sh:03d}.npz", **pack(got))
             print(f"shard {sh}: {len(got)}/{len(jobs)} kept", flush=True)

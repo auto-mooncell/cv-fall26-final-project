@@ -65,6 +65,16 @@ def load_case(d: Path):
     return {**base, "gt": lab_trk}, {**base, "gt": lab_gt}, meta
 
 
+def ejected(d: Path) -> bool:
+    """Insertion overlapped a scene object: some object's exact GT departs from its source by > 0.5 r within 2 frames."""
+    g = np.load(d / "gt.npz")
+    if "op" in g.files and int(g["op"]):
+        return False
+    t = min(int(g["t_e"]) + 2, g["src_uv"].shape[1] - 1)
+    dist = np.linalg.norm(g["tgt_uv"][:, t] - g["src_uv"][:, t], axis=-1)
+    return bool((dist > 0.5 * np.maximum(g["r_px"], 2)).any())
+
+
 def boot_ci(x, n=2000, seed=0):
     x = np.asarray(x)
     rng = np.random.default_rng(seed)
@@ -78,6 +88,8 @@ def main():
     ap.add_argument("--model", action="append", default=[], help="NAME=CKPT")
     ap.add_argument("--out", type=Path, default=None)
     ap.add_argument("--contact", action="store_true", help="also score each model + contact layer (option E)")
+    ap.add_argument("--exclude-ejected", action="store_true",
+                    help="round 4: skip ADD cases whose insertion overlapped an object (GT moves > 0.5 r within 2 frames of t_e)")
     a = ap.parse_args()
     import track_model as M
     models = {s.split("=", 1)[0]: M.load(Path(s.split("=", 1)[1])) for s in a.model}
@@ -87,6 +99,8 @@ def main():
             continue
         c_trk, c_gt, meta = load_case(d)
         if len(c_trk["inputs"]) < 2:
+            continue
+        if a.exclude_ejected and ejected(d):
             continue
         T, t_e = c_trk["T"], c_trk["t_e"]
         preds = {"null": TR.null_prediction(c_trk), "physics2d": P.predict(c_trk["inputs"], t_e, T)}
