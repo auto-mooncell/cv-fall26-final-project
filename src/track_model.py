@@ -20,6 +20,10 @@ learns where physics is wrong. Dynamic insertions keep the source anchor.
 Contact head (round 4, D4k): --contact-head adds an auxiliary per-object, per-frame logit "this object touches the
 intervention in 3D" (PyBullet contact labels, data field `contact`), trained with weighted BCE next to the track loss;
 it does not change the predicted tracks directly.
+Relative geometry (round 4, D4g): --geom adds, per object and frame, the signed gap between the object's source
+position and the nearest intervention disc (centre distance - r_obj - r_disc, px/100, clipped to [-1, 2]) and the
+unit normal from that disc, plus the clipped closest approach after t_e -- the contact-relevant geometry that
+centroid tracks + disc tokens only give implicitly (GNS / FIGNet-style relative features).
 Operations (round 3): --ops adds 4 inputs per object token -- deleted flag, forced flag and the force arrow
 (image-space velocity change at t_e in px/frame, /12.8) -- so one model covers add (disc tokens), delete and force.
 Diagnostics: --oracle-params adds a token with the sample's true physical parameters (and per-object masses on
@@ -60,15 +64,17 @@ def interp_fill(uv: np.ndarray) -> np.ndarray:
 
 class Net(nn.Module):
     def __init__(self, d: int = 256, layers: int = 6, heads: int = 8, n_params: int = 0, hybrid: bool = False, ops: bool = False,
-                 residual: bool = False, contact_head: bool = False):
+                 residual: bool = False, contact_head: bool = False, geom: bool = False):
         super().__init__()
+        self.geom = geom
         self.contact_head = contact_head
         self.last_contact_logits = None
         self.n_params = n_params
         self.hybrid = hybrid
         self.ops = ops
         self.residual = residual
-        self.obj_in = nn.Sequential(nn.Linear(T * 4 + 3 + (1 if n_params else 0) + (T * 2 if hybrid or residual else 0) + (4 if ops else 0), 512),
+        self.obj_in = nn.Sequential(nn.Linear(T * 4 + 3 + (1 if n_params else 0) + (T * 2 if hybrid or residual else 0) + (4 if ops else 0)
+                                              + (T * 3 + 1 if geom else 0), 512),
                                     nn.GELU(), nn.Linear(512, d))
         if n_params:
             self.param_in = nn.Sequential(nn.Linear(n_params, 128), nn.GELU(), nn.Linear(128, d))
@@ -102,7 +108,28 @@ class Net(nn.Module):
         return self.obj_out(h[:, :N]).view(B, N, T, 2), self.ins_out(h[:, -1]).view(B, T, 2)
 
 
-def features(src_uv, r_px, obj_mask, discs, disc_mask, static, t_e, obj_mass=None, phys_uv=None, ops=None):
+def geom_features(src_uv, r_px, discs, disc_mask, t_e):
+    """(B,N,T*3+1): signed gap to the nearest disc (px/100, clipped), its unit normal, and the closest approach after t_e."""
+    B, N = r_px.shape
+    p = interp_fill(src_uv)  # pixels
+    c = discs[:, None, None, :, :2]  # (B,1,1,M,2)
+    dv = p[:, :, :, None, :] - c  # (B,N,T,M,2)
+    dist = np.linalg.norm(dv, axis=-1)
+    gap = dist - r_px[:, :, None, None] - discs[:, None, None, :, 2]
+    gap = np.where(disc_mask[:, None, None, :], gap, np.inf)
+    k = gap.argmin(-1)  # (B,N,T)
+    g = np.take_along_axis(gap, k[..., None], -1)[..., 0]
+    nv = np.take_along_axis(dv, k[..., None, None].repeat(2, -1), -2)[..., 0, :]
+    nv = nv / np.maximum(np.linalg.norm(nv, axis=-1, keepdims=True), 1e-6)
+    has = disc_mask.any(1)[:, None, None]
+    g = np.where(has, np.clip(g / 100.0, -1.0, 2.0), 2.0)
+    nv = np.where(has[..., None], nv, 0.0)
+    after = np.arange(T)[None, None] >= t_e[:, None, None]
+    ca = np.where(after, g, 2.0).min(-1, keepdims=True)
+    return np.concatenate([g, nv.reshape(B, N, -1), ca], -1).astype(np.float32)
+
+
+def features(src_uv, r_px, obj_mask, discs, disc_mask, static, t_e, obj_mass=None, phys_uv=None, ops=None, geom=False):
     """numpy batch -> torch inputs. src_uv (B,N,T,2) pixels (NaN = unseen), r_px (B,N), discs (B,M,3)."""
     B, N = r_px.shape
     vis = ~np.isnan(src_uv[..., 0])
@@ -127,6 +154,8 @@ def features(src_uv, r_px, obj_mask, discs, disc_mask, static, t_e, obj_mass=Non
     if phys_uv is not None:  # hybrid: physics prediction relative to the source position at t_e
         ph = interp_fill(phys_uv) / W_REF - p0[:, :, None]
         obj = np.concatenate([obj, np.nan_to_num(ph).reshape(B, N, -1)], -1)
+    if geom:
+        obj = np.concatenate([obj, geom_features(src_uv, r_px, discs, disc_mask, t_e)], -1)
     dfeat = np.concatenate([discs[..., :2] / W_REF, discs[..., 2:3] / W_REF, np.repeat(static[:, None, None], discs.shape[1], 1).astype(np.float32)], -1)
     t = lambda a, dt=torch.float32: torch.as_tensor(a, dtype=dt)
     return t(obj * obj_mask[..., None]), t(obj_mask, torch.bool), t(dfeat * disc_mask[..., None]), t(disc_mask, torch.bool), t(filled)
@@ -177,7 +206,8 @@ def run_batch(net, b, device):
     use_phys = getattr(net, "hybrid", False) or residual
     ops = (b["op"], b["op_obj"], b["force_px"]) if getattr(net, "ops", False) else None
     obj, om, dfeat, dm, filled = features(b["src_uv"], b["r_px"], b["obj_mask"], b["discs"], b["disc_mask"], b["static"], b["t_e"],
-                                          b["obj_mass"] if oracle else None, b["phys_uv"] if use_phys else None, ops)
+                                          b["obj_mass"] if oracle else None, b["phys_uv"] if use_phys else None, ops,
+                                          getattr(net, "geom", False))
     obj, om, dfeat, dm, filled = (x.to(device) for x in (obj, om, dfeat, dm, filled))
     params = torch.as_tensor(b["params"], dtype=torch.float32, device=device) if oracle else None
     d_obj, d_ins = net(obj, om, dfeat, dm, params)
@@ -256,7 +286,7 @@ def train(a):
     if a.contact_head:
         assert "contact" in tr, "data without contact labels (gen_track_pairs.py from round 4)"
     net = Net(n_params=tr["params"].shape[1] if a.oracle_params else 0, hybrid=a.hybrid, ops=a.ops, residual=a.residual,
-              contact_head=a.contact_head).to(device)
+              contact_head=a.contact_head, geom=a.geom).to(device)
     opt = torch.optim.AdamW(net.parameters(), lr=a.lr, weight_decay=0.01)
     n = len(tr["t_e"])
     steps = a.epochs * (n // a.bs)
@@ -285,14 +315,14 @@ def train(a):
         print(rec, flush=True)
         log.write(json.dumps(rec) + "\n"); log.flush()
         torch.save({"state": net.state_dict(), "n_params": net.n_params, "hybrid": net.hybrid, "ops": net.ops, "residual": net.residual,
-                    "contact_head": net.contact_head},
+                    "contact_head": net.contact_head, "geom": net.geom},
                    a.out / "model.pt")
 
 
 def load(ckpt: Path):
     ck = torch.load(ckpt, map_location="cpu")
     net = Net(n_params=ck.get("n_params", 0), hybrid=ck.get("hybrid", False), ops=ck.get("ops", False), residual=ck.get("residual", False),
-              contact_head=ck.get("contact_head", False))
+              contact_head=ck.get("contact_head", False), geom=ck.get("geom", False))
     net.load_state_dict(ck["state"])
     return net.eval()
 
@@ -363,5 +393,6 @@ if __name__ == "__main__":
     ap.add_argument("--ops", action="store_true", help="round 3: delete/force flags and force arrow per object")
     ap.add_argument("--residual", action="store_true", help="round 4: physics-anchored output for static interventions")
     ap.add_argument("--contact-head", action="store_true", help="round 4: auxiliary 3D-contact head (BCE, weight 0.1)")
+    ap.add_argument("--geom", action="store_true", help="round 4: relative-geometry inputs (signed gap, normal, closest approach)")
     ap.add_argument("--extra-train", type=Path, nargs="*", default=[], help="additional training shard dirs")
     train(ap.parse_args())
