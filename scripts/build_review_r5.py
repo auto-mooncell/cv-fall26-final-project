@@ -36,7 +36,7 @@ import track_model as M  # noqa: E402
 import track_physics2d as P  # noqa: E402
 import tracks as TR  # noqa: E402
 
-OUT = ET.ROOT / "runs/review_r5"
+OUT = ET.ROOT / (sys.argv[1] if len(sys.argv) > 1 else "runs/review_r5b")
 W, H = 1280, 720
 KINDS = ("block", "post", "plank", "stroke")
 PER_KIND = 8
@@ -52,8 +52,34 @@ def affected(c_gt, t_e, thr=5.0):
     return False
 
 
-def obstacle_layer(tgt, tgt_cover, plate, discs, t_e, thr=22):
-    """Pixels of the rendered 3D obstacle (with its shadow): per-pixel temporal median of the target render after the
+def obstacle_layer(src, tgt, discs, t_e, thr=22):
+    """Pixels of the rendered 3D obstacle (with its shadow), round 5b: difference between source and target render
+    one frame after the insertion, when scene objects are still where they are in the source (overlap-free cases:
+    no object touches the obstacle yet), restricted to a box around the intervention discs; holes closed. Unlike the
+    temporal median it cannot contain a scene object's later (GT) position."""
+    d = np.array(discs)
+    m = int(1.5 * d[:, 2].max()) + 24
+    x0, y0 = max(int((d[:, 0] - d[:, 2]).min()) - m, 0), max(int((d[:, 1] - d[:, 2]).min()) - m, 0)
+    x1, y1 = min(int((d[:, 0] + d[:, 2]).max()) + m, W), min(int((d[:, 1] + d[:, 2]).max()) + m, H)
+    for t in (min(t_e + 1, len(tgt) - 1), t_e):
+        diff = np.abs(src[t].astype(np.int16) - tgt[t].astype(np.int16)).max(-1) > thr
+        box = np.zeros_like(diff)
+        box[y0:y1, x0:x1] = True
+        diff = cv2.morphologyEx((diff & box).astype(np.uint8), cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+        diff = cv2.morphologyEx(diff, cv2.MORPH_CLOSE, np.ones((15, 15), np.uint8))
+        cnts, _ = cv2.findContours(diff, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        filled = np.zeros_like(diff)
+        cv2.drawContours(filled, cnts, -1, 1, -1)
+        filled = cv2.dilate(filled, np.ones((5, 5), np.uint8)).astype(bool)
+        if filled.sum() > 200:
+            return filled, tgt[t].copy()
+    return None, None
+
+
+def obstacle_layer_median(tgt, tgt_cover, plate, discs, t_e, thr=22):
+    """r4gt / r5 layer, kept only for the leak check (`check_layer_leak.py`). Where an object covers a pixel in
+    every target frame (it rests next to the obstacle) the fallback median bakes it in, leaking the GT end state.
+    Pixels of the rendered 3D obstacle (with its shadow): per-pixel temporal median of the target render after the
     insertion (moving objects pass, the static obstacle stays) compared with the source clean plate, restricted to a
     box around the intervention discs; holes are closed. One static layer for all frames."""
     d = np.array(discs)
@@ -191,7 +217,7 @@ def main():
             for j in range(min(T, len(tr["area"]))):
                 if tr["area"][j] > 0:
                     tgt_cover[j] |= cv2.dilate(O.full(tr["mask"][j], W, H).astype(np.uint8), np.ones((15, 15), np.uint8)).astype(bool)
-        obst = obstacle_layer(tgt, tgt_cover, plate, discs, t_e)
+        obst = obstacle_layer(src, tgt, discs, t_e)
         n_fallback += obst[0] is None
         pid = f"{d.parent.name}_{d.name}"
         order = list(np.random.default_rng(int(hashlib.md5(pid.encode()).hexdigest()[:8], 16)).permutation(["none", "physics", "learned", "gt"]))
