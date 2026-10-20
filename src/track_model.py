@@ -13,6 +13,10 @@ Coordinates are divided by the image width. Trained with L1 on frames >= t_e on 
 Hybrid (round 2, D): --hybrid adds the explicit image-plane physics prediction (src/track_physics2d.py) to every
 object token, relative to its source position at t_e; it is precomputed for training data
 (scripts/precompute_physics2d.py, <split>_phys dirs) and computed on the fly in `predict`.
+Physics residual (round 4, D4r): --residual uses the same physics channel as input and, for samples with a STATIC
+intervention, anchors the object heads on the physics prediction instead of the source track (output = physics +
+learned correction, correction initialised at zero), so contact reactions start from explicit physics and the network
+learns where physics is wrong. Dynamic insertions keep the source anchor.
 Operations (round 3): --ops adds 4 inputs per object token -- deleted flag, forced flag and the force arrow
 (image-space velocity change at t_e in px/frame, /12.8) -- so one model covers add (disc tokens), delete and force.
 Diagnostics: --oracle-params adds a token with the sample's true physical parameters (and per-object masses on
@@ -52,12 +56,14 @@ def interp_fill(uv: np.ndarray) -> np.ndarray:
 
 
 class Net(nn.Module):
-    def __init__(self, d: int = 256, layers: int = 6, heads: int = 8, n_params: int = 0, hybrid: bool = False, ops: bool = False):
+    def __init__(self, d: int = 256, layers: int = 6, heads: int = 8, n_params: int = 0, hybrid: bool = False, ops: bool = False,
+                 residual: bool = False):
         super().__init__()
         self.n_params = n_params
         self.hybrid = hybrid
         self.ops = ops
-        self.obj_in = nn.Sequential(nn.Linear(T * 4 + 3 + (1 if n_params else 0) + (T * 2 if hybrid else 0) + (4 if ops else 0), 512),
+        self.residual = residual
+        self.obj_in = nn.Sequential(nn.Linear(T * 4 + 3 + (1 if n_params else 0) + (T * 2 if hybrid or residual else 0) + (4 if ops else 0), 512),
                                     nn.GELU(), nn.Linear(512, d))
         if n_params:
             self.param_in = nn.Sequential(nn.Linear(n_params, 128), nn.GELU(), nn.Linear(128, d))
@@ -158,14 +164,20 @@ def augment(b: dict, rng) -> dict:
 
 def run_batch(net, b, device):
     oracle = getattr(net, "n_params", 0) > 0
-    hybrid = getattr(net, "hybrid", False)
+    residual = getattr(net, "residual", False)
+    use_phys = getattr(net, "hybrid", False) or residual
     ops = (b["op"], b["op_obj"], b["force_px"]) if getattr(net, "ops", False) else None
     obj, om, dfeat, dm, filled = features(b["src_uv"], b["r_px"], b["obj_mask"], b["discs"], b["disc_mask"], b["static"], b["t_e"],
-                                          b["obj_mass"] if oracle else None, b["phys_uv"] if hybrid else None, ops)
+                                          b["obj_mass"] if oracle else None, b["phys_uv"] if use_phys else None, ops)
     obj, om, dfeat, dm, filled = (x.to(device) for x in (obj, om, dfeat, dm, filled))
     params = torch.as_tensor(b["params"], dtype=torch.float32, device=device) if oracle else None
     d_obj, d_ins = net(obj, om, dfeat, dm, params)
-    pred_obj = filled + d_obj
+    base = filled
+    if residual:  # static interventions: anchor on the physics prediction
+        phys = torch.as_tensor(interp_fill(b["phys_uv"]) / W_REF, dtype=torch.float32, device=device)
+        st = torch.as_tensor(np.asarray(b["static"], bool), device=device)[:, None, None, None]
+        base = torch.where(st, phys, filled)
+    pred_obj = base + d_obj
     centre = torch.as_tensor(b["discs"][:, 0, :2] / W_REF, device=device)
     static = torch.as_tensor(b["static"], device=device)
     pred_ins = centre[:, None] + d_ins * (~static)[:, None, None]
@@ -207,11 +219,11 @@ def train(a):
     device = "cuda" if torch.cuda.is_available() else "cpu"
     tr = load_split(a.data / "train", *a.extra_train)
     vals = {d.name: load_split(d) for d in sorted(a.data.iterdir()) if d.is_dir() and d.name.startswith(("val", "test")) and not d.name.endswith("_phys")}
-    if a.hybrid:
+    if a.hybrid or a.residual:
         assert "phys_uv" in tr and all("phys_uv" in v for v in vals.values()), "run scripts/precompute_physics2d.py first"
     if a.ops:
         assert "op" in tr, "data without delete/force fields"
-    net = Net(n_params=tr["params"].shape[1] if a.oracle_params else 0, hybrid=a.hybrid, ops=a.ops).to(device)
+    net = Net(n_params=tr["params"].shape[1] if a.oracle_params else 0, hybrid=a.hybrid, ops=a.ops, residual=a.residual).to(device)
     opt = torch.optim.AdamW(net.parameters(), lr=a.lr, weight_decay=0.01)
     n = len(tr["t_e"])
     steps = a.epochs * (n // a.bs)
@@ -237,12 +249,13 @@ def train(a):
         rec = {"epoch": ep + 1, **{f"{k}_{m}": round(v, 4) for k, d in vals.items() for m, v in evaluate(net, d, device).items()}}
         print(rec, flush=True)
         log.write(json.dumps(rec) + "\n"); log.flush()
-        torch.save({"state": net.state_dict(), "n_params": net.n_params, "hybrid": net.hybrid, "ops": net.ops}, a.out / "model.pt")
+        torch.save({"state": net.state_dict(), "n_params": net.n_params, "hybrid": net.hybrid, "ops": net.ops, "residual": net.residual},
+                   a.out / "model.pt")
 
 
 def load(ckpt: Path):
     ck = torch.load(ckpt, map_location="cpu")
-    net = Net(n_params=ck.get("n_params", 0), hybrid=ck.get("hybrid", False), ops=ck.get("ops", False))
+    net = Net(n_params=ck.get("n_params", 0), hybrid=ck.get("hybrid", False), ops=ck.get("ops", False), residual=ck.get("residual", False))
     net.load_state_dict(ck["state"])
     return net.eval()
 
@@ -277,7 +290,7 @@ def predict(net, inputs: dict, t_e: int, T_: int, W: int, H: int) -> dict:
         b["op"] = np.array([{"delete": 1, "force": 2}.get(opd["op"], 0) if opd else 0])
         b["op_obj"] = np.array([k])
         b["force_px"] = np.array([np.asarray(opd.get("force", (0.0, 0.0)), np.float32) * s if opd else np.zeros(2, np.float32)])
-    if getattr(net, "hybrid", False):
+    if getattr(net, "hybrid", False) or getattr(net, "residual", False):
         import track_physics2d as P
         ph = P.predict(inputs, t_e, T)  # in the input pixel frame
         b["phys_uv"] = np.full((1, 6, T, 2), np.nan, np.float32)
@@ -311,5 +324,6 @@ if __name__ == "__main__":
     ap.add_argument("--seed", type=int, default=0, help="init + batch order + augmentation seed")
     ap.add_argument("--hybrid", action="store_true", help="D: add the physics2d prediction channel")
     ap.add_argument("--ops", action="store_true", help="round 3: delete/force flags and force arrow per object")
+    ap.add_argument("--residual", action="store_true", help="round 4: physics-anchored output for static interventions")
     ap.add_argument("--extra-train", type=Path, nargs="*", default=[], help="additional training shard dirs")
     train(ap.parse_args())
