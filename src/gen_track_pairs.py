@@ -141,14 +141,16 @@ def apply_op(ins, ids):
 
 LAST_OVERLAP = False  # set by rollout: did an inserted body overlap (or touch) a scene object when it appeared?
 LAST_CONTACT = None  # set by rollout: (T, n) bool, scene object i touches an inserted body during the substeps after frame t
+LAST_PAIR = None  # set by rollout: (T, n, n) bool, scene objects i and j touch during the substeps after frame t (symmetric)
 OVERLAP_MARGIN = 0.002  # m
 
 
 def rollout(scene, ins=None, t_e=0):
-    global LAST_OVERLAP, LAST_CONTACT
+    global LAST_OVERLAP, LAST_CONTACT, LAST_PAIR
     LAST_OVERLAP = False
     ids = build(scene)
     LAST_CONTACT = np.zeros((T, len(ids)), bool)
+    LAST_PAIR = np.zeros((T, len(ids), len(ids)), bool)
     traj = np.zeros((T, len(ids), 3))
     ins_ids, ins_traj = [], np.full((T, 3), np.nan)
     removed = None
@@ -169,6 +171,10 @@ def rollout(scene, ins=None, t_e=0):
                 for i, b in enumerate(ids):
                     if i != removed and not LAST_CONTACT[t, i] and any(p.getContactPoints(a, b) for a in ins_ids):
                         LAST_CONTACT[t, i] = True
+            for i in range(len(ids)):  # round 9: object-object contacts (interaction graph labels), source and target
+                for j in range(i + 1, len(ids)):
+                    if removed not in (i, j) and not LAST_PAIR[t, i, j] and p.getContactPoints(ids[i], ids[j]):
+                        LAST_PAIR[t, i, j] = LAST_PAIR[t, j, i] = True
     return traj, ins_traj
 
 
@@ -281,9 +287,11 @@ def make(args):
             kind = str(rng.choice(kinds))
             t_e = 1 if rng.random() < 0.5 else int(rng.integers(2, 25))
             src, _ = rollout(scene)
+            src_pair = LAST_PAIR.transpose(1, 2, 0).copy()  # (n, n, T)
             ins = sample_insertion(kind, rng, src, scene, t_e)
             tgt, ins_tr = rollout(scene, ins, t_e)
             contact = LAST_CONTACT.T.copy()
+            tgt_pair = LAST_PAIR.transpose(1, 2, 0).copy()
             if no_overlap and LAST_OVERLAP:  # inserted geometry overlaps a scene object at t_e -> the simulator ejects it
                 continue
             effect = float(np.nanmax(np.linalg.norm(tgt[t_e:, :, :2] - src[t_e:, :, :2], axis=-1)))
@@ -315,6 +323,7 @@ def make(args):
             return {"src_uv": src_uv.transpose(1, 0, 2).astype(np.float32), "tgt_uv": tgt_uv.transpose(1, 0, 2).astype(np.float32),
                     "r_px": np.array(r_px, np.float32), "discs": np.array([[c[0], c[1], r] for c, r in discs], np.float32).reshape(-1, 3),
                     "op": op, "op_obj": op_obj, "force_px": force_px, "contact": contact,
+                    "src_pair": src_pair, "tgt_pair": tgt_pair,
                     "static": "points" in ins or bool(ins.get("static")), "ins_uv": project(view, proj, ins_tr).astype(np.float32), "t_e": t_e,
                     "params": param_vector(scene, cam, ins, kind), "obj_mass": np.array([o["mass"] for o in scene["objects"]], np.float32),
                     "meta": {"kind": kind, "obj_kind": scene["kind"], "rest": scene["mat"]["rest"], "walls": "walls" in scene,
@@ -332,7 +341,8 @@ def pack(samples):
            "static": np.zeros(S, bool), "ins_uv": np.full((S, T, 2), np.nan, np.float32), "t_e": np.zeros(S, np.int32),
            "params": np.zeros((S, len(PARAM_NAMES)), np.float32), "obj_mass": np.zeros((S, NMAX), np.float32),
            "op": np.zeros(S, np.int8), "op_obj": np.full(S, -1, np.int8), "force_px": np.zeros((S, 2), np.float32),
-           "contact": np.zeros((S, NMAX, T), bool)}
+           "contact": np.zeros((S, NMAX, T), bool),
+           "src_pair": np.zeros((S, NMAX, NMAX, T), bool), "tgt_pair": np.zeros((S, NMAX, NMAX, T), bool)}
     for i, s in enumerate(samples):
         n, m = len(s["r_px"]), len(s["discs"])
         out["src_uv"][i, :n], out["tgt_uv"][i, :n], out["r_px"][i, :n], out["obj_mask"][i, :n] = s["src_uv"], s["tgt_uv"], s["r_px"], True
@@ -342,6 +352,8 @@ def pack(samples):
         out["op"][i], out["op_obj"][i], out["force_px"][i] = s.get("op", 0), s.get("op_obj", -1), s.get("force_px", np.zeros(2))
         if "contact" in s:
             out["contact"][i, :n] = s["contact"]
+        if "src_pair" in s:
+            out["src_pair"][i, :n, :n], out["tgt_pair"][i, :n, :n] = s["src_pair"], s["tgt_pair"]
     out["meta"] = np.frombuffer(json.dumps([s["meta"] for s in samples]).encode(), np.uint8)
     return out
 
