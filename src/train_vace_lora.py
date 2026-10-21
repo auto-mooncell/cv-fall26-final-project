@@ -16,6 +16,10 @@ Round 7 (after the end-to-end diagnosis, EXPERIMENTS.md 2026-10-21: every checkp
 --dpo beta         : adds a Diffusion-DPO term with the target as the preferred and the no-consequence copy (x0 = cond)
                      as the rejected sample, same noise / sigma, reference = the frozen base (adapters disabled):
                      -log sigmoid(-beta * ((L_t - L_t_ref) - (L_c - L_c_ref))), errors averaged over zone latents.
+Round 8 (scaled run): launched with torchrun, each rank holds a full pipeline on its GPU, samples its own pairs
+(seed + rank) and accumulates --accum samples; LoRA gradients are averaged across ranks with all_reduce before
+every optimiser step (identical initialisation on all ranks, so the weights stay in sync). Effective batch =
+world_size x accum. Rank 0 logs and saves.
 """
 from __future__ import annotations
 
@@ -111,10 +115,18 @@ def main():
     ap.add_argument("--mask-mode", choices=("full", "zone"), default="full")
     ap.add_argument("--future-dropout", type=float, default=0.0, help="round 7: P(grey the source future inside the zone)")
     ap.add_argument("--dpo", type=float, default=0.0, help="round 7: Diffusion-DPO beta (target > no-consequence copy)")
+    ap.add_argument("--accum", type=int, default=1, help="round 8: samples accumulated per rank per optimiser step")
     a = ap.parse_args()
+    import os
+    import torch.distributed as dist
+    world, rank = int(os.environ.get("WORLD_SIZE", 1)), int(os.environ.get("RANK", 0))
+    if world > 1:
+        dist.init_process_group("nccl")
+        torch.cuda.set_device(int(os.environ["LOCAL_RANK"]))
+    main_rank = rank == 0
     a.out.mkdir(parents=True, exist_ok=True)
-    torch.manual_seed(a.seed); random.seed(a.seed)
-    device, dtype = "cuda", torch.bfloat16
+    torch.manual_seed(a.seed); random.seed(a.seed + 1000 * rank)  # same LoRA init on every rank, different data
+    device, dtype = f"cuda:{torch.cuda.current_device()}", torch.bfloat16
 
     pipe = WanVACEPipeline.from_pretrained(a.model, torch_dtype=dtype).to(device)
     with torch.no_grad():
@@ -128,7 +140,9 @@ def main():
                               target_modules=["to_q", "to_k", "to_v", "to_out.0"]))
     tr.enable_gradient_checkpointing()
     params = [p for p in tr.parameters() if p.requires_grad]
-    print(f"trainable params: {sum(p.numel() for p in params) / 1e6:.1f}M", flush=True)
+    if main_rank:
+        print(f"trainable params: {sum(p.numel() for p in params) / 1e6:.1f}M, world {world}, accum {a.accum}, "
+              f"effective batch {world * a.accum}", flush=True)
     opt = torch.optim.AdamW(params, lr=a.lr, weight_decay=0.0)
     n_vace = len(tr.config.vace_layers)
     scale = torch.ones(n_vace, device=device, dtype=dtype)
@@ -137,12 +151,32 @@ def main():
     weights = a.mix if a.mix else [len(p) for p in pools]
     assert len(weights) == len(pools) and all(len(p) for p in pools)
     print("train pools:", {str(d.name): (len(p), w) for d, p, w in zip(a.train_dir, pools, weights)}, flush=True)
-    log = open(a.out / "train_log.jsonl", "a")
+    log = open(a.out / "train_log.jsonl", "a") if main_rank else open(os.devnull, "w")
+    start = 1
+    done_ckpts = sorted(a.out.glob("lora_step*"), key=lambda p: int(p.name[9:]))
+    if done_ckpts:  # resume after a pre-emption / requeue (optimiser state is not restored)
+        from peft.utils import set_peft_model_state_dict
+        from safetensors.torch import load_file
+        sd = load_file(str(done_ckpts[-1] / "pytorch_lora_weights.safetensors"))
+        sd = {k.removeprefix("transformer."): v for k, v in sd.items()}
+        set_peft_model_state_dict(tr, sd)
+        start = int(done_ckpts[-1].name[9:]) + 1
+        if main_rank:
+            print(f"resumed from {done_ckpts[-1].name}", flush=True)
     tr.train()
     t0 = time.time()
-    for step in range(1, a.steps + 1):
+    for step in range(start, a.steps + 1):
+      opt.zero_grad(set_to_none=True)
+      if step % 500 == 0:  # round 8: training may start while the data generator is still writing pairs
+          pools = [sorted(d.glob("pair_*.npz")) for d in a.train_dir]
+      for _micro in range(a.accum):
         pool = random.choices(pools, weights=weights)[0]
-        cond, target, source, t_e, _ = load_pair(random.choice(pool))
+        for _try in range(5):  # a pair being written right now fails to load: draw another
+            try:
+                cond, target, source, t_e, _ = load_pair(random.choice(pool))
+                break
+            except Exception:  # noqa: BLE001
+                continue
         fm = frame_mask(a.mask_mode, source, cond, t_e)
         cin = cond
         if a.future_dropout > 0 and random.random() < a.future_dropout:
@@ -178,22 +212,30 @@ def main():
                 lr_t, lr_c = err(r_t, x0), err(r_c, xc)
             dpo = -F.logsigmoid(-a.dpo * ((l_t - lr_t) - (l_c - lr_c)))
             loss = loss + dpo
-        opt.zero_grad(set_to_none=True)
-        loss.backward()
-        torch.nn.utils.clip_grad_norm_(params, 1.0)
-        opt.step()
-        if step % 10 == 0:
-            rec = {"step": step, "loss": round(loss.item(), 5), "sigma": round(sigma.item(), 3),
-                   "sec": round(time.time() - t0, 1)}
-            if a.dpo > 0:
-                rec["dpo_margin"] = round(float(-((l_t - lr_t) - (l_c - lr_c))), 6)  # > 0: target improved more than the copy
-            log.write(json.dumps(rec) + "\n"); log.flush()
-            if step % 50 == 0:
-                print(rec, flush=True)
-        if step % a.save_every == 0 or step == a.steps:
-            pipe.save_lora_weights(a.out / f"lora_step{step}", transformer_lora_layers=_lora_state(tr))
+        (loss / a.accum).backward()
+      if world > 1:
+        for p in params:
+            if p.grad is not None:
+                dist.all_reduce(p.grad, op=dist.ReduceOp.AVG)
+      torch.nn.utils.clip_grad_norm_(params, 1.0)
+      opt.step()
+      if step % 10 == 0:
+          rec = {"step": step, "loss": round(loss.item(), 5), "sigma": round(sigma.item(), 3),
+                 "sec": round(time.time() - t0, 1)}
+          if a.dpo > 0:
+              rec["dpo_margin"] = round(float(-((l_t - lr_t) - (l_c - lr_c))), 6)  # > 0: target improved more than the copy
+          log.write(json.dumps(rec) + "\n"); log.flush()
+          if step % 50 == 0 and main_rank:
+              print(rec, flush=True)
+      if (step % a.save_every == 0 or step == a.steps) and main_rank:
+          pipe.save_lora_weights(a.out / f"lora_step{step}", transformer_lora_layers=_lora_state(tr))
 
     # ---------------- validation generation ----------------
+    if world > 1:
+        dist.barrier()
+        dist.destroy_process_group()
+    if not main_rank:
+        return
     tr.eval()
     pipe.text_encoder.to(device)  # WanVACEPipeline.__call__ only accepts a string prompt, not embeddings alone
     results = []
