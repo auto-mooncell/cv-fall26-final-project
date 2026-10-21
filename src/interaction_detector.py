@@ -118,6 +118,29 @@ def events(m):
     return out
 
 
+def impulsive(m, X, dv_min=0.08, merge=3):
+    """Round 9b: keep only contact runs with a momentum exchange -- the larger speed change of the two objects across
+    the run (from 3 frames before to 3 frames after, in units of (r_i + r_j) / frame) must exceed dv_min -- and merge
+    runs separated by <= merge frames. Resting / sliding contacts without a velocity change carry no causal effect."""
+    out = np.zeros_like(m)
+    T = m.shape[-1]
+    for k in range(len(m)):
+        runs = events(m[k])
+        merged = []
+        for r in runs:
+            if merged and r[0] - merged[-1][1] <= merge:
+                merged[-1] = (merged[-1][0], r[1])
+            else:
+                merged.append(r)
+        for (o, e) in merged:
+            a_, b_ = max(o - 3, 0), min(e + 3, T - 1)
+            dvi = abs(X[k, b_, 2] - X[k, a_, 2]) + (1 - X[k, max(o, 1), 6]) * X[k, a_, 2]  # speed change + turn of i
+            dvj = abs(X[k, b_, 3] - X[k, a_, 3]) + (1 - X[k, max(o, 1), 7]) * X[k, a_, 3]
+            if max(dvi, dvj) > dv_min:
+                out[k, o:e + 1] = True
+    return out
+
+
 def event_scores(pred, lab, tol=2):
     tp = fp = fn = 0
     errs = []
@@ -205,8 +228,14 @@ def evaluate(a):
         X, Y = load_split(a.data / "val", **kw)
         rows[name] = {"learned": event_scores(predict(net, X, dev), Y), "baseline": event_scores(baseline(X, bl["g0"], bl["a0"]), Y),
                       "overlap_only": event_scores(X[..., 0] < 0.1, Y)}
+        if getattr(a, "impulsive", False):  # 9b: impulsive events only (labels from clean tracks, predictions from the noisy ones)
+            Xc, _ = load_split(a.data / "val")
+            Yi = impulsive(Y, Xc)
+            rows[name].update({"learned_imp": event_scores(impulsive(predict(net, X, dev), X), Yi),
+                               "baseline_imp": event_scores(impulsive(baseline(X, bl["g0"], bl["a0"]), X), Yi),
+                               "overlap_imp": event_scores(impulsive(X[..., 0] < 0.1, X), Yi)})
         print(name, json.dumps(rows[name]), flush=True)
-    (a.ckpt.parent / "eval_val.json").write_text(json.dumps(rows, indent=1))
+    (a.ckpt.parent / ("eval_val_imp.json" if getattr(a, "impulsive", False) else "eval_val.json")).write_text(json.dumps(rows, indent=1))
 
 
 def real(a):
@@ -248,6 +277,8 @@ def real(a):
         X = np.stack(X)
         pl = predict(net, X, dev)
         pb = baseline(X, bl["g0"], bl["a0"])
+        if getattr(a, "impulsive", False):
+            pl, pb = impulsive(pl, X), impulsive(pb, X)
         ev_l = [(P[k][0], P[k][1], [round(o / 24, 2) for o, _ in events(pl[k] & P[k][2])]) for k in range(len(P))]
         ev_b = [(P[k][0], P[k][1], [round(o / 24, 2) for o, _ in events(pb[k] & P[k][2])]) for k in range(len(P))]
         cid = c["id"]
@@ -260,7 +291,7 @@ def real(a):
             s = [r for r in rows if r["weak_label"] == lab]
             if s:
                 print(f"{meth:8s} {lab:10s} clips {len(s)}: with any detected contact {sum(bool(r[meth]) for r in s)}", flush=True)
-    (a.ckpt.parent / "real_clips.json").write_text(json.dumps(rows, indent=1))
+    (a.ckpt.parent / ("real_clips_imp.json" if getattr(a, "impulsive", False) else "real_clips.json")).write_text(json.dumps(rows, indent=1))
 
 
 if __name__ == "__main__":
@@ -270,5 +301,6 @@ if __name__ == "__main__":
     ap.add_argument("--out", type=Path, default=ROOT / "runs/interact/v1")
     ap.add_argument("--ckpt", type=Path, default=ROOT / "runs/interact/v1/model.pt")
     ap.add_argument("--epochs", type=int, default=8)
+    ap.add_argument("--impulsive", action="store_true", help="9b: score impulsive (momentum-exchanging) contact events only")
     a = ap.parse_args()
     {"train": train, "eval": evaluate, "real": real}[a.cmd](a)
