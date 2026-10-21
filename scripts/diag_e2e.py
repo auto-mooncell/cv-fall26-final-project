@@ -65,7 +65,8 @@ class Probe:
     def __init__(self):
         from diffusers import WanVACEPipeline
         self.dev, self.dt = "cuda", torch.bfloat16
-        self.pipe = WanVACEPipeline.from_pretrained(ROOT / "weights/Wan2.1-VACE-1.3B-diffusers", torch_dtype=self.dt).to(self.dev)
+        model = Path(sys.argv[sys.argv.index("--model") + 1]) if "--model" in sys.argv else ROOT / "weights/Wan2.1-VACE-1.3B-diffusers"
+        self.pipe = WanVACEPipeline.from_pretrained(model, torch_dtype=self.dt).to(self.dev)
         with torch.no_grad():
             self.pe, _ = self.pipe.encode_prompt(PROMPT, negative_prompt="", do_classifier_free_guidance=True, device=self.dev)
         self.pipe.text_encoder.to("cpu")
@@ -136,14 +137,18 @@ def main():
     only = None
     if "--only" in sys.argv:
         i = sys.argv.index("--only")
-        only = [x for x in sys.argv[i + 1:] if not x.startswith("--")]
+        only = [x for x in sys.argv[i + 1:] if not x.startswith("--") and "=" in x]
         only = [(x.split("=", 1)[0], Path(x.split("=", 1)[1].rsplit(":", 1)[0]), x.rsplit(":", 1)[1]) for x in only if "=" in x]
     if "--out" in sys.argv:
         OUT = Path(sys.argv[sys.argv.index("--out") + 1])
     OUT.mkdir(parents=True, exist_ok=True)
     P = Probe()
-    sets = {"v3_val": list(pairs(ROOT / "data/pairs_v3/val", 24)), "v3_stroke": list(pairs(ROOT / "data/pairs_v3/test_stroke", 16)),
-            "pcve_add": list(pcve_cases())}
+    if "--sets" in sys.argv:  # name=dir:n,name=dir:n (round 10: matched normal / slow speed sets)
+        spec = sys.argv[sys.argv.index("--sets") + 1].split(",")
+        sets = {x.split("=")[0]: list(pairs(ROOT / x.split("=")[1].split(":")[0], int(x.split(":")[1]))) for x in spec}
+    else:
+        sets = {"v3_val": list(pairs(ROOT / "data/pairs_v3/val", 24)), "v3_stroke": list(pairs(ROOT / "data/pairs_v3/test_stroke", 16)),
+                "pcve_add": list(pcve_cases())}
     # ---------------- P1: VAE ceiling ----------------
     p1 = []
     for sname, items in (sets.items() if only is None else []):
@@ -173,6 +178,8 @@ def main():
                 models.append((f"{v}_s{st}", p, mode))
     if only is not None:
         models = [("v2_s4000", ROOT / "runs/sft/v2/lora_step4000", "zone")] + only
+    if "--zero-shot-only" in sys.argv:  # capacity probe of another base model (no LoRA)
+        models = [("zero_shot", None, "full"), ("zero_shot_zone", None, "zone")]
     p2, p3 = [], []
     cache = {}  # (set, pair, mode) -> latents / masks / contexts; independent of the LoRA
     for sname, items in sets.items():

@@ -31,6 +31,8 @@ import pybullet as p
 import pybullet_data
 
 FPS, SUBSTEPS = 12, 20  # 240 Hz physics
+import os as _os
+SPEED_SCALE = float(_os.environ.get("PAIR_SPEED_SCALE", "1"))  # round 10 diagnosis: slower actors (same RNG draws)
 T, W, H = 49, 480, 272
 PALETTE = [(220, 60, 50), (40, 120, 220), (240, 200, 40), (60, 180, 90), (170, 80, 200),
            (240, 140, 40), (30, 30, 30), (230, 230, 230), (120, 70, 40), (0, 170, 170)]
@@ -107,7 +109,7 @@ def scene_spec(rng):
     for _ in range(int(rng.integers(1, 3))):
         r = float(rng.uniform(0.08, 0.14))
         x, y = float(rng.uniform(-1.2, -0.6)), float(rng.uniform(-0.6, 0.6))
-        speed, ang = float(rng.uniform(1.4, 2.4)), float(rng.uniform(-0.35, 0.35))
+        speed, ang = float(rng.uniform(1.4, 2.4)) * SPEED_SCALE, float(rng.uniform(-0.35, 0.35))
         objs.append(skin(rng, {"kind": "ball", "r": r, "pos": [x, y, r], "vel": [speed * math.cos(ang), speed * math.sin(ang), 0],
                                "rgba": color(rng), "mass": 1.0}))
     for _ in range(int(rng.integers(1, 3))):
