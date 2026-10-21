@@ -130,13 +130,23 @@ def pcve_cases():
 
 
 def main():
+    """Default: P1-P4 on zero-shot and v1-v3 checkpoints. `diag_e2e.py --only NAME=PATH:MODE ... [--out DIR]`:
+    P2 / P4 only, for the given checkpoints (MODE full|zone), plus v2_s4000 as the reference."""
+    global OUT
+    only = None
+    if "--only" in sys.argv:
+        i = sys.argv.index("--only")
+        only = [x for x in sys.argv[i + 1:] if not x.startswith("--")]
+        only = [(x.split("=", 1)[0], Path(x.split("=", 1)[1].rsplit(":", 1)[0]), x.rsplit(":", 1)[1]) for x in only if "=" in x]
+    if "--out" in sys.argv:
+        OUT = Path(sys.argv[sys.argv.index("--out") + 1])
     OUT.mkdir(parents=True, exist_ok=True)
     P = Probe()
     sets = {"v3_val": list(pairs(ROOT / "data/pairs_v3/val", 24)), "v3_stroke": list(pairs(ROOT / "data/pairs_v3/test_stroke", 16)),
             "pcve_add": list(pcve_cases())}
     # ---------------- P1: VAE ceiling ----------------
     p1 = []
-    for sname, items in sets.items():
+    for sname, items in (sets.items() if only is None else []):
         for pid, cond, target, source, t_e, kind in items:
             r = region(cond, target, t_e)
             z = P.latent(target)
@@ -161,6 +171,8 @@ def main():
             p = ROOT / f"runs/sft/{v}/lora_step{st}"
             if p.exists():
                 models.append((f"{v}_s{st}", p, mode))
+    if only is not None:
+        models = [("v2_s4000", ROOT / "runs/sft/v2/lora_step4000", "zone")] + only
     p2, p3 = [], []
     cache = {}  # (set, pair, mode) -> latents / masks / contexts; independent of the LoRA
     for sname, items in sets.items():
@@ -201,7 +213,7 @@ def main():
                 Lt_m, Lc_m = np.mean(lt_), np.mean(lc_)
                 row = {"model": name, "set": sname, "pair": pid, "kind": kind, "L_target": Lt_m, "L_copy": Lc_m,
                        "pref": (Lc_m - Lt_m) / max(Lc_m + Lt_m, 1e-9)}
-                if mode == "zone" and name in ("zero_shot_zone", "v2_s4000", "v3_s4000"):  # P4: hide the source future
+                if mode == "zone" and (name in ("zero_shot_zone", "v2_s4000", "v3_s4000") or (only and name.endswith("s4000"))):  # P4
                     ctx_b = c["ctx_b"]
                     lt_b, lc_b = [], []
                     for sg in SIGMAS:
@@ -221,7 +233,7 @@ def main():
                 line += f" | {sname} pref {np.mean([x['pref'] for x in s]):+.3f} (>0: {np.mean([x['pref'] > 0 for x in s]):.2f})"
         print(line, flush=True)
     print("== P4 same, source future hidden inside the zone")
-    for name in ("zero_shot_zone", "v2_s4000", "v3_s4000"):
+    for name in [m[0] for m in models if m[0] in ("zero_shot_zone", "v3_s4000") or m[0].endswith("s4000")]:
         line = f"{name:15s}"
         for sname in sets:
             s = [x for x in p2 if x["model"] == name and x["set"] == sname and "pref_hidden_future" in x]

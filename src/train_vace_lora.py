@@ -9,6 +9,13 @@ predict v = eps - x0, with s from a shifted uniform (shift 3, as for 480p infere
 At the end it generates validation samples (seen kinds and the held-out kind) and reports, on frames
 >= t_e, PSNR(generated, target) next to PSNR(cond, target): the naive paste is the no-consequence
 reference the model must beat.
+
+Round 7 (after the end-to-end diagnosis, EXPERIMENTS.md 2026-10-21: every checkpoint prefers copying the source future):
+--future-dropout p : with probability p the conditioning video is greyed inside the zone from t_e + 2 on, so the
+                     source future is not available to copy (the target is unchanged).
+--dpo beta         : adds a Diffusion-DPO term with the target as the preferred and the no-consequence copy (x0 = cond)
+                     as the rejected sample, same noise / sigma, reference = the frozen base (adapters disabled):
+                     -log sigmoid(-beta * ((L_t - L_t_ref) - (L_c - L_c_ref))), errors averaged over zone latents.
 """
 from __future__ import annotations
 
@@ -102,6 +109,8 @@ def main():
     ap.add_argument("--val-steps", type=int, default=30)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--mask-mode", choices=("full", "zone"), default="full")
+    ap.add_argument("--future-dropout", type=float, default=0.0, help="round 7: P(grey the source future inside the zone)")
+    ap.add_argument("--dpo", type=float, default=0.0, help="round 7: Diffusion-DPO beta (target > no-consequence copy)")
     a = ap.parse_args()
     a.out.mkdir(parents=True, exist_ok=True)
     torch.manual_seed(a.seed); random.seed(a.seed)
@@ -134,7 +143,12 @@ def main():
     for step in range(1, a.steps + 1):
         pool = random.choices(pools, weights=weights)[0]
         cond, target, source, t_e, _ = load_pair(random.choice(pool))
-        ctx, x0 = encode(pipe, cond, target, t_e, device, dtype, frame_mask(a.mask_mode, source, cond, t_e))
+        fm = frame_mask(a.mask_mode, source, cond, t_e)
+        cin = cond
+        if a.future_dropout > 0 and random.random() < a.future_dropout:
+            hide = fm.copy(); hide[: min(t_e + 2, len(fm))] = False
+            cin = cond.copy(); cin[hide] = 127
+        ctx, x0 = encode(pipe, cin, target, t_e, device, dtype, fm)
         u = torch.rand(1, device=device)
         sigma = a.shift * u / (1 + (a.shift - 1) * u)
         eps = torch.randn_like(x0)
@@ -143,6 +157,27 @@ def main():
             pred = tr(hidden_states=xt, timestep=sigma * 1000, encoder_hidden_states=prompt_embeds,
                       control_hidden_states=ctx, control_hidden_states_scale=scale, return_dict=False)[0]
         loss = F.mse_loss(pred.float(), (eps - x0).float())
+        if a.dpo > 0:
+            with torch.no_grad():
+                xc = _latent(pipe, cond, device, dtype)  # rejected: nothing reacts (the paste video)
+                zm = _zone_latents(fm, x0.shape, device)
+            xtc = ((1 - sigma) * xc + sigma * eps).to(dtype)
+            with torch.autocast("cuda", dtype=dtype):
+                pred_c = tr(hidden_states=xtc, timestep=sigma * 1000, encoder_hidden_states=prompt_embeds,
+                            control_hidden_states=ctx, control_hidden_states_scale=scale, return_dict=False)[0]
+            err = lambda p, x: ((p.float() - (eps - x).float()) ** 2).mean(1)[0][zm].mean()
+            l_t, l_c = err(pred, x0), err(pred_c, xc)
+            with torch.no_grad():
+                tr.disable_adapters()
+                with torch.autocast("cuda", dtype=dtype):
+                    r_t = tr(hidden_states=xt, timestep=sigma * 1000, encoder_hidden_states=prompt_embeds,
+                             control_hidden_states=ctx, control_hidden_states_scale=scale, return_dict=False)[0]
+                    r_c = tr(hidden_states=xtc, timestep=sigma * 1000, encoder_hidden_states=prompt_embeds,
+                             control_hidden_states=ctx, control_hidden_states_scale=scale, return_dict=False)[0]
+                tr.enable_adapters()
+                lr_t, lr_c = err(r_t, x0), err(r_c, xc)
+            dpo = -F.logsigmoid(-a.dpo * ((l_t - lr_t) - (l_c - lr_c)))
+            loss = loss + dpo
         opt.zero_grad(set_to_none=True)
         loss.backward()
         torch.nn.utils.clip_grad_norm_(params, 1.0)
@@ -150,6 +185,8 @@ def main():
         if step % 10 == 0:
             rec = {"step": step, "loss": round(loss.item(), 5), "sigma": round(sigma.item(), 3),
                    "sec": round(time.time() - t0, 1)}
+            if a.dpo > 0:
+                rec["dpo_margin"] = round(float(-((l_t - lr_t) - (l_c - lr_c))), 6)  # > 0: target improved more than the copy
             log.write(json.dumps(rec) + "\n"); log.flush()
             if step % 50 == 0:
                 print(rec, flush=True)
@@ -181,6 +218,29 @@ def main():
             results.append(row)
             print(row, flush=True)
     (a.out / "val_results.json").write_text(json.dumps(results, indent=1))
+
+
+@torch.no_grad()
+def _latent(pipe, video, device, dtype):
+    vae = pipe.vae
+    mean = torch.tensor(vae.config.latents_mean, device=device, dtype=torch.float32).view(1, -1, 1, 1, 1)
+    inv_std = 1.0 / torch.tensor(vae.config.latents_std, device=device, dtype=torch.float32).view(1, -1, 1, 1, 1)
+    x = vae.encode(to_video_tensor(video, device, dtype).to(vae.dtype)).latent_dist.mode()
+    return (x.float() - mean) * inv_std
+
+
+def _zone_latents(fm, shape, device):
+    """Pixel zone mask (T,H,W) -> latent cells (lt,lh,lw) as in scripts/diag_e2e.py; all latents if the zone is empty."""
+    import cv2
+    _, _, lt, lh, lw = shape
+    T = fm.shape[0]
+    out = np.zeros((lt, lh, lw), bool)
+    for k in range(lt):
+        fr = [0] if k == 0 else list(range(4 * k - 3, min(4 * k + 1, T)))
+        out[k] = cv2.resize(fm[fr].any(0).astype(np.uint8), (lw, lh), interpolation=cv2.INTER_AREA) > 0
+    if not out.any():
+        out[:] = True
+    return torch.from_numpy(out).to(device)
 
 
 def _lora_state(model):
