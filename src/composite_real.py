@@ -38,9 +38,17 @@ def pick_sprite(video, d, W, H, border=6, t_ref=None):
     if not len(ok):
         return None
     best, score = None, -1.0
+    big = np.percentile(area[ok], 90)
     for t in ok:
         uv = d["uv"][t]
-        if np.isnan(uv).any():
+        if np.isnan(uv).any() or area[t] < 0.9 * big:  # complete views only (no partly occluded / clipped frames)
+            continue
+        m8 = d["mask"][t].astype(np.uint8)
+        cnts, _ = cv2.findContours(m8, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        if not cnts:
+            continue
+        hull = cv2.contourArea(cv2.convexHull(max(cnts, key=cv2.contourArea)))
+        if hull <= 0 or m8.sum() / hull < 0.85:  # solid, convex-ish silhouettes (no crescents / bites)
             continue
         a = soft_mask(d["mask"][t], W, H)
         ys, xs = np.nonzero(a > 0.5)
@@ -55,7 +63,10 @@ def pick_sprite(video, d, W, H, border=6, t_ref=None):
             best, score = t, s
     if best is None:
         return None
-    a = tight_alpha(d["mask"][best], W, H)
+    m8 = d["mask"][best].astype(np.uint8)
+    cnts, _ = cv2.findContours(m8, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    cv2.drawContours(m8, cnts, -1, 1, -1)  # fill holes (specular highlights the tracker left out)
+    a = tight_alpha(m8, W, H)
     ys, xs = np.nonzero(a > 0.02)
     y0, y1, x0, x1 = ys.min(), ys.max() + 1, xs.min(), xs.max() + 1
     return {"rgb": video[best][y0:y1, x0:x1].astype(np.float32), "alpha": a[y0:y1, x0:x1],
@@ -223,14 +234,47 @@ def draw_insert(fr, iv, shift, discs_for):
     fr[~changed] = before[~changed]
 
 
-def render(video, idx, raw, pred, iv, static, t_e, plate, discs, ins_key, discs_for, moved_px=1.5):
+def _smooth(x, sigma=1.5):
+    """Gaussian smoothing along time of a (T, 2) array (edges held)."""
+    k = np.exp(-0.5 * (np.arange(-4, 5) / sigma) ** 2); k /= k.sum()
+    p = np.pad(x, ((4, 4), (0, 0)), mode="edge")
+    return np.stack([np.convolve(p[:, c], k, mode="valid") for c in range(2)], -1)
+
+
+def render(video, idx, raw, pred, iv, static, t_e, plate, discs, ins_key, discs_for):
+    """Round 6c. Per object, on the 24 fps timeline:
+    - correction c(t) = pred(t) - filled source(t) is smoothed in time (all methods alike; removes frame-to-frame
+      flicker of the regressors);
+    - an object counts as moved once |c| exceeds max(3 px, 0.2 r) and stays moved (hysteresis; static launchers etc.
+      with tiny predicted offsets are left as filmed);
+    - unmoved objects keep the original pixels, including frames where the source does not show them (no object is
+      ever drawn where the source has none unless it was moved there);
+    - moved objects not visible in the source at t whose prediction still follows the source (|c| < threshold) are not
+      drawn (no balls frozen at the frame edge after the source ball has left);
+    - painter's order against the inserted object and between moved sprites and unmoved objects in front of them."""
+    from tracks import fill, _radius
     H, W = video.shape[1:3]
     vid = video[idx].copy()
     sprites = {n: pick_sprite(video, d, W, H, t_ref=idx[t_e]) for n, d in raw.items()}
-    for j in range(t_e, len(idx)):
+    T = len(idx)
+    src, ps, thr, vis = {}, {}, {}, {}
+    for n, d in raw.items():
+        if n not in pred:
+            continue
+        uv = d["uv"][idx].astype(np.float64).copy()
+        uv[d["area"][idx] <= 0] = np.nan
+        vis[n] = d["area"][idx] > 0
+        src[n] = fill(uv)
+        c = np.nan_to_num(fill(np.asarray(pred[n], np.float64)) - src[n])
+        c[t_e:] = _smooth(c[t_e:])
+        ps[n] = src[n] + c
+        thr[n] = max(3.0, 0.2 * float(_radius(d["area"])))
+    ins_tr = fill(np.asarray(pred[ins_key], np.float64))
+    moved_since = {n: next((j for j in range(t_e, T) if np.linalg.norm(ps[n][j] - src[n][j]) > thr[n]), None) for n in ps}
+    for j in range(t_e, T):
         t = idx[j]
         fr = video[t].copy()
-        shift = (0.0, 0.0) if static else tuple(pred[ins_key][j] - pred[ins_key][t_e])
+        shift = (0.0, 0.0) if static else tuple(ins_tr[j] - ins_tr[t_e])
         dd = np.array([(x + shift[0], y + shift[1]) for x, y, _ in discs])
 
         def behind(p):
@@ -241,30 +285,42 @@ def render(video, idx, raw, pred, iv, static, t_e, plate, discs, ins_key, discs_
         for n, d in raw.items():
             if d["area"][t] > 0:
                 avoid |= footprint(d["mask"][t], W, H, 31)
-        for n, d in raw.items():
-            if n not in pred or np.isnan(pred[n][j]).any():
-                continue
-            s = d["uv"][t] if d["area"][t] > 0 else np.array([np.nan, np.nan])
-            if np.isnan(s).any() or np.linalg.norm(pred[n][j] - s) > moved_px:
-                moved.append(n)
-                if d["area"][t] > 0:  # erase the object's source footprint: exemplar fill, clean plate as fallback
+        for n in ps:
+            if moved_since[n] is not None and j >= moved_since[n]:
+                d = raw[n]
+                if d["area"][t] > 0:  # erase the source footprint: exemplar fill, clean plate as fallback
                     er = footprint(d["mask"][t], W, H)
                     if not fill_region(fr, er, avoid & ~er):
                         fr[er] = plate[er]
-            else:
+                follows = np.linalg.norm(ps[n][j] - src[n][j]) <= thr[n]
+                if not vis[n][j] and follows:
+                    continue  # off-screen / lost in the source and the prediction agrees: draw nothing
+                moved.append(n)
+            elif vis[n][j]:
                 still.append(n)
-        order = sorted(moved, key=lambda n: pred[n][j, 1])
-        for n in order:
-            if sprites.get(n) is not None and behind(pred[n][j]):
-                paste(fr, sprites[n], pred[n][j])
+        order = sorted([n for n in moved if sprites.get(n) is not None], key=lambda n: ps[n][j, 1])
+
+        def restore_front(sel):
+            for n in still:  # unmoved objects in front of a moved sprite that overlaps them stay on top
+                d = raw[n]
+                p = d["uv"][t]
+                if any(ps[m][j, 1] < p[1] and np.linalg.norm(ps[m][j] - p) < 1.6 * (thr[m] + thr[n]) / 0.2 for m in sel):
+                    a = soft_mask(d["mask"][t], W, H)[..., None]
+                    fr[:] = (a * video[t].astype(np.float32) + (1 - a) * fr.astype(np.float32)).clip(0, 255).astype(np.uint8)
+
+        back = [n for n in order if behind(ps[n][j])]
+        for n in back:
+            paste(fr, sprites[n], ps[n][j])
+        restore_front(back)
         draw_insert(fr, iv, shift, discs_for)
         for n in still:  # unmoved objects in front of the inserted object stay visible
             d = raw[n]
-            if d["area"][t] > 0 and not behind(d["uv"][t]):
+            if not behind(d["uv"][t]):
                 a = soft_mask(d["mask"][t], W, H)[..., None]
                 fr[:] = (a * video[t].astype(np.float32) + (1 - a) * fr.astype(np.float32)).clip(0, 255).astype(np.uint8)
-        for n in order:
-            if sprites.get(n) is not None and not behind(pred[n][j]):
-                paste(fr, sprites[n], pred[n][j])
+        front = [n for n in order if n not in back]
+        for n in front:
+            paste(fr, sprites[n], ps[n][j])
+        restore_front(front)
         vid[j] = fr
     return vid

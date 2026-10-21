@@ -32,7 +32,7 @@ import tracks as TR  # noqa: E402
 R6B = "--r6b" in sys.argv
 if R6B and "--r6" not in sys.argv:
     sys.argv.append("--r6")
-OUT = E.ROOT / ("runs/review_r6c" if "--out-r6c" in sys.argv else "runs/review_r6b" if R6B else "runs/review_r6" if "--r6" in sys.argv else "runs/review_r3e" if "--contact" in sys.argv else "runs/review_r3")
+OUT = E.ROOT / ("runs/review_r6d" if "--out-r6d" in sys.argv else "runs/review_r6c" if "--out-r6c" in sys.argv else "runs/review_r6b" if R6B else "runs/review_r6" if "--r6" in sys.argv else "runs/review_r3e" if "--contact" in sys.argv else "runs/review_r3")
 LABEL = {"A": (40, 40, 40), "B": (40, 40, 40), "C": (40, 40, 40)}
 
 
