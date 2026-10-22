@@ -220,7 +220,7 @@ def main():
                 Lt_m, Lc_m = np.mean(lt_), np.mean(lc_)
                 row = {"model": name, "set": sname, "pair": pid, "kind": kind, "L_target": Lt_m, "L_copy": Lc_m,
                        "pref": (Lc_m - Lt_m) / max(Lc_m + Lt_m, 1e-9)}
-                if mode == "zone" and (name in ("zero_shot_zone", "v2_s4000", "v3_s4000") or (only and name.endswith("s4000"))):  # P4
+                if mode == "zone" and (name in ("zero_shot_zone", "v2_s4000", "v3_s4000") or (only and name.endswith("s4000")) or "--p4-all" in sys.argv):  # P4
                     ctx_b = c["ctx_b"]
                     lt_b, lc_b = [], []
                     for sg in SIGMAS:
@@ -240,7 +240,7 @@ def main():
                 line += f" | {sname} pref {np.mean([x['pref'] for x in s]):+.3f} (>0: {np.mean([x['pref'] > 0 for x in s]):.2f})"
         print(line, flush=True)
     print("== P4 same, source future hidden inside the zone")
-    for name in [m[0] for m in models if m[0] in ("zero_shot_zone", "v3_s4000") or m[0].endswith("s4000")]:
+    for name in [m[0] for m in models if m[0] in ("zero_shot_zone", "v3_s4000") or m[0].endswith("s4000") or "--p4-all" in sys.argv]:
         line = f"{name:15s}"
         for sname in sets:
             s = [x for x in p2 if x["model"] == name and x["set"] == sname and "pref_hidden_future" in x]
