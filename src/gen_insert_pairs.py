@@ -16,6 +16,12 @@ With --real-textures DIR (v3, implies --randomize) most objects, insertions and 
 real-image crop from DIR (src/build_texture_bank.py), so an object's look is specific to the clip and the
 editor can only reproduce it by copying it from the input, not by drawing from a synthetic palette.
 
+With --realistic DIR (v6, implies --randomize; DIR from src/build_real_bank.py) the floor is a real photo of a
+floor / table (a CO3D background region) composited in screen space: the simulator floor is rendered plain white
+with lighting and shadows, and that shading multiplies the photo, so there is no texture tiling and shadows fall on
+the photo. Balls carry crops of real round objects, boxes / planks / strokes crops of real box-like objects, and the
+camera is closer so objects are larger in the frame. Other modes draw exactly the same random numbers as before.
+
 Usage: gen_insert_pairs.py --out DIR --start 0 --count 100 --kinds ball,box,plank [--workers 8]
 """
 from __future__ import annotations
@@ -40,6 +46,7 @@ PALETTE = [(220, 60, 50), (40, 120, 220), (240, 200, 40), (60, 180, 90), (170, 8
 
 RANDOMIZE = False  # set per worker from --randomize (appearance domain randomisation, v1)
 TEXTURES: list[str] = []  # set per worker from --real-textures (v3)
+REAL: dict = {}  # set per worker from --realistic (v6): backdrops / round / boxy image lists, white texture
 
 
 def color(rng):
@@ -50,8 +57,15 @@ def color(rng):
     return [c / 255 for c in PALETTE[rng.integers(len(PALETTE))]] + [1.0]
 
 
-def skin(rng, o: dict, p_tex: float = 0.7) -> dict:
-    """With --real-textures, give object spec `o` a real-image texture (white base colour) with prob p_tex."""
+def skin(rng, o: dict, p_tex: float = 0.7, kind: str | None = None) -> dict:
+    """With --real-textures, give object spec `o` a real-image texture (white base colour) with prob p_tex.
+    With --realistic, balls get a real round-object crop and other kinds a box-like-object crop (prob 0.85)."""
+    if REAL:
+        if rng.random() < 0.85:
+            bank = REAL["round"] if (kind or o.get("kind")) == "ball" else REAL["boxy"]
+            o["texture"] = bank[int(rng.integers(len(bank)))]
+            o["rgba"] = [1.0, 1.0, 1.0, 1.0]
+        return o
     if TEXTURES and rng.random() < p_tex:
         o["texture"] = TEXTURES[int(rng.integers(len(TEXTURES)))]
         o["rgba"] = [1.0, 1.0, 1.0, 1.0]
@@ -131,6 +145,9 @@ def scene_spec(rng):
                          "color": [float(x) for x in rng.uniform(0.75, 1.0, 3)],
                          "ambient": float(rng.uniform(0.3, 0.8)), "diffuse": float(rng.uniform(0.3, 0.8)),
                          "specular": float(rng.uniform(0.0, 0.4))}
+    if REAL:  # v6: closer camera, larger objects in the frame
+        cam["dist"] = float(rng.uniform(2.1, 2.7))
+        cam["fov"] = float(rng.uniform(45, 60))
     return spec
 
 
@@ -141,7 +158,9 @@ def build(spec):
     p.setAdditionalSearchPath(pybullet_data.getDataPath())
     plane = p.loadURDF("plane.urdf")
     p.changeDynamics(plane, -1, lateralFriction=0.5, restitution=0.5)
-    if spec.get("floor_texture"):
+    if spec.get("backdrop"):  # v6: plain white floor; its shading is applied to the photo in rollout()
+        p.changeVisualShape(plane, -1, textureUniqueId=p.loadTexture(REAL["white"]), rgbaColor=[1, 1, 1, 1])
+    elif spec.get("floor_texture"):
         p.changeVisualShape(plane, -1, textureUniqueId=p.loadTexture(spec["floor_texture"]), rgbaColor=[1, 1, 1, 1])
     ids = []
     for o in spec["objects"]:
@@ -201,12 +220,23 @@ def rollout(spec, ins=None, t_e=0):
     seg = np.zeros((T, H, W), np.int32)
     traj = np.zeros((T, len(ids), 3), np.float32)
     ins_ids: list[int] = []
+    photo = None
+    if spec.get("backdrop"):
+        import cv2
+        photo = cv2.resize(cv2.imread(spec["backdrop"])[..., ::-1], (W, H), interpolation=cv2.INTER_AREA).astype(np.float32)
     for t in range(T):
         if ins is not None and t == t_e:
             ins_ids = insert_object(ins)
         _, _, px, _, sg = render(spec, view, proj)
         rgb[t] = np.asarray(px, np.uint8).reshape(H, W, 4)[..., :3]
         seg[t] = np.asarray(sg, np.int32).reshape(H, W)
+        if photo is not None:  # floor pixels: photo x white-floor shading (lighting + shadows)
+            floor = seg[t] <= 0  # plane (body 0) or nothing
+            lum = rgb[t].astype(np.float32).max(-1)
+            if "shade_ref" not in spec:  # fixed once per scene (source rollout, frame 0), reused by the target
+                spec["shade_ref"] = float(max(np.percentile(lum[floor], 95), 1.0))
+            shade = (rgb[t].astype(np.float32) / spec["shade_ref"]).clip(0, 1.15)
+            rgb[t][floor] = (photo[floor] * shade[floor]).clip(0, 255).astype(np.uint8)
         traj[t] = [p.getBasePositionAndOrientation(b)[0] for b in ids]
         for _ in range(SUBSTEPS):
             p.stepSimulation()
@@ -223,7 +253,7 @@ def sample_insertion(kind, rng, src_traj, spec, t_e):
     heading = src_traj[min(t_c + 1, T - 1), a, :2] - src_traj[max(t_c - 1, 0), a, :2]
     yaw = math.atan2(heading[1], heading[0]) + math.pi / 2 + float(rng.uniform(-0.6, 0.6))
     x += float(rng.normal(0, 0.05)); y += float(rng.normal(0, 0.05))
-    look = skin(rng, {"rgba": color(rng)})  # rgba, plus a real-image texture with --real-textures
+    look = skin(rng, {"rgba": color(rng)}, kind=kind)  # rgba, plus a real-image texture with --real-textures / --realistic
     if kind == "ball":
         r = float(rng.uniform(0.08, 0.14))
         return {"kind": kind, "r": r, "pos": [x, y, r], **look, "mass": float(rng.uniform(0.5, 3.0))}
@@ -243,17 +273,23 @@ def sample_insertion(kind, rng, src_traj, spec, t_e):
 
 
 def make_pair(args_tuple):
-    global RANDOMIZE, TEXTURES
-    idx, out_dir, kinds, min_effect, base_seed, randomize, textures = args_tuple
-    RANDOMIZE = randomize or bool(textures)
+    global RANDOMIZE, TEXTURES, REAL
+    idx, out_dir, kinds, min_effect, base_seed, randomize, textures, realistic = args_tuple
+    RANDOMIZE = randomize or bool(textures) or bool(realistic)
     TEXTURES = sorted(str(t) for t in Path(textures).glob("*.png")) if textures else []
+    if realistic:
+        b = Path(realistic)
+        REAL = {k: sorted(str(t) for t in (b / k).glob("*.*")) for k in ("backdrops", "round", "boxy")}
+        REAL["white"] = str(b / "white.png")
     rng = np.random.default_rng(base_seed + idx)
     tex = Path(out_dir) / f".tex_{idx:05d}.png"
     p.connect(p.DIRECT)
     try:
         for attempt in range(25):
             spec = scene_spec(rng)
-            if TEXTURES and rng.random() < 0.5:
+            if REAL:
+                spec["backdrop"] = REAL["backdrops"][int(rng.integers(len(REAL["backdrops"])))]
+            elif TEXTURES and rng.random() < 0.5:
                 spec["floor_texture"] = TEXTURES[int(rng.integers(len(TEXTURES)))]
             elif RANDOMIZE:
                 make_texture(rng, tex)
@@ -292,10 +328,12 @@ def main():
     ap.add_argument("--workers", type=int, default=1)
     ap.add_argument("--randomize", action="store_true", help="appearance domain randomisation (v1)")
     ap.add_argument("--real-textures", type=Path, default=None, help="texture bank dir (v3; implies --randomize)")
+    ap.add_argument("--realistic", type=Path, default=None, help="real bank dir from build_real_bank.py (v6; implies --randomize)")
     a = ap.parse_args()
     a.out.mkdir(parents=True, exist_ok=True)
     jobs = [(i, str(a.out), a.kinds.split(","), a.min_effect, a.seed, a.randomize,
-             str(a.real_textures) if a.real_textures else None) for i in range(a.start, a.start + a.count)]
+             str(a.real_textures) if a.real_textures else None, str(a.realistic) if a.realistic else None)
+            for i in range(a.start, a.start + a.count)]
     with mp.Pool(a.workers) as pool:
         rows = list(pool.imap_unordered(make_pair, jobs))
     rows.sort(key=lambda r: r["idx"])
