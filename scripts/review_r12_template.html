@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>真实视频盲评 · 第十二轮</title>
+<style>
+  :root { --bg:#fafafa; --fg:#1d1d1f; --muted:#666; --card:#fff; --line:#e3e3e3; --accent:#2563eb; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#141414; --fg:#eee; --muted:#aaa; --card:#1e1e1e; --line:#333; --accent:#60a5fa; } }
+  body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.55 -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; }
+  main { max-width:1200px; margin:0 auto; padding:16px; }
+  h1 { font-size:22px; margin:8px 0; }
+  .intro { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px 16px; }
+  .intro li { margin:3px 0; }
+  .pair { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px 14px; margin:16px 0; }
+  .pair h2 { font-size:15px; margin:0 0 8px; color:var(--muted); font-weight:600; }
+  video { width:100%; border-radius:6px; background:#000; }
+  .q { display:flex; flex-wrap:wrap; gap:18px; margin-top:8px; align-items:center; }
+  .q span.label { font-weight:600; }
+  label.opt { margin-right:10px; cursor:pointer; }
+  textarea { width:100%; box-sizing:border-box; margin-top:8px; min-height:34px; background:var(--bg); color:var(--fg); border:1px solid var(--line); border-radius:6px; padding:6px; font:inherit; }
+  .bar { position:sticky; bottom:0; background:var(--bg); border-top:1px solid var(--line); padding:10px 16px; display:flex; gap:12px; align-items:center; justify-content:space-between; }
+  button { background:var(--accent); color:#fff; border:0; border-radius:8px; padding:8px 14px; font:inherit; cursor:pointer; }
+  .done { color:var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <h1>真实视频盲评（第十二轮）</h1>
+  <div class="intro">
+    <p>每个视频是同一段<b>真实视频</b>的四个编辑版本 A / B / C / D（上排三格、下排左一格），下排中间是<b>原视频</b>（标 SOURCE，仅作参考，不参与选择）。在某一帧插入了一个障碍物或球。四个版本是不同的方法，哪一格对应哪种方法是随机打乱的。</p>
+    <ul>
+      <li>每题选出<b>整体最像“插入之后真实会发生的视频”</b>的一格，和<b>最不像</b>的一格。主要看物体和插入物的相互作用（被挡住、反弹、偏转、停下是否合理）。</li>
+      <li>这次有两格是视频生成模型直接画出来的，可能会改变物体的样子：<b>物体消失、变形、变成别的东西算错</b>；轻微模糊、颜色略变、背景淡淡的痕迹可以忽略。</li>
+      <li>如果几格看起来差不多，可以不选“最好”，在备注里写“差不多”。答案自动保存在本浏览器里；做完后点底部“导出结果”，把 JSON 发给我即可。</li>
+    </ul>
+  </div>
+  <div id="pairs"></div>
+</main>
+<div class="bar"><span class="done" id="progress"></span><button id="export">导出结果</button></div>
+<script>
+const KEY = "review_r12_answers_v1";
+const LETTERS = ["A", "B", "C", "D"];
+let answers = {};
+try { answers = JSON.parse(localStorage.getItem(KEY) || "{}"); } catch (e) { answers = {}; }
+function save() { try { localStorage.setItem(KEY, JSON.stringify(answers)); } catch (e) {} progress(); }
+let pairs = [];
+function progress() {
+  const n = pairs.filter(p => answers[p.pair] && answers[p.pair].best && answers[p.pair].worst).length;
+  document.getElementById("progress").textContent = `已完成 ${n} / ${pairs.length}`;
+}
+function render() {
+  const root = document.getElementById("pairs");
+  const typeName = {box: "方块", ball: "球", plank: "木板", stroke: "笔画"};
+  pairs.forEach((p, i) => {
+    const a = answers[p.pair] || (answers[p.pair] = {});
+    const div = document.createElement("div");
+    div.className = "pair";
+    const q = (name, label) => `<span><span class="label">${label}</span> ` +
+      LETTERS.map(x => `<label class="opt"><input type="radio" name="${name}-${i}" value="${x}" ${a[name]===x?"checked":""}> ${x}</label>`).join("") + `</span>`;
+    div.innerHTML = `<h2>第 ${i+1} 段（插入：${typeName[p.intervention] || p.intervention}）</h2>
+      <video src="videos/${p.pair}.mp4" controls loop muted playsinline preload="metadata"></video>
+      <div class="q">${q("best","最像真实结果：")}${q("worst","最不像：")}</div>
+      <textarea placeholder="备注（可选）">${a.note || ""}</textarea>`;
+    div.querySelectorAll("input").forEach(inp => inp.addEventListener("change", e => {
+      a[e.target.name.split("-")[0]] = e.target.value; save();
+    }));
+    div.querySelector("textarea").addEventListener("input", e => { a.note = e.target.value; save(); });
+    root.appendChild(div);
+  });
+  progress();
+}
+document.getElementById("export").addEventListener("click", () => {
+  const blob = new Blob([JSON.stringify({rater: "user", answers}, null, 1)], {type: "application/json"});
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url; link.download = "review_r12_answers.json"; link.click();
+  URL.revokeObjectURL(url);
+});
+pairs = __PAIRS__;
+render();
+</script>
+</body>
+</html>

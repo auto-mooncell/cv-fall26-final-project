@@ -34,6 +34,10 @@ if R6B and "--r6" not in sys.argv:
     sys.argv.append("--r6")
 OUT = E.ROOT / ("runs/review_r6d" if "--out-r6d" in sys.argv else "runs/review_r6c" if "--out-r6c" in sys.argv else "runs/review_r6b" if R6B else "runs/review_r6" if "--r6" in sys.argv else "runs/review_r3e" if "--contact" in sys.argv else "runs/review_r3")
 LABEL = {"A": (40, 40, 40), "B": (40, 40, 40), "C": (40, 40, 40)}
+# round 12: `--save-inputs DIR [--pairs a,b,...]` (with --r6b) saves source / none / physics (960x540, 24 fps) per pair
+# for the end-to-end editors instead of writing review videos
+SAVE = Path(sys.argv[sys.argv.index("--save-inputs") + 1]) if "--save-inputs" in sys.argv else None
+ONLY = set(sys.argv[sys.argv.index("--pairs") + 1].split(",")) if "--pairs" in sys.argv else None
 
 
 def render_pred(video, idx, raw, pred, iv, static, t_e, W, H, plate, discs=None):
@@ -82,7 +86,8 @@ def main():
     net = M.load(E.ROOT / ("runs/track_model/d4g_s0/model.pt" if "--r6" in sys.argv else "runs/track_model/d4_static/model.pt"))
     m = json.loads((ER.REAL / "manifest.json").read_text())
     clips = m["clips"] if isinstance(m, dict) else m
-    (OUT / "videos").mkdir(parents=True, exist_ok=True)
+    if SAVE is None:
+        (OUT / "videos").mkdir(parents=True, exist_ok=True)
     key, pairs = {}, []
     for c in clips:
         tf = ER.REAL / "tracks" / f"{c['id']}.npz"
@@ -98,6 +103,8 @@ def main():
         fps = float(c["fps"])
         first = min(int(np.argmax(d["area"] > 0)) for d in raw.values())
         for k, iv in enumerate(c["interventions"]):
+            if ONLY is not None and f"{c['id']}__{k}" not in ONLY:
+                continue
             t_nat = max(iv["t_e"], first + 3)
             if t_nat > iv.get("t_contact_est", 10 ** 6) - 3:
                 continue
@@ -147,6 +154,17 @@ def main():
             if R6B:  # round 6b: minimal-edit compositor with sharp sprites and shaded inserted objects
                 import composite_real as CR
                 vids = [CR.render(video, idx, raw, preds[o], iv, static, t_e, plate, dl, TR.INS, ER.discs_for) for o in order]
+                if SAVE is not None:  # round 12: inputs of the end-to-end editors on real clips (scripts/e2e_real.py)
+                    import imageio.v3 as iio
+                    d = SAVE / pid
+                    d.mkdir(parents=True, exist_ok=True)
+                    by = dict(zip(order, vids))
+                    for name, v in (("src", video[idx]), ("none", by["none"]), ("physics", by["physics"])):
+                        v = np.stack([cv2.resize(f, (960, 540), interpolation=cv2.INTER_AREA) for f in v])
+                        iio.imwrite(d / f"{name}.mp4", v, fps=24, codec="libx264", quality=9, macro_block_size=8)
+                    (d / "meta.json").write_text(json.dumps({"pair": pid, "t_e": int(t_e), "frames": len(idx)}))
+                    print(pid, "inputs saved", flush=True)
+                    continue
             else:
                 vids = [render_pred(video, idx, raw, preds[o], iv, static, t_e, W, H, plate, dl if "--r6" in sys.argv else None) for o in order]
             if "--r6" in sys.argv:  # 2x2 of 960x540 panels at full speed; D = the unedited source, labelled, not a choice
@@ -174,6 +192,8 @@ def main():
             key[pid] = dict(zip("ABC", order))
             pairs.append({"pair": pid, "clip": c["id"], "intervention": iv["type"], "t_e_shift": t_nat - iv["t_e"]})
             print(pid, key[pid], flush=True)
+    if SAVE is not None:  # inputs only: leave the existing review package untouched
+        return
     (OUT / "key.json").write_text(json.dumps(key, indent=1))
     (OUT / "pairs.json").write_text(json.dumps(pairs, indent=1))
     print(len(pairs), "pairs")
