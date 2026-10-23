@@ -139,7 +139,9 @@ def cmd_gen(a):
     from zone import composite, zone_mask
     pipe = WanVACEPipeline.from_pretrained(ROOT / "weights/Wan2.1-VACE-1.3B-diffusers", torch_dtype=torch.bfloat16).to("cuda")
     if a.lora:
-        pipe.load_lora_weights(a.lora, weight_name="pytorch_lora_weights.safetensors", adapter_name="x")
+        path, _, scale = a.lora.partition("@")  # PATH[@SCALE]
+        pipe.load_lora_weights(path, weight_name="pytorch_lora_weights.safetensors", adapter_name="x")
+        pipe.set_adapters(["x"], adapter_weights=[float(scale or 1.0)])
     for split in a.splits:
         d_out = a.out / a.name / split.name
         d_out.mkdir(parents=True, exist_ok=True)

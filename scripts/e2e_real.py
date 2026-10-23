@@ -14,6 +14,7 @@ import json
 import sys
 from pathlib import Path
 
+import cv2
 import numpy as np
 import torch
 from PIL import Image
@@ -30,6 +31,10 @@ def main():
     ap.add_argument("--lora", action="append", default=[])
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--steps", type=int, default=30)
+    ap.add_argument("--half-speed", action="store_true",
+                    help="round 14 H: 49 consecutive 24 fps frames instead of every 2nd (motion per frame halved)")
+    ap.add_argument("--hide-future", action="store_true",
+                    help="round 14 F: grey the source future inside the zone from 2 frames after t_e (as --future-dropout)")
     a = ap.parse_args()
     from diffusers import WanVACEPipeline
     pipe = WanVACEPipeline.from_pretrained(E.ROOT / "weights/Wan2.1-VACE-1.3B-diffusers", torch_dtype=torch.bfloat16).to("cuda")
@@ -42,15 +47,32 @@ def main():
         for d in pairs:
             t_e = json.loads((d / "meta.json").read_text())["t_e"]
             src, base = E.read(d / "src.mp4"), E.read(d / "none.mp4")
-            small, t_small = E.down(base, t_e)
-            src_small, _ = E.down(src, t_e)
+            if a.half_speed:  # frames 0..48 of the 24 fps window; the output stays on that 24 fps timeline (49 frames)
+                base = base[: E.T]
+                src = src[: E.T]
+                small = np.stack([cv2.resize(f, (E.W, E.H), interpolation=cv2.INTER_AREA) for f in base])
+                src_small = np.stack([cv2.resize(f, (E.W, E.H), interpolation=cv2.INTER_AREA) for f in src])
+                t_small = t_e
+            else:
+                small, t_small = E.down(base, t_e)
+                src_small, _ = E.down(src, t_e)
             region = zone_mask(src_small, small, t_small)
-            gen = pipe(video=[Image.fromarray(f) for f in small], mask=[Image.fromarray(r.astype(np.uint8) * 255) for r in region],
+            cin = small
+            if a.hide_future:
+                hide = region.copy()
+                hide[: min(t_small + 2, len(hide))] = False
+                cin = small.copy()
+                cin[hide] = 127
+            gen = pipe(video=[Image.fromarray(f) for f in cin], mask=[Image.fromarray(r.astype(np.uint8) * 255) for r in region],
                        prompt=E.PROMPT, negative_prompt="", height=E.H, width=E.W, num_frames=E.T, num_inference_steps=a.steps,
                        guidance_scale=5.0, generator=torch.Generator("cuda").manual_seed(a.seed), output_type="np").frames[0]
             gen = (np.clip(gen, 0, 1) * 255).round().astype(np.uint8)
-            big = E.up(gen, base.shape[0], (base.shape[2], base.shape[1]))
-            big = composite(big, base, np.repeat(region, 2, axis=0)[: base.shape[0]])
+            if a.half_speed:
+                big = np.stack([cv2.resize(f, (base.shape[2], base.shape[1]), interpolation=cv2.INTER_LINEAR) for f in gen])
+                big = composite(big, base, region)
+            else:
+                big = E.up(gen, base.shape[0], (base.shape[2], base.shape[1]))
+                big = composite(big, base, np.repeat(region, 2, axis=0)[: base.shape[0]])
             E.write(a.out / name / f"{d.name}.mp4", big)
             print(name, d.name, "zone px/frame", int(region[t_small:].sum() / max(E.T - t_small, 1)), flush=True)
         pipe.unload_lora_weights()
