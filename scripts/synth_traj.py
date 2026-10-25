@@ -151,8 +151,13 @@ def cmd_gen(a):
             z = np.load(f)
             cond, t_e = z["cond"], int(z["t_e"])
             fm = zone_mask(z["source"], cond, t_e)
+            refs = None
+            if a.refs:  # round 16 A: reference images of the movers and the inserted object
+                sys.path.insert(0, str(Path(__file__).resolve().parent))
+                from refs import reference_images
+                refs = reference_images(z["source"], cond, t_e) or None
             gen = pipe(video=[Image.fromarray(x) for x in cond], mask=[Image.fromarray(m.astype(np.uint8) * 255) for m in fm],
-                       prompt=PROMPT, negative_prompt="", height=H, width=W, num_frames=len(cond), num_inference_steps=30,
+                       reference_images=refs, prompt=PROMPT, negative_prompt="", height=H, width=W, num_frames=len(cond), num_inference_steps=30,
                        guidance_scale=5.0, generator=torch.Generator("cuda").manual_seed(0), output_type="np").frames[0]
             gen = composite((np.clip(gen, 0, 1) * 255).round().astype(np.uint8), cond, fm)
             np.savez_compressed(d_out / f.name, video=gen)
@@ -203,6 +208,7 @@ def main():
     ap.add_argument("--n", type=int, default=100)
     ap.add_argument("--out", type=Path, default=ROOT / "runs/synth_traj")
     ap.add_argument("--method", choices=("presence", "track"), default="presence")
+    ap.add_argument("--refs", action="store_true", help="gen: pass reference images of movers / insertion (round 16 A)")
     a = ap.parse_args()
     global METHOD
     METHOD = a.method

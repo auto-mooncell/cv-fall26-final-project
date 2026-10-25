@@ -96,6 +96,32 @@ def psnr(a: np.ndarray, b: np.ndarray) -> float:
     return float(10 * math.log10(255.0 ** 2 / max(mse, 1e-8)))
 
 
+
+class Prefetcher:
+    """Loads training pairs in background threads (np.load + zlib release the GIL), so decompressing the next
+    samples overlaps with the GPU step. Draws pools by weight and retries pairs that fail to load (being written)."""
+
+    def __init__(self, pools, weights, depth=8, workers=4):
+        from concurrent.futures import ThreadPoolExecutor
+        self.pools, self.weights = pools, weights
+        self.ex = ThreadPoolExecutor(max_workers=workers)
+        self.q = [self.ex.submit(self._draw) for _ in range(depth)]
+
+    def _draw(self):
+        for _try in range(10):  # a pair being written right now fails to load: draw another
+            pool = random.choices(self.pools, weights=self.weights)[0]
+            try:
+                cond, target, source, t_e, _ = load_pair(random.choice(pool))
+                return cond, target, source, t_e
+            except Exception:  # noqa: BLE001
+                continue
+        raise RuntimeError("no loadable training pair in 10 draws")
+
+    def next(self):
+        fut = self.q.pop(0)
+        self.q.append(self.ex.submit(self._draw))
+        return fut.result()
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", required=True)
@@ -164,19 +190,15 @@ def main():
         if main_rank:
             print(f"resumed from {done_ckpts[-1].name}", flush=True)
     tr.train()
+    prefetch = Prefetcher(pools, weights)
     t0 = time.time()
     for step in range(start, a.steps + 1):
       opt.zero_grad(set_to_none=True)
       if step % 500 == 0:  # round 8: training may start while the data generator is still writing pairs
           pools = [sorted(d.glob("pair_*.npz")) for d in a.train_dir]
+          prefetch.pools = pools
       for _micro in range(a.accum):
-        pool = random.choices(pools, weights=weights)[0]
-        for _try in range(5):  # a pair being written right now fails to load: draw another
-            try:
-                cond, target, source, t_e, _ = load_pair(random.choice(pool))
-                break
-            except Exception:  # noqa: BLE001
-                continue
+        cond, target, source, t_e = prefetch.next()
         fm = frame_mask(a.mask_mode, source, cond, t_e)
         cin = cond
         if a.future_dropout > 0 and random.random() < a.future_dropout:
