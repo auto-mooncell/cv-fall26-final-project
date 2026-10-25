@@ -234,8 +234,13 @@ meta = {"kind": "gso", "seed": FLAGS.seed, "hdri": hdri_id, "statics": [o.asset_
         "insert_px": int(ins_mask.sum()), "search_attempts": attempt + 1, "pre_insertion_max_dev": pre,
         "solver_noise": solver_noise,
         "spp": FLAGS.spp, "resolution": FLAGS.resolution, "frames": T, "fps": FLAGS.frame_rate}
+# Per-object instance masks (round 17): 0 = background, k = (statics + dynamics + [insertion])[k - 1]
+objs = movers + [ins]
+src_seg = kb.adjust_segmentation_idxs(src["segmentation"], scene.assets, objs)[..., 0].astype(np.uint8)
+tgt_seg = kb.adjust_segmentation_idxs(tgt["segmentation"], scene.assets, objs)[..., 0].astype(np.uint8)
+meta["seg_objects"] = [o.asset_id for o in objs]  # id k -> name; the last one is the inserted object
 np.savez_compressed(FLAGS.out_npz or (output_dir / "pair.npz"), source=source, target=target, cond=cond, t_e=np.int32(t_e),
-                    insert_mask=ins_mask, src_traj=src_traj, tgt_traj=tgt_traj,
+                    insert_mask=ins_mask, src_traj=src_traj, tgt_traj=tgt_traj, src_seg=src_seg, tgt_seg=tgt_seg,
                     meta=np.frombuffer(json.dumps(meta).encode(), np.uint8))
 keys = list(tic)
 timing = {k: round(tic[k] - tic[keys[i - 1]], 1) for i, k in enumerate(keys) if i}
