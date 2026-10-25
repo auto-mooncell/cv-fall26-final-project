@@ -40,8 +40,10 @@ def _sprite(frames, seg, k, upto):
     return frames[r], m, np.array([xs.mean(), ys.mean()])
 
 
-def rough_composite(source, cond, src_seg, tgt_seg, t_e, rng=None, degrade=False):
-    """Returns (composite T x H x W x 3 uint8, refine mask T x H x W bool)."""
+def rough_composite(source, cond, src_seg, tgt_seg, t_e, rng=None, degrade=False, ring=False):
+    """Returns (composite T x H x W x 3 uint8, refine mask T x H x W bool). ring=True (round 17 r2): the interior of
+    every pasted sprite (eroded 2 px) is left out of the mask, so the object's real pixels are kept and only the
+    holes and a ring around the sprites (edges, shadows, contact) are refined."""
     rng = rng or np.random.default_rng(0)
     T, H, W = source.shape[:3]
     ids = [int(k) for k in np.unique(np.concatenate([np.unique(src_seg), np.unique(tgt_seg)])) if k > 0]
@@ -99,4 +101,7 @@ def rough_composite(source, cond, src_seg, tgt_seg, t_e, rng=None, degrade=False
     changed = (src_seg > 0) | pasted
     changed[:t_e] = False
     mask = np.stack([cv2.dilate(c.astype(np.uint8), np.ones((11, 11), np.uint8)) for c in changed]).astype(bool)
+    if ring:
+        interior = np.stack([cv2.erode(p.astype(np.uint8), np.ones((5, 5), np.uint8)) for p in pasted]).astype(bool)
+        mask &= ~interior
     return comp, mask

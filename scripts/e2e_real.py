@@ -38,6 +38,8 @@ def main():
                     help="round 14 F: grey the source future inside the zone from 2 frames after t_e (as --future-dropout)")
     ap.add_argument("--refs", action="store_true",
                     help="round 16 A: reference images of the movers and the inserted object (scripts/refs.py)")
+    ap.add_argument("--ring", action="store_true",
+                    help="round 17 r2 (with --repair): keep the interior of moved sprites out of the mask (holes + a ring only)")
     ap.add_argument("--repair", action="store_true",
                     help="round 16 B: input = the physics composite, mask = where it differs from the none render "
                          "(moved sprites, holes, seams; dilated): the editor only repairs the composite")
@@ -71,6 +73,14 @@ def main():
                 none_small, _ = E.down(none_full, t_e)
                 ch = (np.abs(small.astype(np.int16) - none_small.astype(np.int16)).max(-1) > 30).astype(np.uint8)
                 region = np.stack([cv2.dilate(f, np.ones((9, 9), np.uint8)) for f in ch]).astype(bool)
+                if a.ring:  # holes = changed pixels where the source shows an object; pasted = the rest; keep its interior
+                    region = np.stack([cv2.dilate(f, np.ones((11, 11), np.uint8)) for f in ch]).astype(bool)
+                    med = np.median(src_small.astype(np.int16), axis=0)
+                    obj = np.abs(src_small.astype(np.int16) - med).max(-1) > 25
+                    obj = np.stack([cv2.dilate(o.astype(np.uint8), np.ones((5, 5), np.uint8)) for o in obj]).astype(bool)
+                    pasted = ch.astype(bool) & ~obj
+                    interior = np.stack([cv2.erode(q.astype(np.uint8), np.ones((5, 5), np.uint8)) for q in pasted]).astype(bool)
+                    region &= ~interior
                 region[:t_small] = False
             refs = None
             if a.refs:

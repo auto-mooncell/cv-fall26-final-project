@@ -101,9 +101,9 @@ class Prefetcher:
     """Loads training pairs in background threads (np.load + zlib release the GIL), so decompressing the next
     samples overlaps with the GPU step. Draws pools by weight and retries pairs that fail to load (being written)."""
 
-    def __init__(self, pools, weights, depth=8, workers=4, refine=False):
+    def __init__(self, pools, weights, depth=8, workers=4, refine=False, ring=False):
         from concurrent.futures import ThreadPoolExecutor
-        self.pools, self.weights, self.refine = pools, weights, refine
+        self.pools, self.weights, self.refine, self.ring = pools, weights, refine, ring
         self.ex = ThreadPoolExecutor(max_workers=workers)
         self.q = [self.ex.submit(self._draw) for _ in range(depth)]
 
@@ -118,7 +118,8 @@ class Prefetcher:
                         from rough_composite import rough_composite
                         t_e = int(d["t_e"])
                         comp, m = rough_composite(d["source"], d["cond"], d["src_seg"], d["tgt_seg"], t_e,
-                                                  rng=np.random.default_rng(random.getrandbits(32)), degrade=True)
+                                                  rng=np.random.default_rng(random.getrandbits(32)), degrade=True,
+                                                  ring=self.ring)
                         return comp, d["target"], d["source"], t_e, m
                 cond, target, source, t_e, _ = load_pair(path)
                 return cond, target, source, t_e, None
@@ -149,6 +150,7 @@ def main():
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--mask-mode", choices=("full", "zone"), default="full")
     ap.add_argument("--future-dropout", type=float, default=0.0, help="round 7: P(grey the source future inside the zone)")
+    ap.add_argument("--ring", action="store_true", help="round 17 r2: with --refine, keep pasted sprite interiors out of the mask")
     ap.add_argument("--refine", action="store_true", help="round 17: train a refiner on rough composites (needs src_seg)")
     ap.add_argument("--dpo", type=float, default=0.0, help="round 7: Diffusion-DPO beta (target > no-consequence copy)")
     ap.add_argument("--accum", type=int, default=1, help="round 8: samples accumulated per rank per optimiser step")
@@ -200,7 +202,7 @@ def main():
         if main_rank:
             print(f"resumed from {done_ckpts[-1].name}", flush=True)
     tr.train()
-    prefetch = Prefetcher(pools, weights, refine=a.refine)
+    prefetch = Prefetcher(pools, weights, refine=a.refine, ring=a.ring)
     t0 = time.time()
     for step in range(start, a.steps + 1):
       opt.zero_grad(set_to_none=True)
