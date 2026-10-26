@@ -45,7 +45,7 @@ def rel(video, pos, neg, r):
 
 
 def cmd_real(a):
-    inputs = ROOT / "runs/e2e_real_inputs"
+    inputs = ROOT / a.inputs
     rows = []
     for name in a.names:
         for d in sorted(x for x in inputs.iterdir() if (x / "meta.json").exists()):
@@ -90,7 +90,7 @@ def cmd_strip(a):
     a.out.mkdir(parents=True, exist_ok=True)
     for pid in a.pairs:
         if a.kind == "real":
-            d = ROOT / "runs/e2e_real_inputs" / pid
+            d = ROOT / a.inputs / pid
             t_e = json.loads((d / "meta.json").read_text())["t_e"]
             vids = [("source", d / "src.mp4"), ("none", d / "none.mp4"), ("physics", d / "physics.mp4")]
             vids += [(n, ROOT / "runs/e2e_real" / n / f"{pid}.mp4") for n in a.names]
@@ -121,6 +121,7 @@ def main():
     ap.add_argument("--pairs", nargs="+", default=[])
     ap.add_argument("--kind", choices=("real", "kub"), default="real")
     ap.add_argument("--out", type=Path, default=ROOT / "runs/diag_real")
+    ap.add_argument("--inputs", default="runs/e2e_real_inputs", help="dir with src / none / physics per pair")
     a = ap.parse_args()
     {"real": cmd_real, "kub": cmd_kub, "strip": cmd_strip}[a.cmd](a)
 
