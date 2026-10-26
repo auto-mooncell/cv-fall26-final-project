@@ -40,6 +40,7 @@ def main():
                     help="round 16 A: reference images of the movers and the inserted object (scripts/refs.py)")
     ap.add_argument("--ring", action="store_true",
                     help="round 17 r2 (with --repair): keep the interior of moved sprites out of the mask (holes + a ring only)")
+    ap.add_argument("--grey-holes", action="store_true", help="round 17 r3 (with --ring): grey the vacated positions in the input")
     ap.add_argument("--repair", action="store_true",
                     help="round 16 B: input = the physics composite, mask = where it differs from the none render "
                          "(moved sprites, holes, seams; dilated): the editor only repairs the composite")
@@ -81,6 +82,11 @@ def main():
                     pasted = ch.astype(bool) & ~obj
                     interior = np.stack([cv2.erode(q.astype(np.uint8), np.ones((5, 5), np.uint8)) for q in pasted]).astype(bool)
                     region &= ~interior
+                    if a.grey_holes:
+                        holes = ch.astype(bool) & obj & region
+                        holes[:t_small] = False
+                        small = small.copy()
+                        small[holes] = 127
                 region[:t_small] = False
             refs = None
             if a.refs:

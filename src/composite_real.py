@@ -124,6 +124,11 @@ def fill_region(fr, E, avoid):
     return True
 
 
+import os as _os
+PLATE_FIRST = _os.environ.get("CR_PLATE_FIRST", "0") == "1"  # round 17: fill vacated regions from the clean plate
+GROW = int(_os.environ.get("CR_GROW", "25"))  # round 17: erase footprint dilation (px)
+
+
 def footprint(m, W, H, grow=25):
     """Erase region of an object: upsampled mask, holes filled, generously dilated (tracker masks run small)."""
     f = O.full(m, W, H).astype(np.uint8)
@@ -257,7 +262,7 @@ def render(video, idx, raw, pred, iv, static, t_e, plate, discs, ins_key, discs_
     vid = video[idx].copy()
     sprites = {n: pick_sprite(video, d, W, H, t_ref=idx[t_e]) for n, d in raw.items()}
     T = len(idx)
-    src, ps, thr, vis = {}, {}, {}, {}
+    src, ps, thr, vis, rad = {}, {}, {}, {}, {}
     for n, d in raw.items():
         if n not in pred:
             continue
@@ -269,6 +274,7 @@ def render(video, idx, raw, pred, iv, static, t_e, plate, discs, ins_key, discs_
         c[t_e:] = _smooth(c[t_e:])
         ps[n] = src[n] + c
         thr[n] = max(3.0, 0.2 * float(_radius(d["area"])))
+        rad[n] = float(_radius(d["area"]))
     ins_tr = fill(np.asarray(pred[ins_key], np.float64))
     moved_since = {n: next((j for j in range(t_e, T) if np.linalg.norm(ps[n][j] - src[n][j]) > thr[n]), None) for n in ps}
     for j in range(t_e, T):
@@ -288,9 +294,22 @@ def render(video, idx, raw, pred, iv, static, t_e, plate, discs, ins_key, discs_
         for n in ps:
             if moved_since[n] is not None and j >= moved_since[n]:
                 d = raw[n]
+                er = None
                 if d["area"][t] > 0:  # erase the source footprint: exemplar fill, clean plate as fallback
-                    er = footprint(d["mask"][t], W, H)
-                    if not fill_region(fr, er, avoid & ~er):
+                    er = footprint(d["mask"][t], W, H, GROW)
+                elif PLATE_FIRST and np.isfinite(src[n][j]).all():  # round 17: tracker lost it (blur, reflection):
+                    er = np.zeros((H, W), np.uint8)  # erase a disc at the interpolated source position anyway
+                    cv2.circle(er, (int(round(src[n][j][0])), int(round(src[n][j][1]))), int(round(1.6 * rad[n] + GROW / 2)), 1, -1)
+                    er = er.astype(bool)
+                    if not er.any():
+                        er = None
+                if er is not None:
+                    if PLATE_FIRST:  # round 17: the temporal-median plate first (static camera), feathered edge
+                        ring_ = cv2.dilate(er.astype(np.uint8), np.ones((15, 15), np.uint8)).astype(bool) & ~er & ~avoid
+                        off = (fr[ring_].astype(np.float32).mean(0) - plate[ring_].astype(np.float32).mean(0)) if ring_.sum() > 20 else 0.0
+                        a_ = np.maximum(cv2.GaussianBlur(er.astype(np.float32), (0, 0), 3.0), er.astype(np.float32))[..., None]
+                        fr[:] = (a_ * (plate.astype(np.float32) + off) + (1 - a_) * fr.astype(np.float32)).clip(0, 255).astype(np.uint8)
+                    elif not fill_region(fr, er, avoid & ~er):
                         fr[er] = plate[er]
                 follows = np.linalg.norm(ps[n][j] - src[n][j]) <= thr[n]
                 if not vis[n][j] and follows:

@@ -23,6 +23,7 @@ from rough_composite import rough_composite  # noqa: E402
 
 VAL = ROOT / "data/pairs_kub2/val"
 RING = False  # --ring: interior of pasted sprites kept (round 17 r2)
+GREY = False  # --grey-holes: vacated positions greyed in the input (round 17 r3)
 W, H = 480, 272
 
 
@@ -50,7 +51,7 @@ def cmd_gen(a):
                 continue
             z = np.load(f)
             t_e = int(z["t_e"])
-            comp, m = rough_composite(z["source"], z["cond"], z["src_seg"], z["tgt_seg"], t_e, ring=RING)
+            comp, m = rough_composite(z["source"], z["cond"], z["src_seg"], z["tgt_seg"], t_e, ring=RING, grey_holes=GREY)
             gen = pipe(video=[Image.fromarray(x) for x in comp], mask=[Image.fromarray(r.astype(np.uint8) * 255) for r in m],
                        prompt=PROMPT, negative_prompt="", height=H, width=W, num_frames=len(comp), num_inference_steps=30,
                        guidance_scale=5.0, generator=torch.Generator("cuda").manual_seed(0), output_type="np").frames[0]
@@ -82,7 +83,7 @@ def cmd_score(a):
     for f in pairs(a.n):
         z = np.load(f)
         t_e = int(z["t_e"])
-        comp, m = rough_composite(z["source"], z["cond"], z["src_seg"], z["tgt_seg"], t_e, ring=RING)
+        comp, m = rough_composite(z["source"], z["cond"], z["src_seg"], z["tgt_seg"], t_e, ring=RING, grey_holes=GREY)
         tgt = z["target"]
         vids = {"composite": comp, **{n: np.load(a.out / n / f.name)["video"] for n in a.names if (a.out / n / f.name).exists()}}
         sel = [t for t in range(t_e, len(tgt)) if m[t].any()]
@@ -105,7 +106,7 @@ def cmd_strip(a):
     for f in pairs(a.n)[: a.k]:
         z = np.load(f)
         t_e = int(z["t_e"])
-        comp, _ = rough_composite(z["source"], z["cond"], z["src_seg"], z["tgt_seg"], t_e, ring=RING)
+        comp, _ = rough_composite(z["source"], z["cond"], z["src_seg"], z["tgt_seg"], t_e, ring=RING, grey_holes=GREY)
         vids = [("source", z["source"]), ("composite", comp), ("truth", z["target"])]
         vids += [(n, np.load(a.out / n / f.name)["video"]) for n in a.names if (a.out / n / f.name).exists()]
         rows = []
@@ -130,9 +131,10 @@ def main():
     ap.add_argument("--k", type=int, default=8)
     ap.add_argument("--out", type=Path, default=ROOT / "runs/refine_eval")
     ap.add_argument("--ring", action="store_true")
+    ap.add_argument("--grey-holes", action="store_true")
     a = ap.parse_args()
-    global RING
-    RING = a.ring
+    global RING, GREY
+    RING, GREY = a.ring, a.grey_holes
     {"gen": cmd_gen, "score": cmd_score, "strip": cmd_strip}[a.cmd](a)
 
 
