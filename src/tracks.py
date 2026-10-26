@@ -71,6 +71,35 @@ def dedupe(trk: dict) -> dict:
     return {n: trk[n] for n in keep}
 
 
+def drop_parts(trk: dict, frac: float = 0.6) -> dict:
+    """Round 18: the tracker sometimes follows a part of an object as a second object (the duck's head next to the
+    duck): drop a track whose mask lies mostly (>= frac) inside another, larger track's dilated mask on most shared
+    frames. Two overlapping discs of one object would otherwise push each other apart once the physics frees them."""
+    import cv2
+    names = sorted(trk, key=lambda n: -float(np.median(trk[n]["area"][trk[n]["area"] > 0])) if (trk[n]["area"] > 0).any() else 0.0)
+    keep = []
+    for n in names:
+        part = False
+        for m in keep:
+            both = np.nonzero((trk[n]["area"] > 0) & (trk[m]["area"] > 0))[0]
+            if len(both) < 0.5 * max(1, (trk[n]["area"] > 0).sum()):
+                continue
+            ins = []
+            for t in both[:: max(1, len(both) // 12)]:
+                a = trk[n]["mask"][t]
+                b = cv2.dilate(trk[m]["mask"][t].astype(np.uint8), np.ones((5, 5), np.uint8)).astype(bool)
+                ins.append((a & b).sum() / max(a.sum(), 1) >= frac)
+            # a part moves with its object; a ball merely grabbed by a static launcher track does not
+            rel = trk[n]["uv"][both] - trk[m]["uv"][both]
+            together = np.median(np.linalg.norm(rel - rel[0], axis=1)) < 0.5 * max(_radius(trk[m]["area"]), 1.0)
+            if np.mean(ins) > 0.5 and together:
+                part = True
+                break
+        if not part:
+            keep.append(n)
+    return {n: trk[n] for n in trk if n in keep}
+
+
 def load_case(e: dict, video: bool = True) -> dict:
     gt_f = next(O.CACHE.glob(f"{e['scene']}__{e['case_id']}__*.v2.npz"))
     key = gt_f.name.split("__")[-1]

@@ -24,6 +24,8 @@ OUT = ROOT / os.environ.get("CR_SCENE_DIR", "runs/scene_geo")
 
 def clip_inputs(cid: str):
     raw = TR.dedupe(O.tracks(REAL / os.environ.get("CR_TRACKS", "tracks") / f"{cid}.npz"))
+    if os.environ.get("CR_PARTS") == "1":
+        raw = TR.drop_parts(raw)
     raw = {n: d for n, d in raw.items() if (d["area"] > 0).sum() >= 10}
     raw = dict(sorted(raw.items(), key=lambda kv: -(kv[1]["area"] > 0).sum())[:6])
     return raw
@@ -55,6 +57,9 @@ def main():
     clips = {c["id"]: c for c in (m["clips"] if isinstance(m, dict) else m)}
     for cid in ids:
         raw = clip_inputs(cid)
+        if not raw:  # no track of >= 10 frames: nothing to simulate in this clip
+            print(cid, "skipped: no usable track", flush=True)
+            continue
         video = E.read(REAL / clips[cid]["clip"])
         H, W = video.shape[1:3]
         plate = plate_of(video, raw)
@@ -64,7 +69,7 @@ def main():
             t0 = int(np.argmax(d["area"] > 0))
             excl |= cv2.dilate(O.full(d["mask"][t0], W, H).astype(np.uint8), np.ones((15, 15), np.uint8)).astype(bool)
         lab, comps = SG.extract(plate, trk, excl)
-        gp = np.concatenate(SG._ground(trk))
+        gp = np.concatenate(SG._ground(trk) + [np.zeros((0, 2), np.float32)])
         np.savez_compressed(OUT / f"{cid}.npz", lab=lab, comps=np.array(comps, bool).reshape(-1, H, W), plate=plate, ground=gp)
         ov = SG.overlay(plate, lab, gp)
         cv2.imwrite(str(OUT / f"{cid}.jpg"), cv2.cvtColor(cv2.resize(ov, (W // 2, H // 2)), cv2.COLOR_RGB2BGR), [cv2.IMWRITE_JPEG_QUALITY, 85])

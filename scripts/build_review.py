@@ -41,6 +41,10 @@ SAVE = Path(sys.argv[sys.argv.index("--save-inputs") + 1]) if "--save-inputs" in
 ONLY = set(sys.argv[sys.argv.index("--pairs") + 1].split(",")) if "--pairs" in sys.argv else None
 
 
+# round 18 QA (strips of every pair): clips whose tracks follow the wrong thing in v2 and v3 are left out
+TRACK_FAIL = {"piq_roll_in_box_left": "the moving track follows the launcher edge, not the ball"}
+
+
 def render_pred(video, idx, raw, pred, iv, static, t_e, W, H, plate, discs=None):
     """Composite one variant. With `discs` (round 6), the inserted shape is drawn with a painter's rule: sprites whose
     centre is higher in the image than the nearest (shifted) intervention disc are drawn before the shape (hidden by
@@ -95,6 +99,8 @@ def main():
         if not tf.exists():
             continue
         raw = TR.dedupe(O.tracks(tf))
+        if os.environ.get("CR_PARTS") == "1":  # round 18: a tracked part of another object is not an object
+            raw = TR.drop_parts(raw)
         raw = {n: d for n, d in raw.items() if (d["area"] > 0).sum() >= 10}
         raw = dict(sorted(raw.items(), key=lambda kv: -(kv[1]["area"] > 0).sum())[:6])
         if not raw:
@@ -105,6 +111,8 @@ def main():
         first = min(int(np.argmax(d["area"] > 0)) for d in raw.values())
         for k, iv in enumerate(c["interventions"]):
             if ONLY is not None and f"{c['id']}__{k}" not in ONLY:
+                continue
+            if os.environ.get("CR_TRACKS") == "tracks_v3" and c["id"] in TRACK_FAIL:  # round 18 QA
                 continue
             t_nat = max(iv["t_e"], first + 3)
             if t_nat > iv.get("t_contact_est", 10 ** 6) - 3:

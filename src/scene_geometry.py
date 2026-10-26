@@ -151,6 +151,9 @@ def extract(plate: np.ndarray, tracks: list, exclude: np.ndarray | None = None, 
         encloses = (cv2.dilate(r.astype(np.uint8), np.ones((15, 15), np.uint8)).astype(bool) & edge).sum() > 0.4 * per
         if on or encloses:
             lab[r] = OBSTACLE
+    drop = (lab == DROP).astype(np.uint8)  # thin drop slivers (gaps between two supports) are not edges to fall from
+    k = max(3, int(0.016 * W)) | 1
+    lab[(drop > 0) & ~cv2.morphologyEx(drop, cv2.MORPH_OPEN, np.ones((k, k), np.uint8)).astype(bool)] = UNKNOWN
     lab[sup] = SUPPORT
     if exclude is not None:
         lab[exclude] = SUPPORT

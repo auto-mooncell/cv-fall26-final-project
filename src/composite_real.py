@@ -42,6 +42,18 @@ def pick_sprite(video, d, W, H, border=6, t_ref=None):
     ok = np.nonzero(area > 0)[0]
     if not len(ok):
         return None
+    if DISOCC:  # round 18: typical size and brightness only (not falling toward the camera, not inside a dark box)
+        med = np.median(area[ok])
+        lum = {}
+        for t in ok[(area[ok] >= 0.75 * med) & (area[ok] <= 1.33 * med)]:
+            m = O.full(d["mask"][t], W, H)
+            if m.any():
+                lum[t] = float(video[t][m].mean())
+        if len(lum) >= 3:
+            ml = np.median(list(lum.values()))
+            typical = [t for t, l in lum.items() if abs(l - ml) <= 0.2 * ml]
+            if typical:
+                ok = np.array(sorted(typical))
     best, score = None, -1.0
     big = np.percentile(area[ok], 90)
     for t in ok:
@@ -95,16 +107,58 @@ def pick_sprite(video, d, W, H, border=6, t_ref=None):
             best = best2
         elif best is not None:  # never seen complete (e.g. resting behind another ball): amodal completion
             return _complete_round(video, d, best, W, H)
+        else:  # nothing passes the tests (ragged masks): largest, slowest typical frame, outline from the disc fit
+            sc_ = [float(area[t]) / (1.0 + np.linalg.norm(np.nan_to_num(d["uv"][min(t + 1, ok[-1])] - d["uv"][max(t - 1, ok[0])])) / 2)
+                   for t in ok]
+            best = int(ok[int(np.argmax(sc_))])
     if best is None:
         return None
     m8 = d["mask"][best].astype(np.uint8)
     cnts, _ = cv2.findContours(m8, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
     cv2.drawContours(m8, cnts, -1, 1, -1)  # fill holes (specular highlights the tracker left out)
+    if DISOCC:  # round 18: a ball's mask often carries a shadow wedge below it; use the disc of its upper contour
+        mf = O.full(m8, W, H)
+        disc = _ball_disc(mf)
+        r_med = float(np.sqrt(np.median(area[area > 0]) / np.pi))
+        if disc is None:  # blurred contour: a roundish mask still gets a disc of the track's median radius, top-anchored
+            ys_, xs_ = np.nonzero(mf)
+            if len(xs_) and 0.7 <= (xs_.max() - xs_.min() + 1) / (ys_.max() - ys_.min() + 1) <= 1.45:
+                disc = ((xs_.min() + xs_.max()) / 2.0, ys_.min() + r_med, r_med)
+        if disc is not None:
+            cx, cy, r = disc
+            r = min(r, 1.05 * r_med)  # motion blur widens the mask
+            yy, xx = np.mgrid[0:H, 0:W]
+            a = np.clip((r + 0.5 - np.sqrt((xx - cx) ** 2 + (yy - cy) ** 2)) / 1.5, 0, 1).astype(np.float32)
+            ys, xs = np.nonzero(a > 0.02)
+            y0, y1, x0, x1 = ys.min(), ys.max() + 1, xs.min(), xs.max() + 1
+            return {"rgb": video[best][y0:y1, x0:x1].astype(np.float32), "alpha": a[y0:y1, x0:x1],
+                    "off": np.array([x0, y0], float) - d["uv"][best]}
     a = tight_alpha(m8, W, H)
     ys, xs = np.nonzero(a > 0.02)
     y0, y1, x0, x1 = ys.min(), ys.max() + 1, xs.min(), xs.max() + 1
     return {"rgb": video[best][y0:y1, x0:x1].astype(np.float32), "alpha": a[y0:y1, x0:x1],
             "off": np.array([x0, y0], float) - d["uv"][best]}
+
+
+def _ball_disc(m):
+    """Least-squares circle through the upper half of the outer contour (the lower half meets the shadow); None
+    unless the object is a ball (upper contour within 6% of r of the circle, r close to half the mask width)."""
+    cnts, _ = cv2.findContours(m.astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+    if not cnts:
+        return None
+    c = max(cnts, key=cv2.contourArea)[:, 0, :].astype(np.float64)
+    up = c[c[:, 1] <= np.median(c[:, 1])]
+    if len(up) < 12:
+        return None
+    A = np.c_[2 * up[:, 0], 2 * up[:, 1], np.ones(len(up))]
+    sol, *_ = np.linalg.lstsq(A, (up ** 2).sum(1), rcond=None)
+    cx, cy = sol[0], sol[1]
+    r = float(np.sqrt(max(sol[2] + cx ** 2 + cy ** 2, 1e-6)))
+    res = np.abs(np.sqrt(((up - [cx, cy]) ** 2).sum(1)) - r)
+    w = c[:, 0].max() - c[:, 0].min() + 1
+    if np.median(res) > 0.06 * r or not 0.8 < 2 * r / w < 1.25:
+        return None
+    return cx, cy, r
 
 
 def _complete_round(video, d, t, W, H):
@@ -116,7 +170,7 @@ def _complete_round(video, d, t, W, H):
     m = cv2.drawContours(np.zeros((H, W), np.uint8), cnts, -1, 1, -1).astype(bool)
     ys, xs = np.nonzero(m)
     w, h = xs.max() - xs.min() + 1, ys.max() - ys.min() + 1
-    r = max(w, h) / 2.0
+    r = min(max(w, h) / 2.0, 1.05 * float(np.sqrt(np.median(d["area"][d["area"] > 0]) / np.pi)))  # blur widens masks
     cx, cy = (xs.min() + xs.max()) / 2.0, (ys.min() + ys.max()) / 2.0
     span = lambda a: int(a.sum())
     if w > h:  # cut at the top or bottom: the round (narrow) end is uncut, the centre is r from it
@@ -415,10 +469,16 @@ def render(video, idx, raw, pred, iv, static, t_e, plate, discs, ins_key, discs_
                             for m_, f_ in fps_.items():
                                 if m_ != n:
                                     others |= f_
-                            zone = cv2.GaussianBlur((zone.astype(bool) & ~others).astype(np.float32), (0, 0), 4.0)
-                            dif = np.abs(fr.astype(np.float32) - (plate.astype(np.float32) + off)).max(-1)
+                            zb = zone.astype(bool)
+                            ring2 = cv2.dilate(zone, np.ones((21, 21), np.uint8)).astype(bool) & ~zb & ~avoid
+                            # exposure offset on a ring just outside the zone (the footprint ring sits in the shadow)
+                            off2 = (fr[ring2].astype(np.float32).mean(0) - plate[ring2].astype(np.float32).mean(0)) if ring2.sum() > 50 else off
+                            zone = cv2.GaussianBlur((zb & ~others).astype(np.float32), (0, 0), 4.0)
+                            dif = np.abs(fr.astype(np.float32) - (plate.astype(np.float32) + off2)).max(-1)
                             w_ = cv2.GaussianBlur(np.clip((dif - 2.0) / 6.0, 0, 1), (0, 0), 4.0)
-                            a_ = np.maximum(a_, w_ * zone)
+                            w_ = w_ * zone
+                            fr[:] = (w_[..., None] * (plate.astype(np.float32) + off2) + (1 - w_[..., None]) * fr.astype(np.float32)).clip(0, 255).astype(np.uint8)
+                            off = off2  # one exposure offset for the zone and the footprint (no seam between them)
                         a_ = a_[..., None]
                         fr[:] = (a_ * (plate.astype(np.float32) + off) + (1 - a_) * fr.astype(np.float32)).clip(0, 255).astype(np.uint8)
                     elif not fill_region(fr, er, avoid & ~er):

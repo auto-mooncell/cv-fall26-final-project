@@ -27,6 +27,8 @@ import numpy as np
 
 from tracks import INS, fill
 
+_DBG = __import__("os").environ.get("PHYS_DEBUG") == "1"
+
 
 def smooth(x: np.ndarray, k: int = 5) -> np.ndarray:
     pad = np.pad(x, ((k // 2, k // 2), (0, 0)), mode="edge")
@@ -142,10 +144,10 @@ def _scene_step(sc: dict, n: str, pos: dict, vel: dict, r: float, substeps: int)
     if not (0 <= xc < lab.shape[1] and 0 <= yc < lab.shape[0]):
         xc, yc = x, y
     s = float(sc["sdf"][yc, xc]) - 0.8 * r
-    if n not in sc["ignore"]:
-        sc["ignore"][n] = s < 0  # became free inside an obstacle (mask noise): ignore it until it is out
+    if n not in sc["ignore"]:  # centre inside an obstacle when it became free (mask noise): ignore it until out;
+        sc["ignore"][n] = float(sc["sdf"][yc, xc]) < -0.3 * r  # merely touching one (ball against a wall) is a contact
     if sc["ignore"][n]:
-        sc["ignore"][n] = s < 0
+        sc["ignore"][n] = float(sc["sdf"][yc, xc]) < 0
     elif s < 0:
         nv = np.array([sc["gx"][yc, xc], sc["gy"][yc, xc]], np.float64)
         if np.linalg.norm(nv) > 1e-6:
@@ -169,6 +171,12 @@ def predict(inputs: dict, t_e: int, T: int, e_rest: float | None = None, substep
     if e_rest is None:
         e_rest = restitution(src, events)
     vsrc = {k: np.gradient(uv, axis=0) for k, uv in src.items()}
+    contacts = {k: [] for k in src}  # per object: (other, frame) of every source contact it took part in
+    for a_, evs in events.items():
+        for te_, b_ in evs:
+            contacts[a_].append((b_, te_))
+            if b_ in contacts:
+                contacts[b_].append((a_, te_))
     seen = {k: ~np.isnan(np.asarray(v["uv"][:T], np.float64)[:, 0]) for k, v in inputs.items() if k != INS}
     sc = _scene_setup(scene, src, vsrc, radii, d, walls, seen) if scene is not None else None
     op = inputs[INS].get("op")  # round 3: "delete" / "force" act on an existing object, no inserted body
@@ -209,12 +217,28 @@ def predict(inputs: dict, t_e: int, T: int, e_rest: float | None = None, substep
         free[k] = True
         vel[k] = vsrc[k][t_e] + np.asarray(inputs[INS]["force"], np.float64)
     for t in range(t_e, T):
-        for n in src:  # do not replay a source contact whose partner has diverged
-            if not free[n]:
-                for (te_, partner) in events[n]:
-                    if t <= te_ <= t + 1 and free.get(partner, False):
-                        free[n] = True
-                        vel[n] = vsrc[n][max(te_ - 2, 0)].copy()
+        def cut(n, te_, partner):  # the push n received from partner at te_ no longer happens
+            if free.get(partner, False):
+                return True
+            # Newton's cradle: a partner that barely moved passed on a push it got itself within +-4 frames;
+            # if that pusher has diverged, the chain is cut here too
+            return any(c != n and abs(tc - te_) <= 4 and free.get(c, False) for c, tc in contacts[partner])
+
+        changed = True
+        while changed:  # do not replay a source contact whose partner has diverged; repeat to a fixed point so a
+            changed = False  # chain passed on within one frame (grey -> brown -> orange) is cut wherever it diverged
+            for n in src:
+                if not free[n]:
+                    for (te_, partner) in events[n]:
+                        if t <= te_ <= t + 1 and cut(n, te_, partner):
+                            if _DBG:
+                                print("free (event not replayed)", t, n, "partner", partner, flush=True)
+                            free[n] = True
+                            # pre-event velocity: median of frames te-8..te-3 (the 5-frame smoothing already carries
+                            # part of the impact at te-2; a duck at rest would slide off with the hit it never got)
+                            vel[n] = np.median(vsrc[n][max(te_ - 8, 0):max(te_ - 2, 1)], axis=0).copy()
+                            changed = True
+                            break
         for n in names:  # record the state at frame t, then integrate to t + 1
             if n in gone:
                 continue
@@ -272,6 +296,8 @@ def predict(inputs: dict, t_e: int, T: int, e_rest: float | None = None, substep
                         pos[b_] = pos[b_] + nrm * over * (0.5 if not static[a_] else 1.0)
                     for n in (a_, b_):
                         if n not in ins_bodies and not free[n]:
+                            if _DBG:
+                                print("free (contact)", t, n, "with", a_ if n == b_ else b_, round(dist, 1), round(rr, 1), flush=True)
                             free[n] = True
     if not ins_bodies:
         out[INS] = np.full((T, 2), np.nan, np.float32)
