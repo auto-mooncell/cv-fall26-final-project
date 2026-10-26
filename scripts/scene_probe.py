@@ -18,7 +18,7 @@ import oracle_sprites as O  # noqa: E402
 import scene_geometry as SG  # noqa: E402
 import tracks as TR  # noqa: E402
 
-REAL = ROOT / "data/real_eval"
+REAL = ROOT / os.environ.get("CR_REAL", "data/real_eval")  # round 19: real_eval_v2
 OUT = ROOT / os.environ.get("CR_SCENE_DIR", "runs/scene_geo")
 
 

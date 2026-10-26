@@ -161,6 +161,98 @@ def _scene_step(sc: dict, n: str, pos: dict, vel: dict, r: float, substeps: int)
             vel[n] = vel[n] + ac / substeps
 
 
+def horizon_from_tracks(raw: dict, H: int) -> float | None:
+    """Round 19: horizon row y_h of the support plane from apparent size: for a ball of fixed size on a plane viewed by
+    a pinhole camera with a level horizon, radius r = a (y - y_h). Per track with real depth motion (y range > 2 r,
+    correlation > 0.7) fit r against y; y_h = median over such tracks. None if no track moves in depth."""
+    from tracks import _radius
+    ys = []
+    for d in raw.values():
+        ok = np.nonzero(d["area"] > 0)[0]
+        if len(ok) < 8:
+            continue
+        y = d["uv"][ok, 1].astype(np.float64)
+        r = np.sqrt(d["area"][ok] / np.pi)
+        if np.ptp(y) < 2 * _radius(d["area"]) or np.corrcoef(y, r)[0, 1] < 0.7:
+            continue
+        a, b = np.polyfit(y, r, 1)
+        if a <= 0:
+            continue
+        yh = -b / a
+        if -2 * H < yh < y.min() - 1.5 * float(np.median(r)):
+            ys.append(yh)
+    return float(np.median(ys)) if ys else None
+
+
+class Persp:
+    """Image <-> rectified ground raster for a level camera with horizon y_h, principal x cx and focal f (px):
+    ground (X, D) ~ ((x - cx) / (y - y_h), f / (y - y_h)), scaled by S = y_ref - y_h so that one raster pixel equals one
+    image pixel at row y_ref, and shifted into a raster of at most 4096 x 4096."""
+
+    def __init__(self, y_h: float, W: int, H: int, y_ref: float, f: float | None = None):
+        self.y_h, self.cx, self.f = y_h, W / 2.0, f or float(W)
+        self.S = max(y_ref - y_h, 1.0)
+        self.y_min = max(y_h + 0.04 * H, y_h + self.S * self.f / 4000.0)  # rows above this are not mapped (far field)
+        ys = np.array([self.y_min, H], np.float64)
+        D = self.S * self.f / (ys - y_h)
+        X = self.S * (np.array([0.0, W]) - self.cx)[:, None] / (ys - y_h)[None]
+        self.x0, self.d0 = -X.min(), -D.min()
+        self.Wr = int(min(4096, np.ceil(X.max() - X.min()) + 2))
+        self.Hr = int(min(4096, np.ceil(D.max() - D.min()) + 2))
+        S, x0, d0 = self.S, self.x0, self.d0
+        self.M = np.array([[S, x0, -S * self.cx - x0 * y_h], [0, d0, S * self.f - d0 * y_h], [0, 1, -y_h]], np.float64)
+
+    def fwd(self, p):
+        p = np.asarray(p, np.float64)
+        y = np.maximum(p[..., 1], self.y_min)
+        X = self.S * (p[..., 0] - self.cx) / (y - self.y_h) + self.x0
+        D = self.S * self.f / (y - self.y_h) + self.d0
+        return np.stack([X, D], -1)
+
+    def inv(self, q):
+        q = np.asarray(q, np.float64)
+        y = self.S * self.f / np.maximum(q[..., 1] - self.d0, 1e-6) + self.y_h
+        x = (q[..., 0] - self.x0) * (y - self.y_h) / self.S + self.cx
+        return np.stack([x, y], -1)
+
+    def scale(self, y):
+        """ground raster px per image px at row y"""
+        return self.S / (np.maximum(np.asarray(y, np.float64), self.y_min) - self.y_h)
+
+    def warp(self, img):
+        import cv2
+        return cv2.warpPerspective(img, self.M, (self.Wr, self.Hr), flags=cv2.INTER_NEAREST, borderValue=0)
+
+
+def predict_persp(inputs: dict, t_e: int, T: int, persp: "Persp", scene: dict | None = None, **kw) -> dict:
+    """Round 19: the same physics on the rectified ground plane (perspective-correct speeds, distances and contact
+    sizes); outputs mapped back to the image. Falling off an edge is not modelled here (drop regions are ignored)."""
+    gi = {}
+    for k, v in inputs.items():
+        g = dict(v)
+        if "uv" in v:
+            uv = np.asarray(v["uv"], np.float64)
+            g["uv"] = np.where(np.isnan(uv), np.nan, persp.fwd(np.nan_to_num(uv))).astype(np.float32)
+            if "r" in v:
+                ok = ~np.isnan(uv[:, 1])
+                ym = float(np.median(uv[ok, 1])) if ok.any() else persp.y_min + 1
+                g["r"] = float(v["r"] * persp.scale(ym))
+        if k == INS:
+            c = np.asarray(v["c"], np.float64)
+            g["c"] = persp.fwd(c).astype(np.float32)
+            g["r"] = float(v["r"] * persp.scale(c[1]))
+            if v.get("discs"):
+                g["discs"] = [tuple(persp.fwd(np.array([x, y]))) + (float(r * persp.scale(y)),) for x, y, r in v["discs"]]
+        gi[k] = g
+    sc = None
+    if scene is not None:
+        lab = persp.warp(scene["lab"].astype(np.uint8))
+        lab[lab == 3] = 0  # no falling on the ground plane
+        sc = {"lab": lab, "comps": [persp.warp(c.astype(np.uint8)).astype(bool) for c in scene.get("comps", [])]}
+    out = predict(gi, t_e, T, scene=sc, **kw)
+    return {k: np.where(np.isnan(v), np.nan, persp.inv(np.nan_to_num(v))).astype(np.float32) for k, v in out.items()}
+
+
 def predict(inputs: dict, t_e: int, T: int, e_rest: float | None = None, substeps: int = 8, scene: dict | None = None) -> dict:
     raw = {k: fill(v["uv"][:T]) for k, v in inputs.items() if k != INS}
     src = {k: smooth(uv) for k, uv in raw.items()}  # for velocities and event detection

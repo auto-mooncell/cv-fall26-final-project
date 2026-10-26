@@ -24,7 +24,7 @@ import numpy as np
 
 ROOT = Path("/path/to/project")
 HARNESS = ROOT / "third_party/PCVE-RigidBench/eval"
-REAL = ROOT / "data/real_eval"
+REAL = ROOT / __import__("os").environ.get("CR_REAL", "data/real_eval")  # round 19: real_eval_v2
 V3 = __import__("os").environ.get("TRACK_V3") == "1"
 sys.path.insert(0, str(HARNESS))
 import metrics.grounded_sam2_tracker as G  # noqa: E402
@@ -33,7 +33,7 @@ TEXTS = {"carom": ["billiard ball"], "duck": ["ball", "rubber duck"]}
 
 
 def texts_for(clip):
-    if clip["id"].startswith("wc_carom"):
+    if clip["id"].startswith(("wc_carom", "wc_pool", "wc_snooker")):
         return TEXTS["carom"]
     if "duck" in clip["id"]:
         return TEXTS["duck"]
@@ -109,9 +109,13 @@ def main():
             continue
         video = iio.imread(str(REAL / c["clip"]), plugin="pyav")
         T, H, W = video.shape[:3]
-        t_e0 = min(i["t_e"] for i in c["interventions"])
-        anchor, moving = max(2, t_e0 - 5), []
-        for f in range(max(2, t_e0 - 5), min(T - 3, t_e0 + (12 if V3 else 6))):  # first frame with a moving, launched object
+        if c["interventions"]:
+            t_e0 = min(i["t_e"] for i in c["interventions"])
+            lo, hi = max(2, t_e0 - 5), min(T - 3, t_e0 + (12 if V3 else 6))
+        else:  # round 19 (real_eval_v2): interventions are placed from the tracks later; seed at the first mover
+            lo, hi = 3, T - 3
+        anchor, moving = lo, []
+        for f in range(lo, hi):  # first frame with a moving, launched object
             moving = nms(motion_boxes(video, f))[:4]
             if V3 and moving:
                 moving = [b for b in moving if plausible_mover(b, [d for text in texts_for(c) for d in tracker._detect(video[f], text)])]

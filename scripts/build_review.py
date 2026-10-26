@@ -139,7 +139,16 @@ def main():
             if os.environ.get("CR_SCENE") == "1":  # round 18: static scene geometry (scripts/scene_probe.py) in the physics
                 z = np.load(E.ROOT / os.environ.get("CR_SCENE_DIR", "runs/scene_geo") / f"{c['id']}.npz")
                 scene = {"lab": z["lab"], "comps": list(z["comps"])}
-            preds = {"none": none, "physics": P.predict(inputs, t_e, ER.T24, scene=scene), "learned": M.predict(net, inputs, t_e, ER.T24, W, H)}
+            yh = P.horizon_from_tracks(raw, H) if os.environ.get("CR_PERSP") == "1" else None  # round 19: ground plane
+            if yh is not None:
+                ym = float(np.median(np.concatenate([d["uv"][d["area"] > 0, 1] for d in raw.values()])))
+                phys = P.predict_persp(inputs, t_e, ER.T24, P.Persp(yh, W, H, ym), scene=scene)
+                print(pid_ := f"{c['id']}__{k}", "horizon y", round(yh, 1), flush=True)
+            else:
+                phys = P.predict(inputs, t_e, ER.T24, scene=scene)
+            import composite_real as CR0
+            CR0.PERSP_YH = yh
+            preds = {"none": none, "physics": phys, "learned": M.predict(net, inputs, t_e, ER.T24, W, H)}
             if "--contact" in sys.argv:  # option E: learned + contact layer replaces learned
                 import contact_layer as CL
                 preds["learned"] = CL.apply(preds["learned"], inputs, t_e)

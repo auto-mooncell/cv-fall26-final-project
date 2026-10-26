@@ -25,7 +25,7 @@ import plausibility as PL  # noqa: E402
 import track_physics2d as P  # noqa: E402
 import tracks as TR  # noqa: E402
 
-REAL = E.ROOT / "data/real_eval"
+REAL = E.ROOT / __import__("os").environ.get("CR_REAL", "data/real_eval")  # round 19: real_eval_v2
 T24 = 96
 BOX_DISCS = False
 

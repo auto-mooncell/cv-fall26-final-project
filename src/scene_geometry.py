@@ -20,6 +20,9 @@ import numpy as np
 
 SAM_CKPT = "/path/to/project/weights/sam2.1/sam2.1_hiera_large.pt"  # sam2 1.1.0 (cache/pcve_eval_site)
 UNKNOWN, SUPPORT, OBSTACLE, DROP = 0, 1, 2, 3
+# round 19: ground point offset in radii below the centre. 0.6 suits views from above; at table height (pool break
+# close-up) 0.6 r lands on the far rail, so real_eval_v2 uses 1.15 (just below the outline)
+GROUND = float(__import__("os").environ.get("CR_GROUND", "0.6"))
 _PRED = None
 
 
@@ -76,7 +79,7 @@ def _ground(tracks: list) -> list:
         fall = (ay > 0.06 * r) & (v[:, 1] > 0.5 * np.linalg.norm(v, axis=1)) & (idx > idx[ok][0])
         t_fall = int(np.argmax(fall)) if fall.any() else len(uv)
         keep = ok & (idx < t_fall)
-        out.append((f[keep] + np.array([0, 0.6 * r])).astype(np.float32))
+        out.append((f[keep] + np.array([0, GROUND * r])).astype(np.float32))
     return out
 
 

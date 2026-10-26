@@ -20,6 +20,7 @@ import numpy as np
 import oracle_sprites as O
 
 DISOCC = os.environ.get("CR_DISOCC") == "1"  # round 18: complete unmoved objects uncovered by a moved occluder
+PERSP_YH = None  # round 19: horizon row of the support plane (set by the caller); sprites are scaled with depth
 EFFECTS = os.environ.get("CR_EFFECTS") == "1"  # round 18: also erase a moved object's shadow / reflection (see render)
 
 BLUE = np.array([70, 110, 210], np.float32)   # RGB
@@ -132,12 +133,12 @@ def pick_sprite(video, d, W, H, border=6, t_ref=None):
             ys, xs = np.nonzero(a > 0.02)
             y0, y1, x0, x1 = ys.min(), ys.max() + 1, xs.min(), xs.max() + 1
             return {"rgb": video[best][y0:y1, x0:x1].astype(np.float32), "alpha": a[y0:y1, x0:x1],
-                    "off": np.array([x0, y0], float) - d["uv"][best]}
+                    "off": np.array([x0, y0], float) - d["uv"][best], "y0": float(d["uv"][best][1])}
     a = tight_alpha(m8, W, H)
     ys, xs = np.nonzero(a > 0.02)
     y0, y1, x0, x1 = ys.min(), ys.max() + 1, xs.min(), xs.max() + 1
     return {"rgb": video[best][y0:y1, x0:x1].astype(np.float32), "alpha": a[y0:y1, x0:x1],
-            "off": np.array([x0, y0], float) - d["uv"][best]}
+            "off": np.array([x0, y0], float) - d["uv"][best], "y0": float(d["uv"][best][1])}
 
 
 def _ball_disc(m):
@@ -193,7 +194,7 @@ def _complete_round(video, d, t, W, H):
         rgb[good] = fr[Y[good], X[good]]
         ok |= good
     alpha = np.clip((r + 0.5 - np.sqrt((xx - cx) ** 2 + (yy - cy) ** 2)) / 1.5, 0, 1) * ok
-    return {"rgb": rgb, "alpha": alpha.astype(np.float32), "off": np.array([x0, y0], float) - d["uv"][t]}
+    return {"rgb": rgb, "alpha": alpha.astype(np.float32), "off": np.array([x0, y0], float) - d["uv"][t], "y0": float(d["uv"][t][1])}
 
 
 def fill_region(fr, E, avoid):
@@ -261,6 +262,12 @@ def footprint(m, W, H, grow=25):
 
 
 def paste(fr, sp, pos):
+    if PERSP_YH is not None and "y0" in sp and sp["y0"] - PERSP_YH > 1:
+        s = float(np.clip((pos[1] - PERSP_YH) / (sp["y0"] - PERSP_YH), 0.3, 3.0))
+        if abs(s - 1) > 0.03:  # round 19: apparent size follows depth on the support plane
+            sz = (max(1, int(round(sp["alpha"].shape[1] * s))), max(1, int(round(sp["alpha"].shape[0] * s))))
+            sp = {"rgb": cv2.resize(sp["rgb"], sz, interpolation=cv2.INTER_LINEAR),
+                  "alpha": cv2.resize(sp["alpha"], sz, interpolation=cv2.INTER_LINEAR), "off": sp["off"] * s}
     h, w = sp["alpha"].shape
     x0, y0 = (pos + sp["off"]).round().astype(int)
     H, W = fr.shape[:2]
@@ -465,6 +472,9 @@ def render(video, idx, raw, pred, iv, static, t_e, plate, discs, ins_key, discs_
                             # effect (shadow, reflection, darkened translucent surface; static camera): soft-replace it
                             zone = np.zeros((H, W), np.uint8)
                             cv2.circle(zone, (int(round(src[n][j][0])), int(round(src[n][j][1]))), int(round(3.0 * rad[n])), 1, -1)
+                            if j > 0 and np.isfinite(src[n][j - 1]).all():  # round 19: fast objects leave a blur trail
+                                cv2.line(zone, tuple(int(round(v)) for v in src[n][j - 1]), tuple(int(round(v)) for v in src[n][j]),
+                                         1, int(round(4.0 * rad[n])))
                             others = np.zeros((H, W), bool)
                             for m_, f_ in fps_.items():
                                 if m_ != n:
