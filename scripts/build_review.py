@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -90,7 +91,7 @@ def main():
         (OUT / "videos").mkdir(parents=True, exist_ok=True)
     key, pairs = {}, []
     for c in clips:
-        tf = ER.REAL / "tracks" / f"{c['id']}.npz"
+        tf = ER.REAL / os.environ.get("CR_TRACKS", "tracks") / f"{c['id']}.npz"  # round 18: tracks_v3
         if not tf.exists():
             continue
         raw = TR.dedupe(O.tracks(tf))
@@ -126,7 +127,11 @@ def main():
                     TR.INS: np.repeat(np.array([[cx, cy]], np.float32), ER.T24, 0)}
             if not PL.score(none, inputs, t_e)["n_affected"]:
                 continue
-            preds = {"none": none, "physics": P.predict(inputs, t_e, ER.T24), "learned": M.predict(net, inputs, t_e, ER.T24, W, H)}
+            scene = None
+            if os.environ.get("CR_SCENE") == "1":  # round 18: static scene geometry (scripts/scene_probe.py) in the physics
+                z = np.load(E.ROOT / os.environ.get("CR_SCENE_DIR", "runs/scene_geo") / f"{c['id']}.npz")
+                scene = {"lab": z["lab"], "comps": list(z["comps"])}
+            preds = {"none": none, "physics": P.predict(inputs, t_e, ER.T24, scene=scene), "learned": M.predict(net, inputs, t_e, ER.T24, W, H)}
             if "--contact" in sys.argv:  # option E: learned + contact layer replaces learned
                 import contact_layer as CL
                 preds["learned"] = CL.apply(preds["learned"], inputs, t_e)
@@ -143,6 +148,16 @@ def main():
                     for j, t in enumerate(idx):
                         if d["area"][t] > 0:
                             big[j] |= cv2.dilate(O.full(d["mask"][t], W, H).astype(np.uint8), np.ones((CW, CW), np.uint8)).astype(bool)
+                if os.environ.get("CR_COVER3R") == "1":  # round 18: blur / shadow of slow objects leaked into the plate
+                    for n, d in raw.items():
+                        r_ = TR._radius(d["area"])
+                        r3 = int(round(3.0 * r_))
+                        vis_ = d["area"][idx] > 0
+                        if vis_.sum() < 2 or np.ptp(d["uv"][idx][vis_], axis=0).max() < 2 * r_:
+                            continue  # objects resting throughout keep the tight cover (a 3r disc would only be inpainted)
+                        for j, t in enumerate(idx):
+                            if d["area"][t] > 0:
+                                cv2.circle(big[j].view(np.uint8), (int(d["uv"][t][0]), int(d["uv"][t][1])), r3, 1, -1)
                 cover = big.copy()
                 for s_ in range(1, CT + 1):
                     cover[s_:] |= big[:-s_]

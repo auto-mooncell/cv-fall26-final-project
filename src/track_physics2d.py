@@ -12,11 +12,17 @@ and equal mass (mass is not observable; r^2 made small radius errors flip outcom
   - walls: a source velocity jump with no object nearby is a wall/cushion contact; it defines a half-plane
     (contact centre, normal = direction of the velocity change) that free objects bounce off, with the
     restitution measured there.
+  - static scene (round 18, optional `scene` from src/scene_geometry.py, a label map of the clip): a free object
+    bounces off obstacle regions once its centre is within 0.8 r of them (normal from the signed distance field,
+    restitution of the source walls or 0.5), starts falling (image-plane gravity 0.5 r / frame^2, no friction) when its
+    ground point (centre + (0, 0.6 r)) enters a drop region after having been on the support, and on a secondary support (ramp, glass) picks up that
+    region's mean residual acceleration measured on the source tracks (a slope pulls it back).
 Limits by construction: perspective is ignored (pixels, not metres), walls are infinite lines, no spin.
 `predict(inputs, t_e, T)` takes `tracks.load_case(...)["inputs"]` and returns {key: (T, 2)}.
 """
 from __future__ import annotations
 
+import cv2
 import numpy as np
 
 from tracks import INS, fill
@@ -94,7 +100,66 @@ def restitution(tracks: dict, events: dict, default: float = 0.9) -> float:
     return float(np.median(es)) if es else default
 
 
-def predict(inputs: dict, t_e: int, T: int, e_rest: float | None = None, substeps: int = 8) -> dict:
+def _scene_setup(scene: dict, src: dict, vsrc: dict, radii: dict, d: float, walls: list, seen: dict | None = None) -> dict:
+    lab = scene["lab"]
+    obst = (lab == 2).astype(np.uint8)
+    sdf = cv2.distanceTransform(1 - obst, cv2.DIST_L2, 5) - cv2.distanceTransform(obst, cv2.DIST_L2, 5)
+    gy, gx = np.gradient(cv2.GaussianBlur(sdf.astype(np.float32), (0, 0), 3))
+    acc = []
+    for cm in scene.get("comps", []):  # residual acceleration (beyond the rolling decay) on each secondary support
+        a_l = []
+        for k, uv in src.items():
+            g = uv + np.array([0.0, 0.6 * radii.get(k, 10.0)])
+            a = np.gradient(vsrc[k], axis=0)
+            ok = np.ones(len(uv), bool) if seen is None else seen[k]
+            for t_ in range(3, len(uv) - 3):
+                if not ok[t_ - 3:t_ + 4].all():  # observed frames only: a held (filled) track end is not a stop
+                    continue
+                x, y = int(g[t_, 0]), int(g[t_, 1])
+                if 0 <= x < lab.shape[1] and 0 <= y < lab.shape[0] and cm[y, x] and np.linalg.norm(vsrc[k][t_]) > 0.5:
+                    a_l.append(a[t_] - (d - 1) * vsrc[k][t_])
+        acc.append(np.median(a_l, 0) if len(a_l) >= 6 else np.zeros(2))
+    e_obs = float(np.median([w[2] for w in walls])) if walls else 0.5
+    return {"lab": lab, "sdf": sdf, "gx": gx, "gy": gy, "comps": scene.get("comps", []), "acc": acc, "e": e_obs,
+            "falling": set(), "on_support": set(), "ignore": {}}
+
+
+def _scene_step(sc: dict, n: str, pos: dict, vel: dict, r: float, substeps: int) -> None:
+    lab = sc["lab"]
+    g = pos[n] + np.array([0.0, 0.6 * r])
+    x, y = int(round(g[0])), int(round(g[1]))
+    if not (0 <= x < lab.shape[1] and 0 <= y < lab.shape[0]):
+        return
+    L = lab[y, x]
+    if L == 1:
+        sc["on_support"].add(n)
+    if L == 3 and n in sc["on_support"]:
+        sc["falling"].add(n)
+        return
+    # obstacle contact on the disc, not the ground point: the ball's outline reaches a box face / cushion / back wall
+    # when its centre is 0.8 r from the obstacle mask (a ground-point test let balls overlap far walls by ~1.6 r)
+    xc, yc = int(round(pos[n][0])), int(round(pos[n][1]))
+    if not (0 <= xc < lab.shape[1] and 0 <= yc < lab.shape[0]):
+        xc, yc = x, y
+    s = float(sc["sdf"][yc, xc]) - 0.8 * r
+    if n not in sc["ignore"]:
+        sc["ignore"][n] = s < 0  # became free inside an obstacle (mask noise): ignore it until it is out
+    if sc["ignore"][n]:
+        sc["ignore"][n] = s < 0
+    elif s < 0:
+        nv = np.array([sc["gx"][yc, xc], sc["gy"][yc, xc]], np.float64)
+        if np.linalg.norm(nv) > 1e-6:
+            nv = nv / np.linalg.norm(nv)
+            pos[n] = pos[n] + nv * (0.5 - s)
+            vn = float(np.dot(vel[n], nv))
+            if vn < 0:
+                vel[n] = vel[n] - (1 + sc["e"]) * vn * nv
+    for cm, ac in zip(sc["comps"], sc["acc"]):
+        if cm[y, x]:
+            vel[n] = vel[n] + ac / substeps
+
+
+def predict(inputs: dict, t_e: int, T: int, e_rest: float | None = None, substeps: int = 8, scene: dict | None = None) -> dict:
     raw = {k: fill(v["uv"][:T]) for k, v in inputs.items() if k != INS}
     src = {k: smooth(uv) for k, uv in raw.items()}  # for velocities and event detection
     radii = {k: max(v["r"], 2.0) for k, v in inputs.items() if "r" in v}  # delete/force entries carry no radius
@@ -104,6 +169,8 @@ def predict(inputs: dict, t_e: int, T: int, e_rest: float | None = None, substep
     if e_rest is None:
         e_rest = restitution(src, events)
     vsrc = {k: np.gradient(uv, axis=0) for k, uv in src.items()}
+    seen = {k: ~np.isnan(np.asarray(v["uv"][:T], np.float64)[:, 0]) for k, v in inputs.items() if k != INS}
+    sc = _scene_setup(scene, src, vsrc, radii, d, walls, seen) if scene is not None else None
     op = inputs[INS].get("op")  # round 3: "delete" / "force" act on an existing object, no inserted body
     ins_static = bool(inputs[INS].get("static", False))
     discs = inputs[INS].get("discs") or []
@@ -167,12 +234,17 @@ def predict(inputs: dict, t_e: int, T: int, e_rest: float | None = None, substep
                     vel[n] = vsrc[n][i0]
                 elif not static[n]:
                     pos[n] = pos[n] + vel[n] / substeps
+                    if sc is not None and n in sc["falling"]:
+                        vel[n] = vel[n] + np.array([0.0, 0.5 * radii.get(n, 10.0) / substeps])
+                        continue
                     vel[n] = vel[n] * d ** (1 / substeps)
                     for p_w, n_w, e_w in walls:  # bounce off cushions seen in the source
                         depth = float(np.dot(pos[n] - p_w, n_w))
                         if depth < 0 and float(np.dot(vel[n], n_w)) < 0:
                             pos[n] = pos[n] - depth * n_w
                             vel[n] = vel[n] - (1 + e_w) * float(np.dot(vel[n], n_w)) * n_w
+                    if sc is not None:
+                        _scene_step(sc, n, pos, vel, radii.get(n, 10.0), substeps)
             for i, a_ in enumerate(names):
                 for b_ in names[i + 1:]:
                     if a_ in gone or b_ in gone or not (free[a_] or free[b_]):

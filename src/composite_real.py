@@ -12,10 +12,15 @@
 """
 from __future__ import annotations
 
+import os
+
 import cv2
 import numpy as np
 
 import oracle_sprites as O
+
+DISOCC = os.environ.get("CR_DISOCC") == "1"  # round 18: complete unmoved objects uncovered by a moved occluder
+EFFECTS = os.environ.get("CR_EFFECTS") == "1"  # round 18: also erase a moved object's shadow / reflection (see render)
 
 BLUE = np.array([70, 110, 210], np.float32)   # RGB
 MAGENTA = np.array([200, 70, 190], np.float32)
@@ -61,6 +66,35 @@ def pick_sprite(video, d, W, H, border=6, t_ref=None):
             s *= float(np.exp(-abs(int(t) - int(t_ref)) / 24.0))
         if s > score:
             best, score = t, s
+    if DISOCC:  # round 18: a complete, sharp view of a round object is a round silhouette (not truncated, not
+        # stretched by motion blur); among those the slowest / largest. Non-round objects keep the rule above.
+        best2, score2 = None, -1.0
+        for t in ok:
+            uv = d["uv"][t]
+            if np.isnan(uv).any():
+                continue
+            ys, xs = np.nonzero(d["mask"][t])
+            if len(xs) < 20:
+                continue
+            w, h = xs.max() - xs.min() + 1, ys.max() - ys.min() + 1
+            fill = len(xs) / float(w * h)
+            if not (0.9 < w / h < 1.11 and 0.7 < fill < 0.85):
+                continue
+            a = soft_mask(d["mask"][t], W, H)
+            ys_, xs_ = np.nonzero(a > 0.5)
+            if not len(xs_) or xs_.min() < border or ys_.min() < border or xs_.max() > W - border or ys_.max() > H - border:
+                continue
+            t0, t1 = max(t - 1, ok[0]), min(t + 1, ok[-1])
+            sp = np.linalg.norm(np.nan_to_num(d["uv"][t1] - d["uv"][t0])) / max(t1 - t0, 1)
+            s = float(area[t]) / (1.0 + sp) ** 2
+            if t_ref is not None:
+                s *= float(np.exp(-abs(int(t) - int(t_ref)) / 48.0))
+            if s > score2:
+                best2, score2 = t, s
+        if best2 is not None:
+            best = best2
+        elif best is not None:  # never seen complete (e.g. resting behind another ball): amodal completion
+            return _complete_round(video, d, best, W, H)
     if best is None:
         return None
     m8 = d["mask"][best].astype(np.uint8)
@@ -71,6 +105,41 @@ def pick_sprite(video, d, W, H, border=6, t_ref=None):
     y0, y1, x0, x1 = ys.min(), ys.max() + 1, xs.min(), xs.max() + 1
     return {"rgb": video[best][y0:y1, x0:x1].astype(np.float32), "alpha": a[y0:y1, x0:x1],
             "off": np.array([x0, y0], float) - d["uv"][best]}
+
+
+def _complete_round(video, d, t, W, H):
+    """Round 18: sprite of a round object only ever seen partly occluded. The longer bbox side of the visible mask is
+    the diameter (the occluder cuts the other side); the disc is completed by point reflection through its centre,
+    then by vertical / horizontal mirroring, of visible pixels. Placed relative to the visible centroid as usual."""
+    m = O.full(d["mask"][t], W, H)
+    cnts, _ = cv2.findContours(m.astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    m = cv2.drawContours(np.zeros((H, W), np.uint8), cnts, -1, 1, -1).astype(bool)
+    ys, xs = np.nonzero(m)
+    w, h = xs.max() - xs.min() + 1, ys.max() - ys.min() + 1
+    r = max(w, h) / 2.0
+    cx, cy = (xs.min() + xs.max()) / 2.0, (ys.min() + ys.max()) / 2.0
+    span = lambda a: int(a.sum())
+    if w > h:  # cut at the top or bottom: the round (narrow) end is uncut, the centre is r from it
+        cy = ys.min() + r if span(m[ys.min() + 2]) < span(m[ys.max() - 2]) else ys.max() - r
+    elif h > w:
+        cx = xs.min() + r if span(m[:, xs.min() + 2]) < span(m[:, xs.max() - 2]) else xs.max() - r
+    fr = video[t].astype(np.float32)
+    x0, y0 = int(np.floor(cx - r)) - 2, int(np.floor(cy - r)) - 2
+    x1, y1 = int(np.ceil(cx + r)) + 3, int(np.ceil(cy + r)) + 3
+    yy, xx = np.mgrid[y0:y1, x0:x1]
+    disc = (xx - cx) ** 2 + (yy - cy) ** 2 <= r * r
+    rgb = np.zeros((y1 - y0, x1 - x0, 3), np.float32)
+    ok = np.zeros(disc.shape, bool)
+    inb = lambda X, Y: (X >= 0) & (X < W) & (Y >= 0) & (Y < H)
+    for mx, my in ((1, 1), (-1, -1), (1, -1), (-1, 1)):  # identity, point reflection, vertical, horizontal mirror
+        X = np.round(cx + mx * (xx - cx)).astype(int)
+        Y = np.round(cy + my * (yy - cy)).astype(int)
+        good = disc & ~ok & inb(X, Y)
+        good[good] = m[Y[good], X[good]]
+        rgb[good] = fr[Y[good], X[good]]
+        ok |= good
+    alpha = np.clip((r + 0.5 - np.sqrt((xx - cx) ** 2 + (yy - cy) ** 2)) / 1.5, 0, 1) * ok
+    return {"rgb": rgb, "alpha": alpha.astype(np.float32), "off": np.array([x0, y0], float) - d["uv"][t]}
 
 
 def fill_region(fr, E, avoid):
@@ -147,6 +216,30 @@ def paste(fr, sp, pos):
     a = sp["alpha"][ya - y0:yb - y0, xa - x0:xb - x0, None]
     reg = fr[ya:yb, xa:xb].astype(np.float32)
     fr[ya:yb, xa:xb] = (a * sp["rgb"][ya - y0:yb - y0, xa - x0:xb - x0] + (1 - a) * reg).clip(0, 255).astype(np.uint8)
+
+
+def _align(frame, vis_mask, sp, uv, r):
+    """Centre at which the complete sprite best matches the visible part of a partly occluded object (round 18):
+    the visible-mask centroid is biased away from the occluder, so search +-0.8 r for the lowest colour error on
+    pixels that are both visible and inside the sprite."""
+    h, w = sp["alpha"].shape
+    H, W = frame.shape[:2]
+    best, cost = None, np.inf
+    R = max(int(0.8 * r), 2)
+    for dy in range(-R, R + 1, 2):
+        for dx in range(-R, R + 1, 2):
+            c = np.asarray(uv, float) + (dx, dy)
+            x0, y0 = (c + sp["off"]).round().astype(int)
+            if x0 < 0 or y0 < 0 or x0 + w > W or y0 + h > H:
+                continue
+            sel = (sp["alpha"] > 0.5) & vis_mask[y0:y0 + h, x0:x0 + w]
+            if sel.sum() < 0.25 * (sp["alpha"] > 0.5).sum():
+                continue
+            e = float(np.abs(frame[y0:y0 + h, x0:x0 + w].astype(np.float32) - sp["rgb"])[sel].mean())
+            e += 40.0 * (1 - sel.sum() / max(vis_mask[y0:y0 + h, x0:x0 + w].sum(), 1))  # cover the visible part
+            if e < cost:
+                best, cost = c, e
+    return best
 
 
 def _blend(fr, layer_rgb, alpha):
@@ -276,6 +369,7 @@ def render(video, idx, raw, pred, iv, static, t_e, plate, discs, ins_key, discs_
         thr[n] = max(3.0, 0.2 * float(_radius(d["area"])))
         rad[n] = float(_radius(d["area"]))
     ins_tr = fill(np.asarray(pred[ins_key], np.float64))
+    big_area = {n: float(np.percentile(d["area"][d["area"] > 0], 98)) if (d["area"] > 0).any() else 0.0 for n, d in raw.items()}
     moved_since = {n: next((j for j in range(t_e, T) if np.linalg.norm(ps[n][j] - src[n][j]) > thr[n]), None) for n in ps}
     for j in range(t_e, T):
         t = idx[j]
@@ -287,10 +381,13 @@ def render(video, idx, raw, pred, iv, static, t_e, plate, discs, ins_key, discs_
             return p[1] < dd[int(np.argmin(np.linalg.norm(dd - p, axis=-1))), 1]
 
         moved, still = [], []
+        erased = np.zeros((H, W), bool)
         avoid = np.zeros((H, W), bool)
+        fps_ = {}
         for n, d in raw.items():
             if d["area"][t] > 0:
-                avoid |= footprint(d["mask"][t], W, H, 31)
+                fps_[n] = footprint(d["mask"][t], W, H, 31)
+                avoid |= fps_[n]
         for n in ps:
             if moved_since[n] is not None and j >= moved_since[n]:
                 d = raw[n]
@@ -304,10 +401,25 @@ def render(video, idx, raw, pred, iv, static, t_e, plate, discs, ins_key, discs_
                     if not er.any():
                         er = None
                 if er is not None:
+                    erased |= er
                     if PLATE_FIRST:  # round 17: the temporal-median plate first (static camera), feathered edge
                         ring_ = cv2.dilate(er.astype(np.uint8), np.ones((15, 15), np.uint8)).astype(bool) & ~er & ~avoid
                         off = (fr[ring_].astype(np.float32).mean(0) - plate[ring_].astype(np.float32).mean(0)) if ring_.sum() > 20 else 0.0
-                        a_ = np.maximum(cv2.GaussianBlur(er.astype(np.float32), (0, 0), 3.0), er.astype(np.float32))[..., None]
+                        a_ = np.maximum(cv2.GaussianBlur(er.astype(np.float32), (0, 0), 3.0), er.astype(np.float32))
+                        if EFFECTS and np.isfinite(src[n][j]).all():
+                            # near the vacated position every pixel that differs from the plate is the object's own
+                            # effect (shadow, reflection, darkened translucent surface; static camera): soft-replace it
+                            zone = np.zeros((H, W), np.uint8)
+                            cv2.circle(zone, (int(round(src[n][j][0])), int(round(src[n][j][1]))), int(round(3.0 * rad[n])), 1, -1)
+                            others = np.zeros((H, W), bool)
+                            for m_, f_ in fps_.items():
+                                if m_ != n:
+                                    others |= f_
+                            zone = cv2.GaussianBlur((zone.astype(bool) & ~others).astype(np.float32), (0, 0), 4.0)
+                            dif = np.abs(fr.astype(np.float32) - (plate.astype(np.float32) + off)).max(-1)
+                            w_ = cv2.GaussianBlur(np.clip((dif - 2.0) / 6.0, 0, 1), (0, 0), 4.0)
+                            a_ = np.maximum(a_, w_ * zone)
+                        a_ = a_[..., None]
                         fr[:] = (a_ * (plate.astype(np.float32) + off) + (1 - a_) * fr.astype(np.float32)).clip(0, 255).astype(np.uint8)
                     elif not fill_region(fr, er, avoid & ~er):
                         fr[er] = plate[er]
@@ -318,6 +430,18 @@ def render(video, idx, raw, pred, iv, static, t_e, plate, discs, ins_key, discs_
             elif vis[n][j]:
                 still.append(n)
         order = sorted([n for n in moved if sprites.get(n) is not None], key=lambda n: ps[n][j, 1])
+        if DISOCC and erased.any():  # round 18: an unmoved object partly hidden by a moved one is completed
+            for n in still:
+                d = raw[n]
+                if sprites.get(n) is None or d["area"][t] >= 0.85 * big_area[n]:
+                    continue
+                m_t = O.full(d["mask"][t], W, H)
+                near = cv2.dilate(m_t.astype(np.uint8), np.ones((int(rad[n]) | 1, int(rad[n]) | 1), np.uint8)).astype(bool)
+                if not (near & erased).any():
+                    continue
+                c = _align(video[t], m_t, sprites[n], d["uv"][t], rad[n])
+                if c is not None:
+                    paste(fr, sprites[n], c)
 
         def restore_front(sel):
             for n in still:  # unmoved objects in front of a moved sprite that overlaps them stay on top

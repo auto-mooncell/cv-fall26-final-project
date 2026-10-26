@@ -10,6 +10,11 @@ Every box seeds one SAM2 object (box centre as hint). Output per clip
 data/real_eval/tracks/<id>.npz in the harness cache format ({name}__uv, __area, __mask at 640x360 packed),
 so `tracks.dedupe` and `oracle_sprites.tracks` read it unchanged. Domino clips (toppling) are skipped.
 Run with the PCVE eval environment (see scripts/slurm/track_real_clips.sbatch).
+v3 (round 18, TRACK_V3=1, output data/real_eval/tracks_v3): a motion blob counts as a moving object only if it matches
+a text detection of the category (IoU > 0.2) or is ball-shaped (bbox aspect 0.6-1.6) and at most 2.5x the median
+detected size; otherwise the anchor moves to a later frame (up to t_e + 12). v2 seeded on the launcher-plus-ball blob
+(piq_ball_train_right: SAM2 then followed the launcher and the rolling grey ball was never tracked) and on people /
+cues in the billiard clips.
 """
 import json
 import sys
@@ -20,6 +25,7 @@ import numpy as np
 ROOT = Path("/path/to/project")
 HARNESS = ROOT / "third_party/PCVE-RigidBench/eval"
 REAL = ROOT / "data/real_eval"
+V3 = __import__("os").environ.get("TRACK_V3") == "1"
 sys.path.insert(0, str(HARNESS))
 import metrics.grounded_sam2_tracker as G  # noqa: E402
 
@@ -69,6 +75,23 @@ def motion_boxes(video, t, thr=28):
     return out
 
 
+def plausible_mover(b, dets):
+    """v3: a motion blob is an object of the clip's category, not a launcher-plus-ball blob or a person / cue."""
+    def iou(a, k):
+        x0, y0, x1, y1 = max(a[0], k[0]), max(a[1], k[1]), min(a[2], k[2]), min(a[3], k[3])
+        inter = max(0, x1 - x0) * max(0, y1 - y0)
+        return inter / max((a[2] - a[0]) * (a[3] - a[1]) + (k[2] - k[0]) * (k[3] - k[1]) - inter, 1e-6)
+    if any(iou(b, k) > 0.2 for k in dets):
+        return True
+    w, h = b[2] - b[0], b[3] - b[1]
+    if not 0.6 <= w / max(h, 1e-6) <= 1.6:
+        return False
+    if len(dets):
+        med = np.median([(k[2] - k[0]) * (k[3] - k[1]) for k in dets])
+        return w * h <= 2.5 * med
+    return True
+
+
 def touches_border(b, W, H, m=4):
     return b[0] <= m or b[1] <= m or b[2] >= W - m or b[3] >= H - m
 
@@ -78,7 +101,7 @@ def main():
     tracker = G.GroundedSam2Tracker(sam2_ckpt=str(ROOT / "weights/sam2.1/sam2.1_hiera_large.pt"))
     m = json.loads((REAL / "manifest.json").read_text())
     clips = m["clips"] if isinstance(m, dict) else m
-    out_dir = REAL / "tracks"
+    out_dir = REAL / ("tracks_v3" if V3 else "tracks")
     out_dir.mkdir(exist_ok=True)
     log = []
     for c in clips:
@@ -88,8 +111,10 @@ def main():
         T, H, W = video.shape[:3]
         t_e0 = min(i["t_e"] for i in c["interventions"])
         anchor, moving = max(2, t_e0 - 5), []
-        for f in range(max(2, t_e0 - 5), min(T - 3, t_e0 + 6)):  # first frame with a moving, launched object
+        for f in range(max(2, t_e0 - 5), min(T - 3, t_e0 + (12 if V3 else 6))):  # first frame with a moving, launched object
             moving = nms(motion_boxes(video, f))[:4]
+            if V3 and moving:
+                moving = [b for b in moving if plausible_mover(b, [d for text in texts_for(c) for d in tracker._detect(video[f], text)])]
             if moving:
                 anchor = f
                 break
