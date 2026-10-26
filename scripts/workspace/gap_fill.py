@@ -3,8 +3,9 @@ compute process on it, also while a task runs.
 
 workspace_loop_multi.sh burns only while the queue is empty and stops the burn on all GPUs when a task starts, so a
 single-GPU or CPU-only task left the other GPUs idle (workspace_h: 5% mean for an hour on 10/25). This process polls
-NVML every 5 s: a GPU with no compute process except its own burn gets a gpu_burn.py child; as soon as any other
-process (a task or the loop's own burn) appears there, the child is stopped. Logs on/off switches to
+NVML every 5 s: a GPU with no compute process except its own burn gets a gpu_burn.py child; when another process (a task or
+the loop's own burn) is there, the child is switched to gpu_topup.py, which fills only that process's stalls (NVML
+per-process SM utilisation < 60%; 2026-10-26, a workspace was reclaimed while training ran at 72-85%). Logs on/off switches to
 WS/logs/gap_fill.log. Started once per allocation by the queue task 000_gap_fill.sh (pid file WS/gap_fill.pid).
 """
 import os
@@ -22,6 +23,7 @@ pynvml.nvmlInit()
 n = pynvml.nvmlDeviceGetCount()
 handles = [pynvml.nvmlDeviceGetHandleByIndex(i) for i in range(n)]
 kids = {}
+kmode = {}
 running = True
 
 
@@ -51,20 +53,24 @@ while running:
             procs = {p.pid for p in pynvml.nvmlDeviceGetComputeRunningProcesses(h)}
         except pynvml.NVMLError:
             continue
-        others = procs - ({k.pid} if k is not None else set())
-        if others and k is not None:
+        mine = {k.pid} if k is not None else set()
+        others = procs - mine
+        mode = "topup" if others else "burn"  # with a task on the GPU: only fill its stalls (gpu_topup.py)
+        if k is not None and kmode.get(i) != mode:
             k.terminate()
             try:
                 k.wait(timeout=30)
             except subprocess.TimeoutExpired:
                 k.kill()
             kids.pop(i)
-            log(f"GPU {i}: other process {sorted(others)[:3]}, filler off")
-        elif not others and k is None:
-            env = dict(os.environ, CUDA_VISIBLE_DEVICES=str(i))
-            kids[i] = subprocess.Popen([PY, f"{ROOT}/scripts/workspace/gpu_burn.py"], env=env,
+            k = None
+        if k is None:
+            env = dict(os.environ, CUDA_DEVICE_ORDER="PCI_BUS_ID", CUDA_VISIBLE_DEVICES=str(i), TOPUP_GPU=str(i))  # NVML order
+            script = "gpu_topup.py" if mode == "topup" else "gpu_burn.py"
+            kids[i] = subprocess.Popen([PY, f"{ROOT}/scripts/workspace/{script}"], env=env,
                                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            log(f"GPU {i}: idle, filler on")
+            kmode[i] = mode
+            log(f"GPU {i}: {'task ' + str(sorted(others)[:3]) + ', top-up on' if others else 'idle, full burn on'}")
     time.sleep(5)
 for k in kids.values():
     k.terminate()

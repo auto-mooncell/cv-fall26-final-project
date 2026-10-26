@@ -152,6 +152,8 @@ def main():
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--mask-mode", choices=("full", "zone"), default="full")
     ap.add_argument("--future-dropout", type=float, default=0.0, help="round 7: P(grey the source future inside the zone)")
+    ap.add_argument("--change-weight", type=float, default=1.0,
+                    help="round 20: loss weight on latent cells where the target differs from cond (the consequence), 1 elsewhere")
     ap.add_argument("--keep-insert", action="store_true",
                     help="round 20: with --future-dropout, keep the inserted object's pixels (where cond differs from the source)")
     ap.add_argument("--grey-holes", action="store_true", help="round 17 r3: with --refine, grey the vacated positions")
@@ -231,7 +233,18 @@ def main():
         with torch.autocast("cuda", dtype=dtype):
             pred = tr(hidden_states=xt, timestep=sigma * 1000, encoder_hidden_states=prompt_embeds,
                       control_hidden_states=ctx, control_hidden_states_scale=scale, return_dict=False)[0]
-        loss = F.mse_loss(pred.float(), (eps - x0).float())
+        if a.change_weight != 1.0:  # round 20: the consequence covers few pixels; copying is otherwise the cheap optimum
+            import cv2 as _cv2
+            chg = np.abs(target.astype(np.int16) - cond.astype(np.int16)).max(-1) > 25
+            chg[:t_e] = False
+            if chg.any():
+                chg = np.stack([_cv2.dilate(c.astype(np.uint8), np.ones((9, 9), np.uint8)) for c in chg]).astype(bool)
+                wl = 1.0 + (a.change_weight - 1.0) * _zone_latents(chg, x0.shape, device).float()
+                loss = ((pred.float() - (eps - x0).float()) ** 2 * wl[None, None]).sum() / (wl.sum() * x0.shape[1])
+            else:
+                loss = F.mse_loss(pred.float(), (eps - x0).float())
+        else:
+            loss = F.mse_loss(pred.float(), (eps - x0).float())
         if a.dpo > 0:
             with torch.no_grad():
                 xc = _latent(pipe, cond, device, dtype)  # rejected: nothing reacts (the paste video)
