@@ -36,6 +36,8 @@ def main():
                     help="round 14 H: 49 consecutive 24 fps frames instead of every 2nd (motion per frame halved)")
     ap.add_argument("--hide-future", action="store_true",
                     help="round 14 F: grey the source future inside the zone from 2 frames after t_e (as --future-dropout)")
+    ap.add_argument("--hide-keep-insert", action="store_true",
+                    help="round 20 (with --hide-future): keep the inserted object's pixels (where the input differs from the source)")
     ap.add_argument("--refs", action="store_true",
                     help="round 16 A: reference images of the movers and the inserted object (scripts/refs.py)")
     ap.add_argument("--ring", action="store_true",
@@ -96,6 +98,8 @@ def main():
             if a.hide_future:
                 hide = region.copy()
                 hide[: min(t_small + 2, len(hide))] = False
+                if a.hide_keep_insert:  # round 14 F greyed the inserted object too
+                    hide &= np.abs(small.astype(np.int16) - src_small.astype(np.int16)).max(-1) <= 20
                 cin = small.copy()
                 cin[hide] = 127
             gen = pipe(video=[Image.fromarray(f) for f in cin], mask=[Image.fromarray(r.astype(np.uint8) * 255) for r in region],

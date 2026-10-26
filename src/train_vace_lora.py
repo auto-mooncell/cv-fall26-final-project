@@ -16,6 +16,8 @@ Round 7 (after the end-to-end diagnosis, EXPERIMENTS.md 2026-10-21: every checkp
 --dpo beta         : adds a Diffusion-DPO term with the target as the preferred and the no-consequence copy (x0 = cond)
                      as the rejected sample, same noise / sigma, reference = the frozen base (adapters disabled):
                      -log sigmoid(-beta * ((L_t - L_t_ref) - (L_c - L_c_ref))), errors averaged over zone latents.
+Round 20: --keep-insert with --future-dropout greys only the source future (KineMask / VideoPhysEdit: the editor must
+not see the source motion after t_e in the region it regenerates), keeping the inserted object visible.
 Round 8 (scaled run): launched with torchrun, each rank holds a full pipeline on its GPU, samples its own pairs
 (seed + rank) and accumulates --accum samples; LoRA gradients are averaged across ranks with all_reduce before
 every optimiser step (identical initialisation on all ranks, so the weights stay in sync). Effective batch =
@@ -150,6 +152,8 @@ def main():
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--mask-mode", choices=("full", "zone"), default="full")
     ap.add_argument("--future-dropout", type=float, default=0.0, help="round 7: P(grey the source future inside the zone)")
+    ap.add_argument("--keep-insert", action="store_true",
+                    help="round 20: with --future-dropout, keep the inserted object's pixels (where cond differs from the source)")
     ap.add_argument("--grey-holes", action="store_true", help="round 17 r3: with --refine, grey the vacated positions")
     ap.add_argument("--ring", action="store_true", help="round 17 r2: with --refine, keep pasted sprite interiors out of the mask")
     ap.add_argument("--refine", action="store_true", help="round 17: train a refiner on rough composites (needs src_seg)")
@@ -216,6 +220,8 @@ def main():
         cin = cond
         if a.future_dropout > 0 and random.random() < a.future_dropout:
             hide = fm.copy(); hide[: min(t_e + 2, len(fm))] = False
+            if a.keep_insert:  # round 20: grey only the source future, not the inserted object (round 14 F greyed both)
+                hide &= np.abs(cond.astype(np.int16) - source.astype(np.int16)).max(-1) <= 20
             cin = cond.copy(); cin[hide] = 127
         ctx, x0 = encode(pipe, cin, target, t_e, device, dtype, fm)
         u = torch.rand(1, device=device)
