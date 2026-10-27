@@ -6,7 +6,7 @@ sigma drawn as in the VDN trainer (video shift 12, uniform u), and the loss is t
 x0 - n on zone rows only. Audio rows (H3 generates sound jointly) carry zero latents noised at the paired audio t and
 get no loss. LoRA r128 / alpha 128 on attn to_q / to_k / to_v / to_out.0 of the 50 blocks (the VACE recipe's choice),
 AdamW 1e-4, gradient checkpointing, DDP over the GPUs, pools mixed by --mix, effective batch = world * accum.
-Resumes from the newest OUT/lora_step* (optimiser state not restored, as train_vace_lora.py).
+Resumes from the newest OUT/lora_step* (optimiser state not restored, as train_vace_lora.py); saves are atomic (tmp + rename).
 Usage (torchrun, venv sgr_vdn_h3): train_h3_lora.py --lat-dir A B --mix 0.5 0.5 --out DIR --steps N [--accum 4]"""
 import argparse
 import json
@@ -134,7 +134,9 @@ def main():
                                   "sec": round(time.time() - t0, 1)}) + "\n")
             log.flush()
             if step % a.save_every == 0 or step == a.steps:
-                tr.save_pretrained(a.out / f"lora_step{step}")
+                tmp = a.out / f".tmp_lora_step{step}"  # rename after the write: a killed save never looks complete
+                tr.save_pretrained(tmp)
+                tmp.rename(a.out / f"lora_step{step}")
     dist.barrier()
     dist.destroy_process_group()
 
