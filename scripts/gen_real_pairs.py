@@ -126,7 +126,9 @@ def main():
     m = json.loads((ER.REAL / "manifest.json").read_text())
     clips = [c for c in (m["clips"] if isinstance(m, dict) else m)
              if not is_test(c["id"]) and not any(e in c["id"] for e in EXCLUDE) and (ER.REAL / trk_dir / f"{c['id']}.npz").exists()]
-    jobs = [(c, j) for c in clips for j in range(per_clip)]
+    j0 = int(os.environ.get("CR_J0", "0"))  # name offset for a second batch into the same naming scheme
+    min_cov = float(os.environ.get("CR_MIN_COV", "0"))  # round 20 E5: keep consequential pairs only if the zone covers them
+    jobs = [(c, j) for c in clips for j in range(j0, j0 + per_clip)]
     jobs = jobs[shard::nsh]
     rng = np.random.default_rng(seed * 1000 + shard)
     cache = {}
@@ -150,7 +152,7 @@ def main():
         H, W = video.shape[1:3]
         fps = float(c["fps"])
         first = min(int(np.argmax(d["area"] > 0)) for d in raw.values())
-        for _attempt in range(30):
+        for _attempt in range(80 if min_cov else 30):
             s = sample_iv(rng, raw, movers, W, H, None if scene is None else scene["lab"])
             if s is None:
                 continue
@@ -207,6 +209,11 @@ def main():
             rs = lambda v: np.stack([cv2.resize(v[i], (OW, OH), interpolation=cv2.INTER_AREA) for i in sel])
             S_, C_, T_ = rs(src), rs(v_none), rs(v_phys)
             te12 = t_e // 2
+            if consequential and min_cov:
+                from zone import coverage, zone_mask
+                cv_ = coverage(zone_mask(S_, C_, te12), C_, T_, te12)
+                if cv_["changed_px"] >= 200 and cv_["coverage"] < min_cov:
+                    continue
             ins = (np.abs(C_[te12].astype(np.int16) - S_[te12].astype(np.int16)).max(-1) > 20)
             meta = {"kind": "real_pseudo", "clip": c["id"], "iv": iv, "t_e24": int(t_e), "consequential": bool(consequential),
                     "max_dev_r": round(dev, 2), "fps_src": fps, "frames": T12, "fps": 12}

@@ -6,6 +6,11 @@ real:  for each condition dir (runs/e2e_real/<name>/<pair>.mp4, or the built-in 
        A condition's video is compared frame by frame on its own 24 fps timeline (49 frames for half speed).
 kub:   for generated Kubric val pairs (runs/synth_traj/<name>/val/<pair>.npz), rel vs the ground truth as in
        eval_synth_consequence (region where target differs from the editor's input).
+track: position-tolerant score (round 20, 2026-10-27; the pixel score above rewards blur: a sharp ball one diameter
+       off scores below no reaction). Foreground = |frame - background| > 40 (opened), background = per-pixel median of
+       the none and physics renders after t_e (the inserted object is static, so it is background). Per frame where
+       physics and none differ, d(a, b) = symmetric mean nearest-foreground distance in px (480x272, capped at 80; 80
+       if one side has foreground and the other none); rel = (D_none - D) / (D_none + D) with D = mean d(video, physics).
 strip: labelled strips (rows = videos, columns = 5 times) for visual inspection.
 """
 from __future__ import annotations
@@ -66,6 +71,52 @@ def cmd_real(a):
     (a.out / "real_scores.json").write_text(json.dumps(rows, indent=0))
 
 
+CAP = 80.0
+
+
+def foreground(v, bg):
+    fg = (np.abs(v - bg).max(-1) > 40).astype(np.uint8)
+    return np.stack([cv2.morphologyEx(f, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8)) for f in fg]).astype(bool)
+
+
+def chamfer(a, b):
+    if not a.any() and not b.any():
+        return 0.0
+    if not a.any() or not b.any():
+        return CAP
+    da = cv2.distanceTransform((~a).astype(np.uint8), cv2.DIST_L2, 3)  # distance to the nearest a pixel
+    db = cv2.distanceTransform((~b).astype(np.uint8), cv2.DIST_L2, 3)
+    return min(0.5 * (float(db[a].mean()) + float(da[b].mean())), CAP)
+
+
+def cmd_track(a):
+    inputs = ROOT / a.inputs
+    rows = []
+    for name in a.names:
+        for d in sorted(x for x in inputs.iterdir() if (x / "meta.json").exists()):
+            t_e = json.loads((d / "meta.json").read_text())["t_e"]
+            f = {"none": d / "none.mp4", "physics": d / "physics.mp4"}.get(name, ROOT / "runs/e2e_real" / name / f"{d.name}.mp4")
+            if not f.exists():
+                continue
+            v = read_small(f)
+            n = len(v)
+            none, phys = read_small(d / "none.mp4", n), read_small(d / "physics.mp4", n)
+            bg = np.median(np.concatenate([none[t_e:], phys[t_e:]]), axis=0)
+            fv, fn, fp = foreground(v, bg), foreground(none, bg), foreground(phys, bg)
+            frames = [t for t in range(t_e, n) if (np.abs(phys[t] - none[t]).max(-1) > 30).sum() >= 20]
+            if not frames:
+                continue
+            D = np.mean([chamfer(fv[t], fp[t]) for t in frames])
+            Dn = np.mean([chamfer(fn[t], fp[t]) for t in frames])
+            rows.append({"cond": name, "pair": d.name, "rel": (Dn - D) / max(Dn + D, 1e-6), "D": D, "D_none": Dn})
+        sel = [r["rel"] for r in rows if r["cond"] == name]
+        if sel:
+            dd = [r["D"] for r in rows if r["cond"] == name]
+            print(f"{name:18s} clips {len(sel):2d}  track rel {np.mean(sel):+.3f}  reacts {sum(x > 0 for x in sel):2d}  D {np.mean(dd):5.1f} px", flush=True)
+    a.out.mkdir(parents=True, exist_ok=True)
+    (a.out / "track_scores.json").write_text(json.dumps(rows, indent=0))
+
+
 def cmd_kub(a):
     rows = []
     for name in a.names:
@@ -116,14 +167,14 @@ def cmd_strip(a):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("cmd", choices=("real", "kub", "strip"))
+    ap.add_argument("cmd", choices=("real", "track", "kub", "strip"))
     ap.add_argument("--names", nargs="+", default=[])
     ap.add_argument("--pairs", nargs="+", default=[])
     ap.add_argument("--kind", choices=("real", "kub"), default="real")
     ap.add_argument("--out", type=Path, default=ROOT / "runs/diag_real")
     ap.add_argument("--inputs", default="runs/e2e_real_inputs", help="dir with src / none / physics per pair")
     a = ap.parse_args()
-    {"real": cmd_real, "kub": cmd_kub, "strip": cmd_strip}[a.cmd](a)
+    {"real": cmd_real, "track": cmd_track, "kub": cmd_kub, "strip": cmd_strip}[a.cmd](a)
 
 
 if __name__ == "__main__":

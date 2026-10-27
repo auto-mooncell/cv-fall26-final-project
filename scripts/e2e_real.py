@@ -32,6 +32,7 @@ def main():
     ap.add_argument("--lora", action="append", default=[])
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--steps", type=int, default=30)
+    ap.add_argument("--guidance", type=float, default=5.0, help="CFG scale (round 20: 1.0 = no CFG keeps movers sharper)")
     ap.add_argument("--half-speed", action="store_true",
                     help="round 14 H: 49 consecutive 24 fps frames instead of every 2nd (motion per frame halved)")
     ap.add_argument("--hide-future", action="store_true",
@@ -104,7 +105,7 @@ def main():
                 cin[hide] = 127
             gen = pipe(video=[Image.fromarray(f) for f in cin], mask=[Image.fromarray(r.astype(np.uint8) * 255) for r in region],
                        reference_images=refs, prompt=E.PROMPT, negative_prompt="", height=E.H, width=E.W, num_frames=E.T, num_inference_steps=a.steps,
-                       guidance_scale=5.0, generator=torch.Generator("cuda").manual_seed(a.seed), output_type="np").frames[0]
+                       guidance_scale=a.guidance, generator=torch.Generator("cuda").manual_seed(a.seed), output_type="np").frames[0]
             gen = (np.clip(gen, 0, 1) * 255).round().astype(np.uint8)
             if a.half_speed:
                 big = np.stack([cv2.resize(f, (base.shape[2], base.shape[1]), interpolation=cv2.INTER_LINEAR) for f in gen])
