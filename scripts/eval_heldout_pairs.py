@@ -64,7 +64,10 @@ def main():
     files = sorted(a.dir.glob("pair_*.npz"))
     mine = files[a.shard::a.nsh]
     pipe = None
-    if a.lora not in ("none", "physics"):
+    if a.lora.startswith("npz:"):  # generations made elsewhere (h3_edit.py), DIR/{stem}_s{seed}.npz
+        src_dir = Path(a.lora[4:])
+        mine = [f for f in mine if (src_dir / f"{f.stem}_s{a.seed}.npz").exists()]
+    elif a.lora not in ("none", "physics"):
         from diffusers import WanVACEPipeline
         pipe = WanVACEPipeline.from_pretrained(R / "weights/Wan2.1-VACE-1.3B-diffusers", torch_dtype=torch.bfloat16).to("cuda")
         pipe.load_lora_weights(a.lora, weight_name="pytorch_lora_weights.safetensors", adapter_name="x")
@@ -79,6 +82,8 @@ def main():
             g = cond
         elif a.lora == "physics":
             g = tgt
+        elif a.lora.startswith("npz:"):
+            g = np.load(src_dir / f"{f.stem}_s{a.seed}.npz")["gen"]
         else:
             g = pipe(video=[Image.fromarray(x) for x in cond], mask=[Image.fromarray(r.astype(np.uint8) * 255) for r in z],
                      prompt=E.PROMPT, negative_prompt="", height=E.H, width=E.W, num_frames=E.T, num_inference_steps=30,
