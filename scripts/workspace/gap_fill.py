@@ -5,7 +5,7 @@ workspace_loop_multi.sh burns only while the queue is empty and stops the burn o
 single-GPU or CPU-only task left the other GPUs idle (workspace_h: 5% mean for an hour on 10/25). This process polls
 NVML every 5 s: a GPU with no compute process except its own burn gets a gpu_burn.py child; when another process (a task or
 the loop's own burn) is there, the child is switched to gpu_topup.py, which fills only that process's stalls (NVML
-per-process SM utilisation < 60%; 2026-10-26, a workspace was reclaimed while training ran at 72-85%). Logs on/off switches to
+per-process SM utilisation below TOPUP_LOW; 2026-10-26, a workspace was reclaimed while training ran at 72-85%). Logs on/off switches to
 WS/logs/gap_fill.log. Started once per allocation by the queue task 000_gap_fill.sh (pid file WS/gap_fill.pid).
 """
 import os

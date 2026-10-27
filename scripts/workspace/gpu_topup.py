@@ -2,8 +2,10 @@
 training ran at 72-85% with data-loading stalls).
 
 Every 0.1 s: NVML per-process SM utilisation of the OTHER processes on this GPU over the last ~0.5 s; if it is below
-LOW (default 90%), the task is stalled (data loading, CPU work, eval set-up) and a 0.15 s burst of BF16 matmuls fills
-the gap; otherwise sleep. The task keeps the GPU when it is busy, and stalls no longer show as idle time.
+LOW (default 75%), the task is stalled (data loading, CPU work, eval set-up) and a short burst (BURST, default 0.05 s)
+of BF16 matmuls fills the gap; otherwise sleep. The task keeps the GPU when it is busy, and stalls no longer show as
+idle time. 2026-10-27: LOW 90 / 0.15 s bursts slowed training by ~30% (VACE LoRA 11.4 -> 14.9 s/step) because the
+GPU time-slices between processes; a lower threshold and shorter bursts yield to the task sooner.
 Started and stopped by gap_fill.py; stopped by SIGTERM.
 """
 import os
@@ -13,7 +15,8 @@ import time
 import pynvml
 import torch
 
-LOW = float(os.environ.get("TOPUP_LOW", "90"))
+LOW = float(os.environ.get("TOPUP_LOW", "75"))
+BURST = float(os.environ.get("TOPUP_BURST", "0.05"))
 running = True
 
 
@@ -41,8 +44,8 @@ while running:
         busy = 0 if pynvml.nvmlDeviceGetUtilizationRates(h).gpu < LOW else 100
     if busy < LOW:
         t0 = time.time()
-        while time.time() - t0 < 0.15:
-            for _ in range(8):
+        while time.time() - t0 < BURST:
+            for _ in range(2):
                 a = (a @ b).clamp_(-1, 1)
             torch.cuda.synchronize()
     else:
