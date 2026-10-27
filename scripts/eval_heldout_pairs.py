@@ -6,6 +6,7 @@ diag_real.py track (position-tolerant: physics +1, none 0). cov06 = zone coverag
 Usage: eval_heldout_pairs.py NAME LORA|none OUT_JSON [--shard k --nsh n --seed 42 --dir data/pairs_real/test_heldout --save 8]"""
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -69,7 +70,7 @@ def main():
         mine = [f for f in mine if (src_dir / f"{f.stem}_s{a.seed}.npz").exists()]
     elif a.lora not in ("none", "physics"):
         from diffusers import WanVACEPipeline
-        pipe = WanVACEPipeline.from_pretrained(R / "weights/Wan2.1-VACE-1.3B-diffusers", torch_dtype=torch.bfloat16).to("cuda")
+        pipe = WanVACEPipeline.from_pretrained(R / "weights" / os.environ.get("VACE_MODEL", "Wan2.1-VACE-1.3B-diffusers"), torch_dtype=torch.bfloat16).to("cuda")
         pipe.load_lora_weights(a.lora, weight_name="pytorch_lora_weights.safetensors", adapter_name="x")
         pipe.set_adapters(["x"], [1.0])
     a.out.parent.mkdir(parents=True, exist_ok=True)
