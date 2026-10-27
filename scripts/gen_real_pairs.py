@@ -124,8 +124,9 @@ def main():
     trk_dir = os.environ.get("CR_TRACKS", "tracks_v3")
     scene_dir = ROOT / os.environ.get("CR_SCENE_DIR", "runs/scene_geo_v3b")
     m = json.loads((ER.REAL / "manifest.json").read_text())
+    test = os.environ.get("CR_SPLIT", "train") == "test"  # round 20: held-out pseudo-pairs for evaluation (test scenarios only)
     clips = [c for c in (m["clips"] if isinstance(m, dict) else m)
-             if not is_test(c["id"]) and not any(e in c["id"] for e in EXCLUDE) and (ER.REAL / trk_dir / f"{c['id']}.npz").exists()]
+             if is_test(c["id"]) == test and not any(e in c["id"] for e in EXCLUDE) and (ER.REAL / trk_dir / f"{c['id']}.npz").exists()]
     j0 = int(os.environ.get("CR_J0", "0"))  # name offset for a second batch into the same naming scheme
     min_cov = float(os.environ.get("CR_MIN_COV", "0"))  # round 20 E5: keep consequential pairs only if the zone covers them
     jobs = [(c, j) for c in clips for j in range(j0, j0 + per_clip)]

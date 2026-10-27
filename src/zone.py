@@ -8,17 +8,23 @@ copies the source everywhere else through the inactive stream. No ground truth i
 """
 from __future__ import annotations
 
+import os
+
 import cv2
 import numpy as np
 
+# round 20 E7: zone dilation as a fraction of the width; ZONE_DILATE widens it for training, generation and pair filtering
+DILATE = float(os.environ.get("ZONE_DILATE", "0.06"))
 
-def zone_mask(source: np.ndarray, cond: np.ndarray, t_e: int, thr: int = 20, dilate_frac: float = 0.06) -> np.ndarray:
+
+def zone_mask(source: np.ndarray, cond: np.ndarray, t_e: int, thr: int = 20, dilate_frac: float | None = None) -> np.ndarray:
     """source, cond: T x H x W x 3 uint8 -> T x H x W bool mask (False before t_e)."""
     src = source.astype(np.int16)
     moving = (np.abs(np.diff(src, axis=0)).max(-1) > thr).any(0)
     pasted = np.abs(cond[t_e].astype(np.int16) - src[t_e]).max(-1) > thr
     zone = (moving | pasted).astype(np.uint8)
     zone = cv2.morphologyEx(zone, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))  # drop codec/render speckle
+    dilate_frac = DILATE if dilate_frac is None else dilate_frac
     k = max(3, int(round(dilate_frac * source.shape[2])) | 1)
     zone = cv2.dilate(zone, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k))).astype(bool)
     mask = np.zeros(source.shape[:3], bool)
