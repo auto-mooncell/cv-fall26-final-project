@@ -37,6 +37,7 @@ import tracks as TR  # noqa: E402
 TEST_SCENARIOS = ("piq_ball_hits_duck", "piq_ball_train", "piq_roll_front_box", "piq_ball_ramp", "wc_carom_c")
 EXCLUDE = ("domino", "piq_roll_in_box_left")  # out of plane / failed track (round 18)
 OW, OH, T12 = 480, 272, 49
+SLIDERS = ("car", "box", "block", "book", "mouse", "phone", "case", "brick")  # round 21: translate without rolling
 
 
 def is_test(cid: str) -> bool:
@@ -52,7 +53,7 @@ def ball_like(d) -> bool:
     return bool(asp) and 0.6 <= float(np.median(asp)) <= 1.6
 
 
-def sample_iv(rng, raw, movers, W, H, lab=None):
+def sample_iv(rng, raw, movers, W, H, lab=None, t_min=0):
     """One random intervention: (iv dict, t_nat) or None."""
     m = movers[rng.integers(len(movers))]
     d = raw[m]
@@ -62,7 +63,7 @@ def sample_iv(rng, raw, movers, W, H, lab=None):
     uv = TR.fill(uv.astype(np.float32)).astype(np.float64)
     r = TR._radius(d["area"])
     sp = np.r_[0, np.linalg.norm(np.diff(uv, axis=0), axis=1)]
-    cand = [t for t in ok if t >= ok[0] + 3 and sp[t] > 0.8]
+    cand = [t for t in ok if t >= max(ok[0] + 3, t_min) and sp[t] > 0.8]
     if not cand:
         return None
     t_nat = int(cand[rng.integers(max(1, len(cand) // 2))])  # early half of the motion: room for consequences
@@ -145,7 +146,15 @@ def main():
             video = E.read(ER.REAL / c["clip"])
             z = np.load(scene_dir / f"{c['id']}.npz") if (scene_dir / f"{c['id']}.npz").exists() else None
             scene = {"lab": z["lab"], "comps": list(z["comps"])} if z is not None else None
-            movers = [n for n, d in raw.items() if np.ptp(d["uv"][d["area"] > 0], axis=0).max() > 4 * TR._radius(d["area"]) and ball_like(d)]
+            pt = "t_launch" in c  # round 21: Perception Test launch clips: the launched object after release, until the next action
+            if pt:
+                for d in raw.values():
+                    d["area"][int(c["t_free"]) + 1:] = 0
+            labels = {s_["name"]: s_["label"] for s_ in c.get("seeds", [])}
+            movers = [n for n, d in raw.items() if np.ptp(d["uv"][d["area"] > 0], axis=0).max() > 4 * TR._radius(d["area"])
+                      and (ball_like(d) or (pt and any(k in labels.get(n, "") for k in SLIDERS)))]
+            if pt:
+                movers = [n for n in movers if n == "moving_0"]
             cache = {c["id"]: (raw, video, scene, movers)}
         raw, video, scene, movers = cache[c["id"]]
         if not movers:
@@ -154,7 +163,7 @@ def main():
         fps = float(c["fps"])
         first = min(int(np.argmax(d["area"] > 0)) for d in raw.values())
         for _attempt in range(80 if min_cov else 30):
-            s = sample_iv(rng, raw, movers, W, H, None if scene is None else scene["lab"])
+            s = sample_iv(rng, raw, movers, W, H, None if scene is None else scene["lab"], int(c["t_launch"][1]) + 2 if "t_launch" in c else 0)
             if s is None:
                 continue
             iv, t_nat = s
@@ -162,7 +171,7 @@ def main():
                 continue
             te24 = int(round(t_nat * 24 / fps))
             s0 = max(0, te24 - 8)
-            idx = np.clip(np.round((s0 + np.arange(ER.T24)) * fps / 24).astype(int), 0, len(video) - 1)
+            idx = np.clip(np.round((s0 + np.arange(ER.T24)) * fps / 24).astype(int), 0, min(len(video) - 1, int(c.get("t_free", 10 ** 6))))
             t_e = te24 - s0
             inputs = {}
             for n, d in raw.items():

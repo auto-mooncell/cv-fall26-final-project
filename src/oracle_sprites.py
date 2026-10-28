@@ -23,6 +23,7 @@ import eval_pcve_paste as E  # noqa: E402
 CACHE = E.ROOT / "third_party/PCVE-RigidBench/eval/metrics/gt_tracks_gsam2"
 OUT = E.ROOT / "runs/oracle_sprites"
 MW, MH = 640, 360  # harness mask grid
+MAX_FRAC = float(__import__("os").environ.get("CR_MAX_FRAC", "0.03"))  # round 21: annotation-seeded tracks (books, boxes) may be larger
 
 
 def tracks(path: Path) -> dict:
@@ -33,7 +34,7 @@ def tracks(path: Path) -> dict:
         packed = z[f"{n}__mask"]
         m = np.unpackbits(packed, axis=-1, count=MW * MH).reshape(len(packed), MH, MW).astype(bool)
         area = z[f"{n}__area"].astype(np.float64).copy()
-        area[m.reshape(len(m), -1).mean(1) > 0.03] = 0  # a "track" covering >3% of the frame grabbed the table
+        area[m.reshape(len(m), -1).mean(1) > MAX_FRAC] = 0  # a "track" covering >3% of the frame grabbed the table
         out[n] = {"uv": z[f"{n}__uv"].astype(np.float32), "area": area, "mask": m}
     return out
 

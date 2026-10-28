@@ -37,31 +37,80 @@ FAR = -1.0e4
 CLEAR = float(os.environ.get("CR_REV_CLEAR", "2.5"))  # O must leave its start spot by this many radii
 
 
-def find_events(raw, fps):
-    """[(t_contact, M, O)]: O at rest before the contact, M moving into it, O leaves its start spot afterwards."""
-    src = {n: P.smooth(TR.fill(np.where((d["area"] > 0)[:, None], d["uv"], np.nan).astype(np.float32)).astype(np.float64))
+def no_contact_path(d, tc, fps):
+    """M's centroid on all native frames: as filmed up to tc - 2k, then extrapolated with the velocity / acceleration
+    fitted on [tc - 12k, tc - 2k] per axis (rolling friction, a fall); a decelerating mover stops instead of reversing."""
+    k = max(1, int(round(fps / 24)))
+    vis = d["area"] > 0
+    uv = TR.fill(np.where(vis[:, None], d["uv"], np.nan).astype(np.float32)).astype(np.float64)
+    path = uv.copy()
+    t0 = tc - 2 * k
+    ts = np.arange(max(tc - 12 * k, 1), t0 + 1)
+    v = np.diff(uv, axis=0)[ts - 1]  # velocity at frame t = uv[t] - uv[t-1]
+    A = np.c_[np.ones(len(ts)), ts - t0]
+    coef = np.linalg.lstsq(A, v, rcond=None)[0] if len(ts) >= 3 else np.array([v.mean(0), np.zeros(2)])
+    v0, a = coef[0], coef[1]
+    vel, p = v0.copy(), uv[t0].copy()
+    for t in range(t0 + 1, len(uv)):
+        nv = vel + a
+        if np.dot(nv, v0) <= 0:  # decelerated to rest
+            nv = np.zeros(2)
+            a = np.zeros(2)
+        vel = nv
+        p = p + vel
+        path[t] = p
+    return path
+
+
+def find_events(raw, fps, t_min=0, movers=None):
+    """[(t_contact, M, O)]: M moving into O, O at rest before the contact, O leaves its start spot afterwards.
+    Contact = first frame (>= t_min, e.g. after the hand released M) with the gap between the two discs below
+    0.35 (r_M + r_O); both must be tracked there (velocity-jump detection missed most real contacts)."""
+    vis = {n: d["area"] > 0 for n, d in raw.items()}
+    src = {n: P.smooth(TR.fill(np.where(vis[n][:, None], d["uv"], np.nan).astype(np.float32)).astype(np.float64))
            for n, d in raw.items()}
     radii = {n: max(TR._radius(d["area"]), 2.0) for n, d in raw.items()}
-    ev = P.source_events(src, radii)
     k = max(1, int(round(fps / 24)))  # speeds per 24 fps frame
+    sp = lambda n, a, b: float(np.nanmedian(np.linalg.norm(np.diff(src[n][max(a, 0):b], axis=0), axis=1))) * k if b - a > 1 else 0.0
     out = []
-    for o, evs in ev.items():
-        if not evs:
+    for m in raw:
+        if movers is not None and m not in movers:
             continue
-        t, m = evs[0]  # first contact of O only: later ones are already consequences
-        if t < 12 * k or m not in src:
-            continue
-        sp = lambda n, a, b: float(np.nanmedian(np.linalg.norm(np.diff(src[n][a:b], axis=0), axis=1))) * k
-        if sp(o, t - 12 * k, t - 2 * k) > 0.3 or sp(m, t - 8 * k, t - 2 * k) < 1.0:
-            continue
-        if raw[o]["area"][t - 2 * k] <= 0 or raw[m]["area"][t - 2 * k] <= 0:
-            continue
-        vis = raw[o]["area"] > 0
-        later = np.nonzero(vis[t:])[0] + t
-        if not len(later) or np.linalg.norm(raw[o]["uv"][later] - raw[o]["uv"][t - 2 * k], axis=1).max() < CLEAR * radii[o]:
-            continue  # O never clears its start spot: the plate there would be inpainted, not filmed
-        out.append((int(t), m, o))
-    return out
+        for o in raw:
+            if o == m:
+                continue
+            both = vis[m] & vis[o]
+            gap = np.linalg.norm(src[m] - src[o], axis=1) - radii[m] - radii[o]
+            hit = [t for t in np.nonzero(both & (gap <= 0.35 * (radii[m] + radii[o])))[0] if t >= max(t_min, 6 * k)]
+            if not hit:
+                continue
+            t = int(hit[0])
+            if sp(o, t - 10 * k, t - k) > 0.5 or sp(m, t - 6 * k, t - k) < 1.5 or gap[max(t - 6 * k, 0)] < 0.5 * radii[m]:
+                continue  # O must be resting, M arriving (not already touching it)
+            later = np.nonzero(vis[o][t:])[0] + t
+            o_disp = float(np.linalg.norm(src[o][later] - src[o][t - k], axis=1).max()) / radii[o] if len(later) else 0.0
+            if o_disp < CLEAR:
+                continue  # O never clears its start spot: the plate there would be inpainted, not filmed
+            a_, b_ = t + 2 * k, t + 6 * k  # M must react (a 2D overlap can be M passing in front of / behind O)
+            if b_ >= len(vis[m]) or not vis[m][a_:b_ + 1].all():
+                continue
+            v0, v1 = src[m][t - k] - src[m][t - 4 * k], src[m][b_] - src[m][a_]
+            n0, n1 = np.linalg.norm(v0), np.linalg.norm(v1)
+            turn = float(np.degrees(np.arccos(np.clip(np.dot(v0, v1) / max(n0 * n1, 1e-6), -1, 1)))) if n1 > 1e-3 else 180.0
+            if not (o_disp >= 0.5 or turn > 30 or n1 / 4 < 0.5 * n0 / 3):
+                continue
+            others = [n for n in raw if n not in (m, o) and vis[n][t:].sum() > 1
+                      and np.ptp(src[n][t:][vis[n][t:]], axis=0).max() > 0.5 * radii[n]]
+            if others:  # a third object moves after the contact (a chain, or a hand): the no-contact source would
+                continue  # keep that motion without its cause
+            out.append((t, m, o))
+    out.sort()
+    firsts, seen = [], set()
+    for t, m, o in out:  # first contact of each O only: later ones are already consequences
+        if o not in seen:
+            firsts.append((t, m, o))
+            seen.add(o)
+    return firsts
 
 
 def main():
@@ -82,7 +131,11 @@ def main():
         raw = {n: d for n, d in raw.items() if (d["area"] > 0).sum() >= 10}
         raw = dict(sorted(raw.items(), key=lambda kv: -(kv[1]["area"] > 0).sum())[:6])
         fps = float(c["fps"])
-        evs = find_events(raw, fps)
+        t_rel = int(c["t_launch"][1]) + 2 if "t_launch" in c else 0  # Perception Test: after the hand let go
+        t_free = int(c.get("t_free", 10 ** 6))  # Perception Test: the person's next action starts after this frame
+        for d in raw.values():  # nothing after it counts (a hand picking M up is not a consequence)
+            d["area"][t_free + 1:] = 0
+        evs = find_events(raw, fps, t_rel, ["moving_0"] if "t_launch" in c else None)  # the launched object only
         print(c["id"], "events", [(t, m, o) for t, m, o in evs], flush=True)
         if not evs:
             continue
@@ -96,11 +149,16 @@ def main():
                 if (out / name).exists():
                     continue
                 tc24 = int(round(tc * 24 / fps))
-                te24 = tc24 - int(rng.integers(6, 21))  # O appears 0.25-0.85 s before the filmed contact
+                lo24 = max(int(np.ceil(t_rel * 24 / fps)) + 1, tc24 - 20)  # O appears after the release and
+                if lo24 > tc24 - 4:  # 0.17-0.85 s before the filmed contact
+                    continue
+                te24 = int(rng.integers(lo24, tc24 - 3))
                 s0 = max(0, te24 - 8)
-                idx = np.clip(np.round((s0 + np.arange(ER.T24)) * fps / 24).astype(int), 0, len(video) - 1)
+                idx = np.clip(np.round((s0 + np.arange(ER.T24)) * fps / 24).astype(int), 0, min(len(video) - 1, t_free))
+                if tc > t_free - 12:  # under 0.4 s of filmed consequence before the hands return
+                    continue
                 t_e = te24 - s0
-                if t_e < 2 or raw[ob]["area"][idx[t_e]] <= 0 or raw[mv]["area"][idx[t_e]] <= 0:
+                if t_e < 2 or idx[t_e] < t_rel or raw[ob]["area"][idx[t_e]] <= 0 or raw[mv]["area"][idx[t_e]] <= 0:
                     continue
                 gap = np.linalg.norm(raw[ob]["uv"][idx[t_e]] - raw[mv]["uv"][idx[t_e]]) - TR._radius(raw[ob]["area"]) - TR._radius(raw[mv]["area"])
                 if gap < 4:
@@ -110,10 +168,10 @@ def main():
                     uv = d["uv"].astype(np.float32).copy()
                     uv[d["area"] <= 0] = np.nan
                     inputs[n] = {"uv": uv[idx], "r": TR._radius(d["area"])}
-                inputs[TR.INS] = {"uv": np.full((ER.T24, 2), np.nan, np.float32), "c": np.zeros(2, np.float32), "r": 1.0,
-                                  "static": True, "discs": [], "op": "delete", "target": ob}
-                phys = P.predict(inputs, 0, ER.T24, scene=scene)
-                pred = {n: phys[n] for n in raw if n != ob and n in phys}
+                # every other object as filmed, O gone, M on its no-contact path (the round-18 physics replays only
+                # the contacts it detects itself and left M bouncing off nothing in 6 of 24 first pairs)
+                pred = {n: TR.fill(inputs[n]["uv"]) for n in raw if n not in (ob, mv)}
+                pred[mv] = no_contact_path(raw[mv], tc, fps)[idx].astype(np.float32)
                 pred[ob] = np.full((ER.T24, 2), FAR, np.float32)
                 pred[TR.INS] = np.full((ER.T24, 2), FAR, np.float32)
                 dev = {n: float(np.nanmax(np.linalg.norm(TR.fill(np.asarray(pred[n], np.float64)) - TR.fill(inputs[n]["uv"]).astype(np.float64), axis=1)))
@@ -149,6 +207,7 @@ def main():
                 cv_ = coverage(zone_mask(S_, C_, te12), C_, T_, te12)
                 ins = (np.abs(C_[te12].astype(np.int16) - S_[te12].astype(np.int16)).max(-1) > 20)
                 meta = {"kind": "real_reverse", "clip": c["id"], "mover": mv, "object": ob, "t_contact_src": tc, "t_e24": int(t_e),
+                        "frozen_from24": int(np.argmax(idx >= t_free)) if (idx >= t_free).any() else None,
                         "consequential": True, "max_dev_r": {k: round(v, 2) for k, v in dev.items()}, "zone_cov": round(float(cv_["coverage"]), 3),
                         "fps_src": fps, "frames": T12, "fps": 12, "src_hw": [H, W]}
                 tmp = out / ("tmp_" + name)
