@@ -35,6 +35,8 @@ from gen_real_pairs import EXCLUDE, OH, OW, T12, is_test  # noqa: E402
 CR.draw_insert = lambda *a, **k: None  # nothing is inserted on the source side: O is only deleted
 FAR = -1.0e4
 CLEAR = float(os.environ.get("CR_REV_CLEAR", "2.5"))  # O must leave its start spot by this many radii
+VOID_PLATES = Path(os.environ["CR_VOID_PLATES"]) if os.environ.get("CR_VOID_PLATES") else None  # scripts/void_plates.py
+WORN = {"bra", "sock", "socks", "glove", "gloves", "towel", "hat", "cap", "scarf", "belt", "tie"}  # slipped past SKIP
 
 
 def no_contact_path(d, tc, fps):
@@ -143,7 +145,10 @@ def main():
         H, W = video.shape[1:3]
         z = np.load(scene_dir / f"{c['id']}.npz") if (scene_dir / f"{c['id']}.npz").exists() else None
         scene = {"lab": z["lab"], "comps": list(z["comps"])} if z is not None else None
+        labels = {s["name"]: s["label"].lower() for s in c.get("seeds", [])}
         for ei, (tc, mv, ob) in enumerate(evs):
+            if labels.get(ob) in WORN:
+                continue
             for j in range(per_ev):
                 name = f"rev_{c['id']}_{ei:02d}_{j:02d}.npz"
                 if (out / name).exists():
@@ -162,6 +167,16 @@ def main():
                     continue
                 gap = np.linalg.norm(raw[ob]["uv"][idx[t_e]] - raw[mv]["uv"][idx[t_e]]) - TR._radius(raw[ob]["area"]) - TR._radius(raw[mv]["area"])
                 if gap < 4:
+                    continue
+                # round 21b: O pasted from frame t_e must already rest there (a hand placing O passed the 0.3 s check)
+                kk = max(1, int(round(fps / 24)))
+                seg = np.arange(idx[t_e], tc - kk + 1)
+                ao = raw[ob]["area"][seg]
+                if len(seg) and ((ao <= 0).any() or ao.max() / ao.min() > 1.4 or np.linalg.norm(
+                        raw[ob]["uv"][seg] - raw[ob]["uv"][idx[t_e]], axis=1).max() > 0.3 * TR._radius(raw[ob]["area"])):
+                    continue
+                am = raw[mv]["area"][t_rel:tc][raw[mv]["area"][t_rel:tc] > 0]  # thrown at / away from the camera
+                if len(am) < 3 or am.max() / am.min() > 2.0:
                     continue
                 inputs = {}
                 for n, d in raw.items():
@@ -189,6 +204,16 @@ def main():
                     cover[s_:] |= big[:-s_]
                     cover[:-s_] |= big[s_:]
                 plate = O.clean_plate(src, cover)
+                if VOID_PLATES:  # round 21b: under the resting O the plate is VOID's removal, not Telea's smear
+                    vp = VOID_PLATES / f"{c['id']}__{ob}.npz"
+                    if not vp.exists():
+                        continue
+                    zp = np.load(vp)
+                    rep = cover.all(0) & cv2.dilate(zp["region"].astype(np.uint8), np.ones((31, 31), np.uint8)).astype(bool)
+                    ring_ = cv2.dilate(rep.astype(np.uint8), np.ones((21, 21), np.uint8)).astype(bool) & ~cover.all(0)
+                    off = (plate[ring_].astype(np.float32).mean(0) - zp["plate"][ring_].astype(np.float32).mean(0)) if ring_.sum() > 50 else 0.0
+                    a_ = np.maximum(cv2.GaussianBlur(rep.astype(np.float32), (0, 0), 4.0), rep.astype(np.float32))[..., None]
+                    plate = (a_ * (zp["plate"].astype(np.float32) + off) + (1 - a_) * plate.astype(np.float32)).clip(0, 255).astype(np.uint8)
                 CR.PERSP_YH = None
                 dl = [(FAR, FAR, 1.0)]
                 iv = {"type": "ball", "position_xy": [FAR, FAR], "size": {"radius": 1.0}}
