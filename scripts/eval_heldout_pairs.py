@@ -3,7 +3,7 @@ gen_real_pairs.py with CR_SPLIT=test), so arms are compared on ~100+ pairs inste
 cond = the intervention pasted without consequences (the 'none' arm), target = the physics reference. Generation as in
 diag_train_fit.py (zone mask from src/zone.py, ZONE_DILATE respected; outside the zone the cond is copied); score as in
 diag_real.py track (position-tolerant: physics +1, none 0). cov06 = zone coverage of the consequence at the default 0.06.
-Usage: eval_heldout_pairs.py NAME LORA|none OUT_JSON [--shard k --nsh n --seed 42 --dir data/pairs_real/test_heldout --save 8]"""
+Usage: eval_heldout_pairs.py NAME LORA|base|none|physics OUT_JSON [--shard k --nsh n --seed 42 --dir data/pairs_real/test_heldout --save 8]"""
 import argparse
 import json
 import os
@@ -71,8 +71,9 @@ def main():
     elif a.lora not in ("none", "physics"):
         from diffusers import WanVACEPipeline
         pipe = WanVACEPipeline.from_pretrained(R / "weights" / os.environ.get("VACE_MODEL", "Wan2.1-VACE-1.3B-diffusers"), torch_dtype=torch.bfloat16).to("cuda")
-        pipe.load_lora_weights(a.lora, weight_name="pytorch_lora_weights.safetensors", adapter_name="x")
-        pipe.set_adapters(["x"], [1.0])
+        if a.lora != "base":  # round 22: 'base' = the backbone without a LoRA
+            pipe.load_lora_weights(a.lora, weight_name="pytorch_lora_weights.safetensors", adapter_name="x")
+            pipe.set_adapters(["x"], [1.0])
     a.out.parent.mkdir(parents=True, exist_ok=True)
     rows = []
     for f in mine:
