@@ -27,15 +27,49 @@ import eval_pcve_paste as E  # noqa: E402
 from eval_heldout_pairs import track  # noqa: E402
 from zone import coverage, zone_mask  # noqa: E402
 
-GREY = Image.new("RGB", (E.W, E.H), (127, 127, 127))
+GREY = Image.new("RGB", (E.W, E.H), (128, 128, 128))
 BLACK = Image.new("L", (E.W, E.H), 0)
 WHITE = Image.new("L", (E.W, E.H), 255)
+GENERIC = ("A fixed camera films a real scene. The objects already in the scene keep moving exactly as real-world physics "
+           "dictates: a moving object keeps going until it touches something, then stops, bounces off or pushes it. "
+           "Nothing new appears, nothing disappears and nothing else changes.")
+SCENE = ("A fixed camera films a light wooden table indoors. A small dark ball rolls slowly across the table towards "
+         "a yellow rubber duck and a small object standing on the table. Nothing else is in the scene and nothing "
+         "else changes; the ball keeps rolling until it touches something, then stops or bounces off.")
+TAIL = " Nothing else is in the scene and nothing else changes; a moving object keeps going until it touches something, then stops, bounces off or pushes it."
+SCENES = {  # exact scene descriptions per scenario (diag 2026-10-28: VACE continuation and TI2V only work with these)
+    "ball_hits_duck": SCENE,
+    "ball_train": "A fixed camera films a light wooden table indoors with a yellow rubber duck. Several small dark balls roll in a line across the table towards a small object standing on the table." + TAIL,
+    "roll_front_box": "A fixed camera films a light wooden table indoors with a white cardboard box. A small dark ball rolls across the table in front of the box towards a small object standing on the table." + TAIL,
+    "ball_ramp": "A fixed camera films a light wooden table indoors with a cardboard ramp and a blue block. A yellow tennis ball rolls down from the ramp across the table towards a small object standing on the table." + TAIL,
+    "carom": "A fixed camera films a carom billiard table. A billiard ball rolls across the cloth towards another ball or a small object standing on the table." + TAIL,
+    "p101": "A fixed camera looks straight down at a table covered with plain paper, with a ramp on the left. An object slides down the ramp from the left onto the table and towards a block resting on the table." + TAIL,
+}
+
+
+def scene_prompt(stem):
+    for k, v in SCENES.items():
+        if k in stem:
+            return v
+    return GENERIC
+NEUTRAL = ("A realistic video of objects on a table, filmed by a static camera. The objects move and interact "
+           "according to real-world physics; nothing else changes.")
+
+
+PROMPT = E.PROMPT  # overridden by --prompt
+GH, GW = E.H, E.W  # generation size, overridden by --hw (inputs are upsampled, outputs downsampled back to E.H x E.W)
 
 
 def run(pipe, video, mask, n, seed):
-    g = pipe(video=video, mask=mask, prompt=E.PROMPT, negative_prompt="", height=E.H, width=E.W, num_frames=n,
+    if (GH, GW) != (E.H, E.W):
+        video = [im.resize((GW, GH), Image.BICUBIC) for im in video]
+        mask = [im.resize((GW, GH), Image.NEAREST) for im in mask]
+    g = pipe(video=video, mask=mask, prompt=PROMPT, negative_prompt="", height=GH, width=GW, num_frames=n,
              num_inference_steps=30, guidance_scale=5.0, generator=torch.Generator("cuda").manual_seed(seed), output_type="np").frames[0]
-    return (np.clip(g, 0, 1) * 255).round().astype(np.uint8)
+    g = (np.clip(g, 0, 1) * 255).round().astype(np.uint8)
+    if (GH, GW) != (E.H, E.W):
+        g = np.stack([np.array(Image.fromarray(x).resize((E.W, E.H), Image.LANCZOS)) for x in g])
+    return g
 
 
 def gen_i2v(pipe, cond, te, seed):
@@ -83,7 +117,14 @@ def main():
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--save", type=int, default=8)
     ap.add_argument("--max", type=int, default=0)
+    ap.add_argument("--prompt", choices=["insert", "neutral", "empty", "scene", "generic"], default="insert",
+                    help="insert = E.PROMPT (the editor's), neutral = generic scene, empty = '', scene = exact description of the held-out clips")
+    ap.add_argument("--hw", type=int, nargs=2, default=None, metavar=("H", "W"), help="generation size, e.g. 480 832")
     a = ap.parse_args()
+    global PROMPT, GH, GW
+    PROMPT = {"insert": E.PROMPT, "neutral": NEUTRAL, "empty": "", "scene": SCENE, "generic": GENERIC}[a.prompt]
+    if a.hw:
+        GH, GW = a.hw
     files = sorted(a.dir.glob("pair_*.npz"))[a.shard::a.nsh]
     if a.max:
         files = files[: a.max]
@@ -100,6 +141,8 @@ def main():
         d = np.load(f)
         te, src, cond, tgt = int(d["t_e"]), d["source"], d["cond"], d["target"]
         z = zone_mask(src, cond, te)
+        if a.prompt == "scene":
+            PROMPT = scene_prompt(f.stem)
         if a.mode == "none":
             g = cond
         elif a.mode == "physics":
