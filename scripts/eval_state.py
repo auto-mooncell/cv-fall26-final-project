@@ -24,12 +24,20 @@ GENERIC = "A static camera films a table top. Nothing changes; the scene stays t
 NULLS = ("hold", "target", "cut", "dissolve", "blur")
 
 
+CROSS = {"place": ("Tearing something into pieces", "tears the paper into pieces"), "deform": ("Opening something", "opens the box"), "artic": ("Folding something", "folds the cloth")}
+
+
+def cross_prompt(meta):
+    lab, act = CROSS[meta["cls"]] if meta["cls"] in CROSS else CROSS["place"]
+    return "A static camera films a table top. A hand " + act + ". The result stays that way until the end of the video; nothing else changes.", lab
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("name")
     ap.add_argument("lora")
     ap.add_argument("out", type=Path)
-    ap.add_argument("--mode", default="text", choices=("text", "generic", "key", "prevent", "text_grey", "generic_grey", "key_grey", "prevent_grey", "keymid_grey", "keyt_grey", "keytg_grey", "keyt4g_grey", "keyt4_grey") + NULLS)
+    ap.add_argument("--mode", default="text", choices=("text", "generic", "key", "prevent", "text_grey", "generic_grey", "key_grey", "prevent_grey", "keymid_grey", "keyt_grey", "keytg_grey", "keyt4g_grey", "keyt4_grey", "cross", "cross_grey") + NULLS)
     ap.add_argument("--dir", type=Path, default=R / "data/pairs_state/eval")
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--save", type=int, default=12)
@@ -64,6 +72,8 @@ def main():
             base_mode = a.mode.replace("_grey", "")
             kf = None
             L.PROMPT = GENERIC if base_mode in ("generic", "prevent", "keytg", "keyt4g") else meta.get("prompt", GENERIC)
+            if base_mode == "cross":  # the prompt of another class on the same clip (does the text decide the event?)
+                L.PROMPT, cross_label = cross_prompt(meta)
             cond = (S if base_mode != "prevent" else T).copy()
             if a.mode.endswith("_grey"):  # VACE's reactive stream shows the masked pixels: grey them so the source future is really hidden
                 cond[te:][:, z2] = 127
@@ -92,10 +102,10 @@ def main():
             continue
         Q_ = np.median(T[-6:], axis=0).astype(np.float32)
         m["dq"] = [round(float(np.abs(g[k_].astype(np.float32) - Q_).mean(-1)[R_].mean()), 1) for k_ in range(te, len(g))]  # distance to the end state over time
-        m.update({"pair": f.stem, "name": a.name, "mode": a.mode, "seed": a.seed, "cls": meta["cls"], "label": meta["label"], "e1": e1,
+        m.update({"pair": f.stem, "name": a.name, "mode": a.mode, "seed": a.seed, "cls": meta["cls"], "label": meta["label"], "e1": e1, "cross_label": cross_prompt(meta)[1] if a.mode.startswith("cross") else None,
                   "kf": kf if a.lora != "null" else None})
         rows.append(m)
-        if pipe is not None and k % 10 == 0:
+        if pipe is not None and (k % 10 == 0 or os.environ.get("SAVE_ALL")):
             sd = a.out.parent / "videos" / a.name
             sd.mkdir(parents=True, exist_ok=True)
             buf, off = SC.enc_video(g)
