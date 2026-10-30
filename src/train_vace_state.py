@@ -233,7 +233,7 @@ def main():
         fm = rmask if rmask is not None else frame_mask(a.mask_mode, source, cond, t_e)
         cin = cond
         if a.future_dropout > 0 and random.random() < a.future_dropout:
-            hide = fm.copy(); hide[: min(t_e + 2, len(fm))] = False
+            hide = fm.copy()  # round 23: grey from t_e, as eval_state.py *_grey
             if a.keep_insert:  # round 20: grey only the source future, not the inserted object (round 14 F greyed both)
                 hide &= np.abs(cond.astype(np.int16) - source.astype(np.int16)).max(-1) <= 20
             cin = cond.copy(); cin[hide] = 127
