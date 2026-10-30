@@ -29,7 +29,7 @@ def main():
     ap.add_argument("name")
     ap.add_argument("lora")
     ap.add_argument("out", type=Path)
-    ap.add_argument("--mode", default="text", choices=("text", "generic", "key", "prevent", "text_grey", "generic_grey", "key_grey", "prevent_grey", "keymid_grey", "keyt_grey") + NULLS)
+    ap.add_argument("--mode", default="text", choices=("text", "generic", "key", "prevent", "text_grey", "generic_grey", "key_grey", "prevent_grey", "keymid_grey", "keyt_grey", "keytg_grey", "keyt4g_grey", "keyt4_grey") + NULLS)
     ap.add_argument("--dir", type=Path, default=R / "data/pairs_state/eval")
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--save", type=int, default=12)
@@ -63,7 +63,7 @@ def main():
         else:
             base_mode = a.mode.replace("_grey", "")
             kf = None
-            L.PROMPT = GENERIC if base_mode in ("generic", "prevent") else meta.get("prompt", GENERIC)
+            L.PROMPT = GENERIC if base_mode in ("generic", "prevent", "keytg", "keyt4g") else meta.get("prompt", GENERIC)
             cond = (S if base_mode != "prevent" else T).copy()
             if a.mode.endswith("_grey"):  # VACE's reactive stream shows the masked pixels: grey them so the source future is really hidden
                 cond[te:][:, z2] = 127
@@ -75,15 +75,23 @@ def main():
                 kf = min(e1 + 2, 40)
                 cond[kf][z2] = T[kf][z2]
                 z[kf] = False
-            elif base_mode == "keyt":  # the edit at t itself: the settled end state pasted into frame t, then generate on (the B form)
+            elif base_mode in ("keyt", "keytg"):  # the edit at t itself: the settled end state pasted into frame t, then generate on (the B form)
                 kf = te
                 cond[kf][z2] = np.median(T[-6:], axis=0).astype(np.uint8)[z2]
                 z[kf] = False
+            elif base_mode in ("keyt4", "keyt4g"):  # VACE samples the mask at frames 1, 5, ..13, 17..: hold the pasted state over frames 12-16 so the mask really turns off
+                kf = te + 4
+                Q = np.median(T[-6:], axis=0).astype(np.uint8)
+                for k_ in range(te, te + 5):
+                    cond[k_][z2] = Q[z2]
+                    z[k_] = False
             g = L.gen_edit(pipe, cond, z, a.seed)
         A, B = (T, S) if a.mode.startswith("prevent") else (S, T)  # score: from A's state (0) to B's state (1)
         m = SC.score(g, A, B, te, R_, z2, e1)
         if m is None:
             continue
+        Q_ = np.median(T[-6:], axis=0).astype(np.float32)
+        m["dq"] = [round(float(np.abs(g[k_].astype(np.float32) - Q_).mean(-1)[R_].mean()), 1) for k_ in range(te, len(g))]  # distance to the end state over time
         m.update({"pair": f.stem, "name": a.name, "mode": a.mode, "seed": a.seed, "cls": meta["cls"], "label": meta["label"], "e1": e1,
                   "kf": kf if a.lora != "null" else None})
         rows.append(m)
