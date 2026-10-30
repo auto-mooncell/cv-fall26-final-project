@@ -29,7 +29,7 @@ def main():
     ap.add_argument("name")
     ap.add_argument("lora")
     ap.add_argument("out", type=Path)
-    ap.add_argument("--mode", default="text", choices=("text", "generic", "key", "prevent", "text_grey", "generic_grey", "key_grey", "prevent_grey") + NULLS)
+    ap.add_argument("--mode", default="text", choices=("text", "generic", "key", "prevent", "text_grey", "generic_grey", "key_grey", "prevent_grey", "keymid_grey", "keyt_grey") + NULLS)
     ap.add_argument("--dir", type=Path, default=R / "data/pairs_state/eval")
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--save", type=int, default=12)
@@ -62,21 +62,30 @@ def main():
             g = SC.nulls(S, T, te, z2, e1)[a.mode]
         else:
             base_mode = a.mode.replace("_grey", "")
+            kf = None
             L.PROMPT = GENERIC if base_mode in ("generic", "prevent") else meta.get("prompt", GENERIC)
             cond = (S if base_mode != "prevent" else T).copy()
             if a.mode.endswith("_grey"):  # VACE's reactive stream shows the masked pixels: grey them so the source future is really hidden
                 cond[te:][:, z2] = 127
             if base_mode == "key":
-                cond[-1][z2] = T[-1][z2]
-                z[-1] = False
+                kf = len(T) - 1
+                cond[kf][z2] = T[kf][z2]
+                z[kf] = False
+            elif base_mode == "keymid":  # the filmed state right after the event is given; the rest must carry it to the end
+                kf = min(e1 + 2, 40)
+                cond[kf][z2] = T[kf][z2]
+                z[kf] = False
+            elif base_mode == "keyt":  # the edit at t itself: the settled end state pasted into frame t, then generate on (the B form)
+                kf = te
+                cond[kf][z2] = np.median(T[-6:], axis=0).astype(np.uint8)[z2]
+                z[kf] = False
             g = L.gen_edit(pipe, cond, z, a.seed)
-            if a.mode.endswith("_grey"):  # gen_edit composites with cond outside z; z is False before te, and on the kept key frame cond is right
-                pass
-        A, B = (T, S) if a.mode == "prevent" else (S, T)  # score: from A's state (0) to B's state (1)
+        A, B = (T, S) if a.mode.startswith("prevent") else (S, T)  # score: from A's state (0) to B's state (1)
         m = SC.score(g, A, B, te, R_, z2, e1)
         if m is None:
             continue
-        m.update({"pair": f.stem, "name": a.name, "mode": a.mode, "seed": a.seed, "cls": meta["cls"], "label": meta["label"]})
+        m.update({"pair": f.stem, "name": a.name, "mode": a.mode, "seed": a.seed, "cls": meta["cls"], "label": meta["label"], "e1": e1,
+                  "kf": kf if a.lora != "null" else None})
         rows.append(m)
         if pipe is not None and k % 10 == 0:
             sd = a.out.parent / "videos" / a.name
