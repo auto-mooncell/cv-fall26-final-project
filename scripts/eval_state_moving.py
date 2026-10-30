@@ -98,7 +98,7 @@ def main():
         m["dq"] = [round(float(np.abs(cv2.warpPerspective(g[t], Hs[t], (W, H)).astype(np.float32) - Q.astype(np.float32)).mean(-1)[state].mean()), 1) for t in range(te, n)]
         m.update({"pair": f.stem, "name": a.name, "mode": a.mode, "seed": a.seed, "cls": meta["cls"], "label": meta["label"], "e1": e1, "move_px": meta.get("move_px")})
         rows.append(m)
-        if pipe is not None and k % 10 == 0:
+        if pipe is not None and (k % 10 == 0 or os.environ.get("SAVE_ALL")):
             sd = a.out.parent / "videos" / a.name
             sd.mkdir(parents=True, exist_ok=True)
             buf, off = SC.enc_video(g)
