@@ -94,6 +94,7 @@ def build(F, e1, box=None):
     z = clean(moved | state)
     z = cv2.dilate(z.astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (K_ZONE, K_ZONE))).astype(bool)
     st["zone_frac"] = float(z.mean())
+    st["prefix_motion"] = float(np.mean([(np.abs(F[k].astype(np.float32) - P).max(-1) > THR)[z].mean() for k in range(TE - 2, TE + 1)])) if z.any() else 0.0  # B9 selection, as runs/side/prefix.py
     ok = st["state_px"] >= MIN_STATE and st["zone_frac"] <= MAX_ZONE and st["shift"] <= 1.0 and st["shift_mid"] <= 1.0 and st["contrast"] >= 35
     if not ok:
         return None, st
@@ -118,6 +119,7 @@ def main():
     ap.add_argument("nsh", type=int)
     ap.add_argument("--save", action="store_true")
     ap.add_argument("--list", type=Path, help="JSON list of pair names to write (others skipped)")
+    ap.add_argument("--skip", type=Path, help="directory of earlier screen_*.jsonl: videos listed there are skipped (B9: new videos only)")
     a = ap.parse_args()
     a.out.mkdir(parents=True, exist_ok=True)
     want = set(json.loads(a.list.read_text())) if a.list else None
@@ -127,7 +129,11 @@ def main():
             p = PT / d / f"{v}.mp4"
             if p.exists() and not x["metadata"].get("is_camera_moving"):
                 ann[v] = (x, p)
-    vids = sorted(ann)[a.shard:: a.nsh]
+    seen = set()
+    if a.skip:
+        for f in a.skip.glob("screen_*.jsonl"):
+            seen |= {json.loads(l)["video"] for l in open(f)}
+    vids = [v for v in sorted(ann) if v not in seen][a.shard:: a.nsh]
     log = open(a.out / f"screen_{a.shard}.jsonl", "a")
     for v in vids:
         x, p = ann[v]
@@ -165,6 +171,7 @@ def main():
                    "e1": e1, "keep": res is not None, **st}
             log.write(json.dumps(row) + chr(10))
             log.flush()
+            row["split"] = split = "b9" if int(hashlib.md5(v.encode()).hexdigest(), 16) % 5 == 0 else "train2" if a.skip else split
             if res is not None and (a.save or want is not None):
                 S, z, state = res
                 row["prompt"] = prompt_of(lab, objs)
