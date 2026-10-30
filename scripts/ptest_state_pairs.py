@@ -68,13 +68,25 @@ def shift_px(a, b):
     return float(np.hypot(dx, dy))
 
 
-def build(F, e1):
+def box_mask(objs, f0, pad=10):
+    """H x W bool: union of the annotated boxes (normalised x1, y1, x2, y2) of the action's objects from the event on, padded."""
+    m = np.zeros((H, W), bool)
+    for o in objs:
+        fr = [b for f, b in zip(o["frame_ids"], o["bounding_boxes"]) if f0 <= f] or o["bounding_boxes"][-1:]
+        for x0, y0, x1, y1 in fr:
+            m[max(int(y0 * H) - pad, 0): int(y1 * H) + pad, max(int(x0 * W) - pad, 0): int(x1 * W) + pad] = True
+    return m
+
+
+def build(F, e1, box=None):
     """state = settled pixels that differ from the plate (a hand still moving at the end is not settled, so it is left out);
     zone = the event up to e1 + 2 plus the state; a camera shift between start and end rejects the clip."""
     P = np.median(F[: TE + 1], axis=0).astype(np.float32)
     Q = np.median(F[-6:], axis=0).astype(np.float32)
     settled = np.abs(F[-6:].astype(np.float32) - Q).max(-1).max(0) <= THR
     state = clean((np.abs(Q - P).max(-1) > THR) & settled)
+    if box is not None:  # round 23: only the action's objects; a person who moved is not a state change
+        state = clean(state & box)
     st = {"state_px": int(state.sum()), "shift": shift_px(F[0], F[-1]), "shift_mid": shift_px(F[0], F[24])}
     st["contrast"] = float(np.abs(Q - P).mean(-1)[state].mean()) if state.any() else 0.0
     end = min(e1 + 3, T)
@@ -145,7 +157,8 @@ def main():
                 continue
             F = V[s0: s0 + T]
             cls = CLASSES[lab]
-            res, st = build(F, e1)
+            obj = [o for o in x["object_tracking"] if o["id"] in ac["parent_objects"]]
+            res, st = build(F, e1, box_mask(obj, f0) if obj else None)
             objs = [names[i] for i in ac["parent_objects"] if i in names]
             split = "eval" if int(hashlib.md5(v.encode()).hexdigest(), 16) % 10 == 0 else "train"
             row = {"pair": name, "video": v, "label": lab, "cls": cls, "objs": objs, "split": split, "f0": f0, "f1": f1, "fps": fps,
