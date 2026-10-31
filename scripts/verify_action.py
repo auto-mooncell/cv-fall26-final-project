@@ -2,6 +2,7 @@
 scores restricted to the SSv2 classes that the eval labels map to. Calibration arms: target, hold (from the pairs). Generated arms: runs/b7/videos/NAME.
 Usage: verify_action.py OUT_JSON ARM [ARM ...]  (target and hold are arm names). Prints top-1, mean P(true), per class."""
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -42,7 +43,7 @@ def main():
     cls_ids = sorted({cid(k) for k in MAP})
     pos = {c: i for i, c in enumerate(cls_ids)}
     out = {}
-    pairs = sorted((R / "data/pairs_state/eval").glob("pair_*.npz"))
+    pairs = sorted((R / os.environ.get("EDIR", "data/pairs_state/eval")).glob("pair_*.npz"))
     for arm in sys.argv[2:]:
         rows = []
         for f in pairs:
@@ -52,7 +53,7 @@ def main():
             if arm in ("target", "hold"):
                 v = d["target"] if arm == "target" else d["source"]
             else:
-                p = R / "runs/b7/videos" / arm / f"{f.stem}.npz"
+                p = R / os.environ.get("VDIR", "runs/b7/videos") / arm / f"{f.stem}.npz"
                 if not p.exists():
                     continue
                 z = np.load(p)
