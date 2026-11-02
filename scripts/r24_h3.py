@@ -1,0 +1,147 @@
+"""Round 24: MiniMax-H3 (33B, zero-shot) continues real clips after an edited frame t. Full-frame generation after the
+pinned rows (no zone), per-latent-row pinning as in scripts/h3/h3_edit.py (pinned rows held at t = 0.999).
+Arms (same prompt, seed, steps):
+  hist  pinned: the real 24 fps prefix [0, t) + the edited frame t, held to the end of its latent group; generated: rest.
+  frame pinned: only the edited frame (as frame 0 of a clip of length T - t); output = real prefix + generated (splice).
+  null  as hist with the UNEDITED frame t (does H3 reproduce the filmed future?), once per clip.
+Inputs: runs/r24/src24/{clip}.npy (r24_edit.py), runs/r24/edits/{id}.png, runs/r24/prompts/{key}.pt (r24_prompts.py).
+Out: runs/r24/gen/{key}__{arm}_s{seed}.npz (gen: T x 360 x 640 x 3 uint8, t24, pinned_frames). Skips existing outputs.
+Usage (venv sgr_vdn_h3): r24_h3.py [--shard i/n] [--seed 42] [--steps 50] [--only key,key]"""
+import argparse
+import json
+import sys
+import time
+from pathlib import Path
+
+import numpy as np
+import torch
+import torch.nn.functional as F
+from PIL import Image
+
+sys.path.insert(0, "/path/to/project/scripts/h3")
+import h3_edit as H  # noqa: E402  (also puts the patched VDN diffusers on sys.path)
+from diffusers import AutoencoderKLMiniMaxH3, MiniMaxH3Scheduler, MiniMaxH3Transformer3DModel  # noqa: E402
+from diffusers.modular_pipelines.minimax_h3.before_denoise import MiniMaxH3PrepareLayoutStep, patchify_video_latents  # noqa: E402
+from diffusers.modular_pipelines.minimax_h3.encoders import encode_vae_condition  # noqa: E402
+from diffusers.modular_pipelines.minimax_h3.modular_pipeline import (  # noqa: E402
+    MINIMAX_H3_AUDIO_CHANNELS as AUDIO_CHANNELS, MINIMAX_H3_AUDIO_TAG as AUDIO_TAG,
+    MINIMAX_H3_VIDEO_TAG as VIDEO_TAG, align_num_frames, audio_latent_num_frames, video_latent_num_frames)
+
+R = Path("/path/to/project/runs/r24")
+
+
+def canvas(v):
+    """T x 720 x 1280 x 3 uint8 -> 1 x 3 x T x 768 x 1344 uint8."""
+    x = torch.from_numpy(v).permute(0, 3, 1, 2).float()
+    x = F.interpolate(x, size=(H.CH, H.CW), mode="bicubic", align_corners=False).clamp(0, 255).round()
+    return x.permute(1, 0, 2, 3)[None].to(torch.uint8)
+
+
+@torch.no_grad()
+def run(tr, vae, emb, tags, cond, n_pin_frames, steps, seed, dev, video_shift=12.0, audio_shift=3.0):
+    """cond: T x 720 x 1280 x 3. Latent rows whose pixel frames all lie in [0, n_pin_frames) are pinned to cond."""
+    T = len(cond)
+    n_pix = align_num_frames(T, 17, 5)
+    idx = np.concatenate([np.arange(T), np.full(n_pix - T, T - 1)])
+    L = video_latent_num_frames(n_pix, 17, 5)
+    groups = H.latent_frames_of(n_pix)
+    assert len(groups) == L
+    pin_lat = torch.tensor([max(g) < n_pin_frames for g in groups])
+    gen_tok = (~pin_lat)[:, None].expand(L, H.FH * H.FW).reshape(-1)
+    cond_lat = encode_vae_condition(vae, canvas(cond[idx]).to(dev), H.PIXEL_MEAN, H.PIXEL_STD).to(dev)
+    n_audio = audio_latent_num_frames(n_pix)
+    layout = MiniMaxH3PrepareLayoutStep.build_packed_sequence(
+        tags, L, H.LH, H.LW, n_audio, H.PATCH, AUDIO_CHANNELS, AUDIO_TAG, VIDEO_TAG, keyframe_anchors=())
+    pos, ttags, vid_idx, aud_idx, txt_idx, _, _ = layout
+    pos, ttags, vid_idx, aud_idx, txt_idx = (x.to(dev) for x in (pos, ttags, vid_idx, aud_idx, txt_idx))
+    sch, asch = MiniMaxH3Scheduler(shift=video_shift), MiniMaxH3Scheduler(shift=audio_shift)
+    sch.set_timesteps(steps + 1, device=dev)
+    asch.set_timesteps(steps + 1, device=dev)
+    g = torch.Generator(dev).manual_seed(seed)
+    pin = ~gen_tok.to(dev)
+    pinned = patchify_video_latents(sch.scale_noise(cond_lat, H.PIN_T, torch.randn(cond_lat.shape, generator=g, device=dev)), H.PATCH)
+    rows = patchify_video_latents(torch.randn((1, 24, L, H.LH, H.LW), generator=g, device=dev), H.PATCH)
+    rows[pin] = pinned[pin]
+    audio = torch.randn((n_audio * AUDIO_CHANNELS, 32), generator=g, device=dev)
+    seq = pos.shape[0]
+    for t, at in zip(sch.timesteps, asch.timesteps):
+        rt = torch.full((seq,), float(t), dtype=torch.float32, device=dev)
+        rt[vid_idx[pin]] = max(float(t), H.PIN_T)
+        rt[aud_idx] = float(at)
+        ts, ti = torch.unique(rt, sorted=True, return_inverse=True)
+        v, a = tr(hidden_states=rows[None], audio_hidden_states=audio[None], encoder_hidden_states=emb[None],
+                  timestep=ts, timestep_indices=ti, token_tags=ttags, position_ids=pos, video_indices=vid_idx,
+                  audio_indices=aud_idx, text_indices=txt_idx, return_dict=False)
+        rows = sch.step(v[0].float(), t, rows, return_dict=False)[0]
+        rows[pin] = pinned[pin]
+        audio = asch.step(a[0].float(), at, audio, return_dict=False)[0]
+    x = rows.reshape(1, L, H.FH, H.FW, 24, *H.PATCH).permute(0, 4, 1, 5, 2, 6, 3, 7).reshape(1, 24, L, H.LH, H.LW)
+    mean = torch.tensor(vae.config.latents_mean, device=dev).view(1, -1, 1, 1, 1)
+    std = torch.tensor(vae.config.latents_std, device=dev).view(1, -1, 1, 1, 1)
+    with torch.autocast("cuda", dtype=torch.float16):
+        vid = vae.decode(x * std + mean, return_dict=False)[0]
+    vid = vid.float() * torch.tensor(H.PIXEL_STD, device=dev).view(1, -1, 1, 1, 1) + torch.tensor(H.PIXEL_MEAN, device=dev).view(1, -1, 1, 1, 1)
+    y = vid[0].permute(1, 0, 2, 3)[:T]
+    y = F.interpolate(y, size=(360, 640), mode="bilinear", align_corners=False, antialias=True)
+    return (y.clamp(0, 1) * 255).round().to(torch.uint8).permute(0, 2, 3, 1).cpu().numpy()
+
+
+def small(v):
+    x = torch.from_numpy(v).permute(0, 3, 1, 2).float()
+    x = F.interpolate(x, size=(360, 640), mode="bilinear", align_corners=False, antialias=True)
+    return x.clamp(0, 255).round().to(torch.uint8).permute(0, 2, 3, 1).numpy()
+
+
+def jobs(spec):
+    out = []
+    for it in spec["items"]:
+        out += [(it["id"], it["clip"], it["t_e"], "hist"), (it["id"], it["clip"], it["t_e"], "frame")]
+    seen = set()
+    for it in spec["items"]:
+        if it["clip"] not in seen:
+            seen.add(it["clip"])
+            out.append((f"null__{it['clip']}", it["clip"], it["t_e"], "null"))
+    return out
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--shard", default="0/1")
+    ap.add_argument("--seed", type=int, default=42)
+    ap.add_argument("--steps", type=int, default=50)
+    ap.add_argument("--only", default="")
+    a = ap.parse_args()
+    i, n = map(int, a.shard.split("/"))
+    spec = json.load(open(R / "items.json"))
+    js = [j for k, j in enumerate(jobs(spec)) if k % n == i and (not a.only or j[0] in a.only.split(","))]
+    (R / "gen").mkdir(parents=True, exist_ok=True)
+    js = [j for j in js if not (R / "gen" / f"{j[0]}__{j[3]}_s{a.seed}.npz").exists()]
+    print("todo", len(js), flush=True)
+    if not js:
+        return
+    dev = "cuda"
+    tr = MiniMaxH3Transformer3DModel.from_pretrained(H.BASE, subfolder="transformer", torch_dtype=torch.bfloat16).to(dev).eval()
+    vae = AutoencoderKLMiniMaxH3.from_pretrained(H.UP, subfolder="vae").to(dev).eval()
+    for key, clip, t_e, arm in js:
+        src = np.load(R / "src24" / f"{clip}.npy")
+        T = len(src)
+        t = int(round(t_e * 24 / 30))
+        p = torch.load(R / "prompts" / f"{key}.pt", map_location="cpu", weights_only=False)
+        emb, tags = p["prompt_embeds"].to(dev, torch.bfloat16), p["text_token_tags"]
+        fr = src[t] if arm == "null" else np.asarray(Image.open(R / "edits" / f"{key}.png").convert("RGB"))
+        t0 = time.time()
+        if arm == "frame":
+            cond = np.repeat(fr[None], T - t, 0)
+            g = run(tr, vae, emb, tags, cond, 1, a.steps, a.seed, dev)
+            out, npin = np.concatenate([small(src[:t]), g]), t + 1
+        else:
+            groups = H.latent_frames_of(align_num_frames(T, 17, 5))
+            hold = max(next(gr for gr in groups if t in gr)) + 1     # end of the latent group that contains t
+            cond = np.concatenate([src[:t], np.repeat(fr[None], T - t, 0)])
+            out, npin = run(tr, vae, emb, tags, cond, hold, a.steps, a.seed, dev), hold
+        np.savez_compressed(R / "gen" / f"{key}__{arm}_s{a.seed}.npz", gen=out, t24=t, pinned_frames=npin)
+        print(key, arm, f"T {T} t {t} pinned {npin}", f"{time.time() - t0:.0f} s", flush=True)
+
+
+if __name__ == "__main__":
+    main()
