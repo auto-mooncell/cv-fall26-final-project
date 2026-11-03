@@ -26,7 +26,7 @@ def prompts():
     spec = json.load(open(R / "items.json"))
     out = {f"null__{c}": s + TAIL for c, s in spec["clips"].items()}
     for it in spec["items"]:
-        out[it["id"]] = spec["clips"][it["clip"]] + " " + it["h3"] + TAIL
+        out[it["id"]] = (it.get("scene") or spec["clips"][it["clip"]] + " " + it["h3"]) + TAIL  # delete / replace items carry their own scene text
     return out
 
 

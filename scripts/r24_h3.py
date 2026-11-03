@@ -86,6 +86,23 @@ def run(tr, vae, emb, tags, cond, n_pin_frames, steps, seed, dev, video_shift=12
     return (y.clamp(0, 1) * 255).round().to(torch.uint8).permute(0, 2, 3, 1).cpu().numpy()
 
 
+def claim(dst):
+    """Several workers (one per allocation) share the item list; a claim older than 20 min belongs to a preempted run."""
+    import os
+    import time as _t
+    c = str(dst) + ".claim"
+    try:
+        if _t.time() - os.path.getmtime(c) > 1200:
+            os.remove(c)
+    except OSError:
+        pass
+    try:
+        os.close(os.open(c, os.O_CREAT | os.O_EXCL))
+        return True
+    except FileExistsError:
+        return False
+
+
 def small(v):
     x = torch.from_numpy(v).permute(0, 3, 1, 2).float()
     x = F.interpolate(x, size=(360, 640), mode="bilinear", align_corners=False, antialias=True)
@@ -123,6 +140,9 @@ def main():
     tr = MiniMaxH3Transformer3DModel.from_pretrained(H.BASE, subfolder="transformer", torch_dtype=torch.bfloat16).to(dev).eval()
     vae = AutoencoderKLMiniMaxH3.from_pretrained(H.UP, subfolder="vae").to(dev).eval()
     for key, clip, t_e, arm in js:
+        dst = R / "gen" / f"{key}__{arm}_s{a.seed}.npz"
+        if dst.exists() or not claim(dst):
+            continue
         src = np.load(R / "src24" / f"{clip}.npy")
         T = len(src)
         t = int(round(t_e * 24 / 30))
@@ -139,7 +159,8 @@ def main():
             hold = max(next(gr for gr in groups if t in gr)) + 1     # end of the latent group that contains t
             cond = np.concatenate([src[:t], np.repeat(fr[None], T - t, 0)])
             out, npin = run(tr, vae, emb, tags, cond, hold, a.steps, a.seed, dev), hold
-        np.savez_compressed(R / "gen" / f"{key}__{arm}_s{a.seed}.npz", gen=out, t24=t, pinned_frames=npin)
+        np.savez_compressed(str(dst)[:-4] + ".tmp.npz", gen=out, t24=t, pinned_frames=npin)
+        Path(str(dst)[:-4] + ".tmp.npz").rename(dst)
         print(key, arm, f"T {T} t {t} pinned {npin}", f"{time.time() - t0:.0f} s", flush=True)
 
 

@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>编辑续接盲评 · 第 24 轮</title>
+<style>
+  :root { --bg:#fafafa; --fg:#1d1d1f; --muted:#666; --card:#fff; --line:#e3e3e3; --accent:#2563eb; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#141414; --fg:#eee; --muted:#aaa; --card:#1e1e1e; --line:#333; --accent:#60a5fa; } }
+  body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.55 -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; }
+  main { max-width:1200px; margin:0 auto; padding:16px; }
+  h1 { font-size:22px; margin:8px 0; }
+  .intro, .item { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px 16px; margin:16px 0; }
+  .intro li { margin:3px 0; }
+  .item h2 { font-size:15px; margin:0 0 8px; color:var(--muted); font-weight:600; }
+  video { width:100%; border-radius:6px; background:#000; }
+  .arm { display:flex; flex-wrap:wrap; gap:14px; align-items:center; margin-top:8px; padding-top:6px; border-top:1px dashed var(--line); }
+  .arm b { width:22px; }
+  .q { display:flex; gap:6px; align-items:center; }
+  label.opt { cursor:pointer; margin-right:4px; }
+  textarea { width:100%; box-sizing:border-box; margin-top:8px; min-height:34px; background:var(--bg); color:var(--fg); border:1px solid var(--line); border-radius:6px; padding:6px; font:inherit; }
+  .bar { position:sticky; bottom:0; background:var(--bg); border-top:1px solid var(--line); padding:10px 16px; display:flex; justify-content:space-between; align-items:center; }
+  button { background:var(--accent); color:#fff; border:0; border-radius:8px; padding:8px 14px; font:inherit; cursor:pointer; }
+  .muted { color:var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <h1>编辑续接盲评（第 24 轮）</h1>
+  <div class="intro">
+    <p>每段是一段<b>真实视频</b>。在第 t 帧用图像编辑模型加了 / 删了 / 换了一个物体（右上 "edited frame t" 是编辑后的那一帧，左上 SOURCE 是原视频），然后让视频模型从这里接着生成。下排 <b>A</b>、<b>B</b> 是两种续接方式，顺序是随机打乱的；红色 "GEN ->" 出现之后的画面都是生成的，之前是原视频。</p>
+    <ul>
+      <li><b>物体保持</b>：编辑出来的东西（新加的盒子、被删掉后的空位、换上的物体）在后面是否一直保持，没有消失、变形或被"变回去"。</li>
+      <li><b>相互作用</b>：0 = 没有相互作用或明显不合理（穿过去、无视新物体、删掉的东西还在起作用）；1 = 有反应但不太对；2 = 合理，像真的会发生。</li>
+      <li><b>场景完好</b>：其余部分（桌子、背景、其他物体）有没有被弄坏。</li>
+      <li>最后几段是"未编辑"的续接：只看它和原视频的真实结果像不像（0 / 1 / 2）。</li>
+      <li>答案自动保存在本浏览器里；做完点底部"导出结果"，把 JSON 发给我。</li>
+    </ul>
+  </div>
+  <div id="items"></div>
+</main>
+<div class="bar"><span class="muted" id="progress"></span><button id="export">导出结果</button></div>
+<script>
+const ITEMS = __ITEMS__;
+const KEY = "review_r24_answers_v1";
+let ans = {};
+try { ans = JSON.parse(localStorage.getItem(KEY) || "{}"); } catch (e) { ans = {}; }
+function save() { try { localStorage.setItem(KEY, JSON.stringify(ans)); } catch (e) {} progress(); }
+function radio(name, vals, cur, on) {
+  const s = document.createElement("span"); s.className = "q";
+  vals.forEach(([v, t]) => {
+    const l = document.createElement("label"); l.className = "opt";
+    const i = document.createElement("input"); i.type = "radio"; i.name = name; i.value = v; i.checked = cur === v;
+    i.onchange = () => on(v); l.append(i, " " + t); s.append(l);
+  });
+  return s;
+}
+function field(id, key, lab, vals, holder) {
+  const a = ans[id] = ans[id] || {};
+  const w = document.createElement("span"); w.className = "q";
+  w.append(lab, radio(id + "_" + key, vals, a[key], v => { a[key] = v; save(); }));
+  holder.append(w);
+}
+const root = document.getElementById("items");
+ITEMS.forEach((it, k) => {
+  const d = document.createElement("div"); d.className = "item";
+  const h = document.createElement("h2");
+  h.textContent = `${k + 1}. ${it.id}` + (it.kind === "edit" ? `（${it.op}）` : "（未编辑续接）");
+  const v = document.createElement("video"); v.src = `videos/${it.id}.mp4`; v.controls = true; v.loop = true; v.muted = true; v.preload = "none";
+  d.append(h, v);
+  if (it.kind === "edit") {
+    ["A", "B"].forEach(L => {
+      const row = document.createElement("div"); row.className = "arm";
+      const b = document.createElement("b"); b.textContent = L; row.append(b);
+      field(it.id + "_" + L, "keep", "物体保持：", [["y", "是"], ["n", "否"]], row);
+      field(it.id + "_" + L, "inter", "相互作用：", [["0", "0"], ["1", "1"], ["2", "2"]], row);
+      field(it.id + "_" + L, "scene", "场景完好：", [["y", "是"], ["n", "否"]], row);
+      d.append(row);
+    });
+  } else {
+    const row = document.createElement("div"); row.className = "arm";
+    field(it.id, "real", "像不像真实结果：", [["0", "0"], ["1", "1"], ["2", "2"]], row);
+    d.append(row);
+  }
+  const ta = document.createElement("textarea"); ta.placeholder = "备注（可选）";
+  ans[it.id] = ans[it.id] || {}; ta.value = ans[it.id].note || "";
+  ta.oninput = () => { ans[it.id].note = ta.value; save(); };
+  d.append(ta); root.append(d);
+});
+function progress() {
+  let done = 0;
+  ITEMS.forEach(it => {
+    if (it.kind === "edit") { if (["A", "B"].every(L => (ans[it.id + "_" + L] || {}).inter)) done++; }
+    else if ((ans[it.id] || {}).real) done++;
+  });
+  document.getElementById("progress").textContent = `已完成 ${done} / ${ITEMS.length}`;
+}
+document.getElementById("export").onclick = () => {
+  const blob = new Blob([JSON.stringify({ rater: "user", round: 24, answers: ans }, null, 1)], { type: "application/json" });
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "review_r24_answers.json"; a.click();
+};
+progress();
+</script>
+</body>
+</html>
