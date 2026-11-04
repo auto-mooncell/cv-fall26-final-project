@@ -6,7 +6,7 @@ editors can use them. This script
   pairs  -> runs/r25/pairs/pair_<pair>.npz : the saved 960x540 inputs (runs/r25/inputs/<pair>/) in the held-out
             pseudo-pair format (480x272, 12 fps, 49 frames: source / cond / target / t_e / insert_mask / meta) for the
             scripts that read that format (eval_heldout_pairs.py, eval_ladder*.py, h3_edit.py)
-Usage: r25_prep.py patch | pairs"""
+Usage: r25_prep.py patch | pairs | patch2 | pairs2   (2 = the delete / replace items)"""
 import json
 import sys
 from pathlib import Path
@@ -21,13 +21,16 @@ ITEMS = {"duck_add": "piq_ball_hits_duck_center__0", "nothing_add": "piq_ball_hi
          "collide_add": "piq_balls_collide_center__0", "pass_add": "piq_two_balls_pass_center__0",
          "train_add": "piq_ball_train_center__0", "front_add": "piq_roll_front_box_center__0",
          "glass_add": "piq_ball_rolls_on_glass_center__0", "ramp_add": "piq_ball_ramp_center__0"}
+# delete / replace on the duck clip (one add, one delete, one replace): the duck (track static_0) removed, or swapped
+# for the kettlebell; inputs saved under a tagged pair name, held-out format in runs/r25/pairs2
+ITEMS2 = {"duck_del": "piq_ball_hits_duck_center__0__del", "duck_rep": "piq_ball_hits_duck_center__0__rep"}
 OUT = R / "runs/r25"
 
 
 def patch():
     spec = {it["id"]: it for it in json.load(open(R / "runs/r24/items.json"))["items"]}
     (OUT / "patch").mkdir(parents=True, exist_ok=True)
-    for iid, pair in ITEMS.items():
+    for iid, pair in (ITEMS2 if "2" in sys.argv[1] else ITEMS).items():
         it = spec[iid]
         src = np.load(R / "runs/r24/src24" / f"{it['clip']}.npy", mmap_mode="r")
         t = int(round(it["t_e"] * 24 / 30))
@@ -63,9 +66,11 @@ def patch():
 
 def pairs():
     import eval_pcve_paste as E
-    (OUT / "pairs").mkdir(parents=True, exist_ok=True)
-    for iid, pair in ITEMS.items():
-        d = OUT / "inputs" / pair
+    two = "2" in sys.argv[1]
+    od = OUT / ("pairs2" if two else "pairs")
+    od.mkdir(parents=True, exist_ok=True)
+    for iid, pair in (ITEMS2 if two else ITEMS).items():
+        d = OUT / ("inputs2" if two else "inputs") / pair
         if not (d / "none.mp4").exists():
             print("missing inputs", pair); continue
         t_e = json.loads((d / "meta.json").read_text())["t_e"]
@@ -74,12 +79,12 @@ def pairs():
         tgt, _ = E.down(E.read(d / "physics.mp4"), t_e)
         a = np.load(OUT / "patch" / f"{pair}.npz")["alpha"].astype(np.float32)
         im = cv2.resize(a, (src.shape[2], src.shape[1]), interpolation=cv2.INTER_AREA) > 0.5
-        meta = json.dumps({"kind": "r25_qwen_add", "item": iid, "pair": pair, "t_e24": t_e, "fps": 12,
+        meta = json.dumps({"kind": "r25_qwen_" + iid.split("_")[-1], "item": iid, "pair": pair, "t_e24": t_e, "fps": 12,
                            "frames": int(len(src))}).encode()
-        np.savez_compressed(OUT / "pairs" / f"pair_{pair}.npz", source=src, cond=cond, target=tgt,
+        np.savez_compressed(od / f"pair_{pair}.npz", source=src, cond=cond, target=tgt,
                             t_e=np.int32(t12), insert_mask=im, meta=np.frombuffer(meta, np.uint8))
         print(pair, src.shape, "t_e12", t12, flush=True)
 
 
 if __name__ == "__main__":
-    {"patch": patch, "pairs": pairs}[sys.argv[1]]()
+    {"patch": patch, "pairs": pairs, "patch2": patch, "pairs2": pairs}[sys.argv[1]]()

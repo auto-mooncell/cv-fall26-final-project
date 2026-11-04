@@ -371,19 +371,26 @@ def _draw_insert_raw(fr, iv, shift, discs_for, tint):
 _R25 = None
 
 
+def r25_paste(fr):
+    """round 25: alpha-composite the image-model patch (R25_PATCH: full-frame rgb + alpha) onto fr in place"""
+    global _R25
+    if _R25 is None:
+        z = np.load(os.environ["R25_PATCH"])
+        _R25 = (z["rgb"], z["alpha"].astype(np.float32))
+    rgb, a = _R25
+    if rgb.shape[:2] != fr.shape[:2]:
+        rgb = cv2.resize(rgb, (fr.shape[1], fr.shape[0]), interpolation=cv2.INTER_AREA)
+        a = cv2.resize(a, (fr.shape[1], fr.shape[0]), interpolation=cv2.INTER_AREA)
+    fr[:] = (a[..., None] * rgb + (1 - a[..., None]) * fr.astype(np.float32)).clip(0, 255).astype(np.uint8)
+
+
 def draw_insert(fr, iv, shift, discs_for):
     """Shaded primitive, harmonised with the clip (round 6b): colour scaled to the local surface brightness and
     desaturated, contact + cast shadows, and the clip's own softness and grain applied to the inserted pixels."""
     if os.environ.get("R25_PATCH"):  # round 25: paste a real (image-model) object instead of the shaded primitive
-        global _R25
-        if _R25 is None:
-            z = np.load(os.environ["R25_PATCH"])
-            _R25 = (z["rgb"], z["alpha"].astype(np.float32))
-        rgb, a = _R25
-        if rgb.shape[:2] != fr.shape[:2]:
-            rgb = cv2.resize(rgb, (fr.shape[1], fr.shape[0]), interpolation=cv2.INTER_AREA)
-            a = cv2.resize(a, (fr.shape[1], fr.shape[0]), interpolation=cv2.INTER_AREA)
-        fr[:] = (a[..., None] * rgb + (1 - a[..., None]) * fr.astype(np.float32)).clip(0, 255).astype(np.uint8)
+        if os.environ.get("R25_BG") == "1":  # delete / replace: the patch was drawn as background in render()
+            return
+        r25_paste(fr)
         return
     H, W = fr.shape[:2]
     x, y = int(iv["position_xy"][0] + shift[0]), int(iv["position_xy"][1] + shift[1])
@@ -446,9 +453,19 @@ def render(video, idx, raw, pred, iv, static, t_e, plate, discs, ins_key, discs_
     ins_tr = fill(np.asarray(pred[ins_key], np.float64))
     big_area = {n: float(np.percentile(d["area"][d["area"] > 0], 98)) if (d["area"] > 0).any() else 0.0 for n, d in raw.items()}
     moved_since = {n: next((j for j in range(t_e, T) if np.linalg.norm(ps[n][j] - src[n][j]) > thr[n]), None) for n in ps}
+    r25_erase, r25_bg = os.environ.get("R25_ERASE"), os.environ.get("R25_BG") == "1"
+    if r25_bg:  # round 25 delete / replace: the edited frame's background (object removed or swapped) goes into the plate
+        plate = plate.copy()
+        r25_paste(plate)
     for j in range(t_e, T):
         t = idx[j]
         fr = video[t].copy()
+        if r25_erase in raw and raw[r25_erase]["area"][t] > 0:  # round 25 delete / replace: the removed object's
+            er = footprint(raw[r25_erase]["mask"][t], W, H, GROW)  # source footprint is replaced by the plate
+            a_ = np.maximum(cv2.GaussianBlur(er.astype(np.float32), (0, 0), 3.0), er.astype(np.float32))[..., None]
+            fr[:] = (a_ * plate.astype(np.float32) + (1 - a_) * fr.astype(np.float32)).clip(0, 255).astype(np.uint8)
+        if r25_bg:
+            r25_paste(fr)
         shift = (0.0, 0.0) if static else tuple(ins_tr[j] - ins_tr[t_e])
         dd = np.array([(x + shift[0], y + shift[1]) for x, y, _ in discs])
 

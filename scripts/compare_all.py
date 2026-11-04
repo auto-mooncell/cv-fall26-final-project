@@ -227,7 +227,98 @@ def build_r24():
         print("r24", it["id"], flush=True)
 
 
+# ---------------------------------------------------------------- set 4: round 25, every method on the same Qwen-box edits
+R25 = RUNS / "r25"
+R25_ITEMS = {"piq_ball_hits_duck_center__0": "duck_add", "piq_ball_hits_nothing_center__0": "nothing_add",
+             "piq_balls_collide_center__0": "collide_add", "piq_two_balls_pass_center__0": "pass_add",
+             "piq_ball_train_center__0": "train_add", "piq_roll_front_box_center__0": "front_add",
+             "piq_ball_rolls_on_glass_center__0": "glass_add", "piq_ball_ramp_center__0": "ramp_add",
+             "piq_ball_hits_duck_center__0__del": "duck_del", "piq_ball_hits_duck_center__0__rep": "duck_rep"}
+
+
+def _gen(name):
+    return ("gen", name)
+
+
+def _hv(name):
+    return ("hv", name)
+
+
+R25_COLS = [  # (label, kind, source)
+    ("PHYSICS composite (R18)", "ref", ("in", "physics")),
+    ("D4g track model (R6)", "other", ("in", "learned")),
+    ("VACE-1.3B zero-shot edit", "zs", _gen("vace13_zs")),
+    ("VACE-14B zero-shot edit", "zs", _hv("vace14_zs")),
+    ("VACE-1.3B continuation zs (R22)", "zs", _hv("cont_scene")),
+    ("TI2V-5B from frame t, zs (R22)", "zs", _hv("i2v_scene")),
+    ("H3 33B zero-shot edit (R22)", "zs", _hv("h3_zs")),
+    ("H3 33B continuation, history (R24)", "zs", ("r24", "hist")),
+    ("H3 33B continuation, frame t (R24)", "zs", ("r24", "frame")),
+    ("v5 1.3B LoRA (R8)", "lora", _gen("v5x06")),
+    ("v6 1.3B LoRA (R12)", "lora", _gen("v6x06")),
+    ("v7 1.3B LoRA Kubric (R15)", "lora", _gen("v7x06")),
+    ("v7 + 2-stage repair (R16)", "lora", _gen("repair_v7x06")),
+    ("physics + learned refiner (R17)", "other", _gen("ring_r3")),
+    ("E0 = v7 full scale (R20)", "lora", _gen("e0")),
+    ("E1 (R20)", "lora", _gen("e1")),
+    ("E2 future hidden (R20)", "lora", _gen("e2")),
+    ("E3 (R20)", "lora", _gen("e3")),
+    ("E5 (R20)", "lora", _gen("e5")),
+    ("E6 (R20)", "lora", _gen("e6")),
+    ("E7a (R20)", "lora", _gen("e7a")),
+    ("E7b (R20)", "lora", _gen("e7b")),
+    ("E9c 1.3B 1000 st (R22)", "lora", _hv("e9c1000")),
+    ("E9c 1.3B 2000 st (R22)", "lora", _hv("e9c2000")),
+    ("E9 VACE-14B LoRA (R22)", "lora", _hv("e9")),
+    ("E8 H3 33B LoRA (R22)", "lora", _hv("e8")),
+    ("B11 14B LoRA, state events (R23)", "lora", _hv("b11_14b")),
+]
+
+
+def build_r25():
+    w, h, T = 320, 180, 96
+    d = OUT / "r25"; d.mkdir(parents=True, exist_ok=True)
+    spec = {it["id"]: it for it in json.load(open(RUNS / "r24/items.json"))["items"]}
+    for pair, iid in R25_ITEMS.items():
+        two = pair.endswith(("__del", "__rep"))  # delete / replace items: runs/r25/inputs2, held-out outputs in hv2
+        inp = R25 / ("inputs2" if two else "inputs") / pair
+        if not (inp / "none.mp4").exists():
+            continue
+        te = json.load(open(inp / "meta.json"))["t_e"]
+        it = spec[iid]
+        t24 = int(round(it["t_e"] * 24 / 30))
+        s0 = t24 - te  # the 96-frame window starts here on the round-24 24 fps timeline
+        edited = np.asarray(Image.open(RUNS / "r24/edits" / f"{iid}.png").convert("RGB").resize((w, h)))
+        op = it["op"]
+        cols = [("SOURCE (real clip)", "ref", read_mp4(inp / "src.mp4", w, h)),
+                (f"EDIT at t: {op} (Qwen-Image-2.1)", "ref", np.repeat(edited[None], T, 0)),
+                ("EDITED, NO REACTION (editor input)", "ref", read_mp4(inp / "none.mp4", w, h))]
+        for lab, kind, (src, name) in R25_COLS:
+            v = None
+            if src == "in":
+                v = read_mp4(inp / f"{name}.mp4", w, h)
+            elif src == "gen":
+                f = R25 / "gen" / name / f"{pair}.mp4"
+                v = read_mp4(f, w, h) if f.exists() else None
+            elif src == "hv":
+                f = R25 / ("hv2" if two else "hv") / "videos" / name / f"pair_{pair}_s42.npz"
+                if f.exists():
+                    g = resize(np.load(f)["gen"], w, h)
+                    v = np.repeat(g, 2, 0)  # 12 fps -> the 24 fps window (frame k of 12 fps = window frame 2k)
+            elif src == "r24":
+                f = RUNS / "r24/gen" / f"{iid}__{name}_s42.npz"
+                if f.exists():
+                    g = np.load(f)["gen"]
+                    v = resize(g[max(s0, 0):s0 + T], w, h)
+            cols.append((lab, kind, fit(v, T)))
+        cols = [(l, k, fit(v, T)) for l, k, v in cols]
+        frames = compose(cols, T, te, w, h, 6, f"round 25 | {iid} ({op}) | {pair} | same edit, every method, seed 42")
+        write_mp4(d / f"{iid}.mp4", frames, 24)
+        sheet(frames, te, d / f"{iid}.jpg")
+        print("r25", iid, "cols with video:", sum(v is not None for _, _, v in cols), "/", len(cols), flush=True)
+
+
 if __name__ == "__main__":
     which = sys.argv[1:] or ["real19", "heldout", "r24"]
     for s in which:
-        {"real19": build_real19, "heldout": build_heldout, "r24": build_r24}[s]()
+        {"real19": build_real19, "heldout": build_heldout, "r24": build_r24, "r25": build_r25}[s]()

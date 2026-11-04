@@ -131,9 +131,28 @@ def main():
             cx, cy = np.mean([d[0] for d in dl]), np.mean([d[1] for d in dl])
             inputs[TR.INS] = {"uv": np.full((ER.T24, 2), np.nan, np.float32), "c": np.array([cx, cy], np.float32),
                               "r": float(max(d[2] for d in dl)), "static": static, "discs": dl}
+            r25_op = os.environ.get("R25_OP")  # round 25: delete / replace an existing object instead of inserting one
+            phys_inputs = inputs
+            if r25_op:
+                tgt_in = inputs.pop(os.environ["R25_TARGET"], None)  # the track model and the none arm no longer see it
+                if r25_op == "delete":
+                    cx = cy = -1e4
+                    inputs[TR.INS] = {"uv": np.full((ER.T24, 2), np.nan, np.float32), "c": np.array([cx, cy], np.float32),
+                                      "r": 1.0, "static": True, "discs": [(cx, cy, 1.0)], "op": "delete",
+                                      "target": os.environ["R25_TARGET"]}
+                    # the physics keeps the object with op "delete": its source contacts are then not replayed (a mover
+                    # that bounced off it in the source continues freely); its own track is dropped before rendering
+                    phys_inputs = {**inputs, os.environ["R25_TARGET"]: tgt_in}
+                else:  # replace: a static box obstacle where the object was
+                    bx, by, bw, bh = (float(v) for v in os.environ["R25_BOX"].split(","))
+                    dl, static = ER.discs_for({"type": "box", "position_xy": [bx, by], "size": {"w": bw, "h": bh}})
+                    dl = dl[:: max(1, len(dl) // 8)][:8]
+                    cx, cy = np.mean([d[0] for d in dl]), np.mean([d[1] for d in dl])
+                    inputs[TR.INS] = {"uv": np.full((ER.T24, 2), np.nan, np.float32), "c": np.array([cx, cy], np.float32),
+                                      "r": float(max(d[2] for d in dl)), "static": True, "discs": dl}
             none = {**{n: TR.fill(v["uv"]) for n, v in inputs.items() if n != TR.INS},
                     TR.INS: np.repeat(np.array([[cx, cy]], np.float32), ER.T24, 0)}
-            if not PL.score(none, inputs, t_e)["n_affected"]:
+            if not r25_op and not PL.score(none, inputs, t_e)["n_affected"]:
                 continue
             scene = None
             if os.environ.get("CR_SCENE") == "1":  # round 18: static scene geometry (scripts/scene_probe.py) in the physics
@@ -145,7 +164,9 @@ def main():
                 phys = P.predict_persp(inputs, t_e, ER.T24, P.Persp(yh, W, H, ym), scene=scene)
                 print(pid_ := f"{c['id']}__{k}", "horizon y", round(yh, 1), flush=True)
             else:
-                phys = P.predict(inputs, t_e, ER.T24, scene=scene)
+                phys = P.predict(phys_inputs, t_e, ER.T24, scene=scene)
+                if r25_op:
+                    phys = {k: v for k, v in phys.items() if k != os.environ["R25_TARGET"]}
             import composite_real as CR0
             CR0.PERSP_YH = yh
             preds = {"none": none, "physics": phys, "learned": M.predict(net, inputs, t_e, ER.T24, W, H)}
@@ -188,13 +209,13 @@ def main():
                 vids = [CR.render(video, idx, raw, preds[o], iv, static, t_e, plate, dl, TR.INS, ER.discs_for) for o in order]
                 if SAVE is not None:  # round 12: inputs of the end-to-end editors on real clips (scripts/e2e_real.py)
                     import imageio.v3 as iio
-                    d = SAVE / pid
+                    d = SAVE / (pid + os.environ.get("R25_TAG", ""))
                     d.mkdir(parents=True, exist_ok=True)
                     by = dict(zip(order, vids))
                     for name, v in (("src", video[idx]), ("none", by["none"]), ("physics", by["physics"])) + (((("learned", by["learned"]),) if os.environ.get("R25_PATCH") else ())):
                         v = np.stack([cv2.resize(f, (960, 540), interpolation=cv2.INTER_AREA) for f in v])
                         iio.imwrite(d / f"{name}.mp4", v, fps=24, codec="libx264", quality=9, macro_block_size=8)
-                    (d / "meta.json").write_text(json.dumps({"pair": pid, "t_e": int(t_e), "frames": len(idx)}))
+                    (d / "meta.json").write_text(json.dumps({"pair": pid + os.environ.get("R25_TAG", ""), "t_e": int(t_e), "frames": len(idx)}))
                     print(pid, "inputs saved", flush=True)
                     continue
             else:
