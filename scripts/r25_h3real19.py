@@ -48,6 +48,7 @@ SCENE2 = {
     "piq_ball_train": "A fixed camera films a light wooden coffee table indoors. A grey ball, a dark ball and an orange ball are on the table, and the balls are moving.",
     "piq_roll_front_box": "A fixed camera films a light wooden table indoors with a white box standing at the back. A dark ball rolls on the table.",
     "piq_roll_in_box": "A fixed camera films a light wooden table indoors. A large open dark green box lies on its side on the right. A dark ball rolls on the table.",
+    "piq_ball_hits_duck": "A fixed camera films a light wooden coffee table indoors in front of a yellow sofa. A yellow rubber duck stands on the right side of the table. A dark ball rolls on the table.",  # round 25h
     "wc_carom": CAROM,  # round 25f: same neutral scene text as 25b (it already names no trajectory)
 }
 OBJ2 = {"box": "A solid blue wooden block stands on the table; it is a real, rigid object.",
@@ -60,6 +61,18 @@ OBJ3 = {"box": "A small solid blue cube stands on the table; it is a real, rigid
         "ball": "A blue ball rests on the table; it is a real, rigid object.",
         "plank": "A long thin magenta stick lies flat on the table; it is a real, rigid object.",
         "stroke": "A thick magenta line is painted on the table surface."}
+
+
+OBJ_CL = "A small brown cardboard box stands on the table; it is a real, rigid object."  # round 25h (the Qwen box)
+
+
+def prompts_cl(pairs):
+    """round 25h: pairs <clip>__0__cl of runs/r25/inputs3 (the Qwen cardboard box on the contact line), f3 feeding"""
+    out = {}
+    for p in pairs:
+        cid = p.split("__")[0]
+        out[p] = SCENE2[next(b for b in SCENE2 if cid.startswith(b))] + " " + OBJ_CL + RH.TAIL
+    return out
 
 
 def prompts2(pairs, obj=OBJ2):
@@ -164,7 +177,11 @@ def main():
     ap.add_argument("--prompts-only", action="store_true")
     ap.add_argument("--arms", default="hist")
     ap.add_argument("--piq", action="store_true")
+    ap.add_argument("--inp", default="", help="round 25h: another inputs dir (runs/r25/inputs3, pairs <clip>__0__cl); f3 feeding only")
     a = ap.parse_args()
+    global INP
+    if a.inp:
+        INP = ROOT / a.inp
     import r24_prompts as RP
     RH.TAIL = RP.TAIL
     pairs = sorted(d.name for d in INP.iterdir() if (d / "none.mp4").exists())
@@ -172,10 +189,13 @@ def main():
         pairs = [p for p in pairs if p.startswith("piq_")]
     arms = a.arms.split(",")
     OUT.mkdir(parents=True, exist_ok=True)
-    encode(prompts(pairs))
-    if "f2" in arms:
+    if a.inp:
+        encode(prompts_cl(pairs), "prompts_cl")
+    else:
+        encode(prompts(pairs))
+    if "f2" in arms and not a.inp:
         encode(prompts2(pairs), "prompts_f2")
-    if {"f3", "f4", "f5"} & set(arms):
+    if {"f3", "f4", "f5"} & set(arms) and not a.inp:
         encode(prompts2(pairs, OBJ3), "prompts_f3")
     man = json.load(open(ROOT / "data/real_eval/manifest.json"))
     kinds = {c["id"]: [iv["type"] for iv in c["interventions"]] for c in (man["clips"] if isinstance(man, dict) else man)}
@@ -205,7 +225,7 @@ def main():
             none = none.copy()
             none[t_e:] = (none[t_e:].astype(np.float32) + dl).round().clip(0, 255).astype(np.uint8)
         T = len(none)
-        pr = torch.load(OUT / ({"f2": "prompts_f2", "f3": "prompts_f3", "f4": "prompts_f3", "f5": "prompts_f3"}.get(arm, "prompts")) / f"{p}.pt", map_location="cpu", weights_only=False)
+        pr = torch.load(OUT / ("prompts_cl" if p.endswith("__cl") else {"f2": "prompts_f2", "f3": "prompts_f3", "f4": "prompts_f3", "f5": "prompts_f3"}.get(arm, "prompts")) / f"{p}.pt", map_location="cpu", weights_only=False)
         emb, tags = pr["prompt_embeds"].to(dev, torch.bfloat16), pr["text_token_tags"]
         groups = H.latent_frames_of(RH.align_num_frames(T, 17, 5))
         hold = max(next(gr for gr in groups if t_e in gr)) + 1

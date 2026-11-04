@@ -112,6 +112,8 @@ def main():
         for k, iv in enumerate(c["interventions"]):
             if ONLY is not None and f"{c['id']}__{k}" not in ONLY:
                 continue
+            if os.environ.get("R25_POS"):  # round 25h: the box moved onto the mover's ground-contact line (default off)
+                iv = {**iv, "position_xy": [float(v) for v in os.environ["R25_POS"].split(",")]}
             if os.environ.get("CR_TRACKS") == "tracks_v3" and c["id"] in TRACK_FAIL:  # round 18 QA
                 continue
             t_nat = max(iv["t_e"], first + 3)

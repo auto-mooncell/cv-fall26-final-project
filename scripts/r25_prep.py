@@ -24,13 +24,21 @@ ITEMS = {"duck_add": "piq_ball_hits_duck_center__0", "nothing_add": "piq_ball_hi
 # delete / replace on the duck clip (one add, one delete, one replace): the duck (track static_0) removed, or swapped
 # for the kettlebell; inputs saved under a tagged pair name, held-out format in runs/r25/pairs2
 ITEMS2 = {"duck_del": "piq_ball_hits_duck_center__0__del", "duck_rep": "piq_ball_hits_duck_center__0__rep"}
+# round 25h: the three main adds re-edited with the box on the mover's ground-contact line (inputs3 / pairs3)
+ITEMS3 = {"duck_add_cl": "piq_ball_hits_duck_center__0__cl", "ramp_add_cl": "piq_ball_ramp_center__0__cl",
+          "train_add_cl": "piq_ball_train_center__0__cl"}
 OUT = R / "runs/r25"
+
+
+def sel():
+    a = sys.argv[1]
+    return (ITEMS3, "3") if "3" in a else (ITEMS2, "2") if "2" in a else (ITEMS, "")
 
 
 def patch():
     spec = {it["id"]: it for it in json.load(open(R / "runs/r24/items.json"))["items"]}
     (OUT / "patch").mkdir(parents=True, exist_ok=True)
-    for iid, pair in (ITEMS2 if "2" in sys.argv[1] else ITEMS).items():
+    for iid, pair in sel()[0].items():
         it = spec[iid]
         src = np.load(R / "runs/r24/src24" / f"{it['clip']}.npy", mmap_mode="r")
         t = int(round(it["t_e"] * 24 / 30))
@@ -66,11 +74,11 @@ def patch():
 
 def pairs():
     import eval_pcve_paste as E
-    two = "2" in sys.argv[1]
-    od = OUT / ("pairs2" if two else "pairs")
+    sfx = sel()[1]
+    od = OUT / ("pairs" + sfx)
     od.mkdir(parents=True, exist_ok=True)
-    for iid, pair in (ITEMS2 if two else ITEMS).items():
-        d = OUT / ("inputs2" if two else "inputs") / pair
+    for iid, pair in sel()[0].items():
+        d = OUT / ("inputs" + sfx) / pair
         if not (d / "none.mp4").exists():
             print("missing inputs", pair); continue
         t_e = json.loads((d / "meta.json").read_text())["t_e"]
@@ -87,4 +95,4 @@ def pairs():
 
 
 if __name__ == "__main__":
-    {"patch": patch, "pairs": pairs, "patch2": patch, "pairs2": pairs}[sys.argv[1]]()
+    {"patch": patch, "pairs": pairs, "patch2": patch, "pairs2": pairs, "patch3": patch, "pairs3": pairs}[sys.argv[1]]()
