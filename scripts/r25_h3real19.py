@@ -231,7 +231,7 @@ def main():
             none = none.copy()
             none[t_e:] = (none[t_e:].astype(np.float32) + dl).round().clip(0, 255).astype(np.uint8)
         T = len(none)
-        pr = torch.load(OUT / ("prompts_cl" if p.endswith("__cl") else {"f2": "prompts_f2", "f3": "prompts_f3", "f4": "prompts_f3", "f5": "prompts_f3"}.get(arm, "prompts")) / f"{p}.pt", map_location="cpu", weights_only=False)
+        pr = torch.load(OUT / ("prompts_cl" if (p.endswith("__cl") or a.inp) else {"f2": "prompts_f2", "f3": "prompts_f3", "f4": "prompts_f3", "f5": "prompts_f3"}.get(arm, "prompts")) / f"{p}.pt", map_location="cpu", weights_only=False)
         emb, tags = pr["prompt_embeds"].to(dev, torch.bfloat16), pr["text_token_tags"]
         groups = H.latent_frames_of(RH.align_num_frames(T, 17, 5))
         hold = max(next(gr for gr in groups if t_e in gr)) + 1
