@@ -141,7 +141,7 @@ def add_shadow(none, src, t_e, kind, strength=0.55):
         cx = bottom.mean()
         yy, xx = np.mgrid[0:H, 0:W]
         E = ((xx - cx) / (0.62 * w_o)) ** 2 + ((yy - (yb - 0.04 * h_o)) / (0.16 * h_o + 2)) ** 2 <= 1
-        S = np.asarray(Image.fromarray(E.astype(np.uint8) * 255).filter(ImageFilter.GaussianBlur(max(2.0, 0.07 * w_o)))) / 255.0
+        S = np.asarray(Image.fromarray(E.astype(np.uint8) * 255).filter(ImageFilter.GaussianBlur(float(max(2.0, 0.07 * w_o))))) / 255.0
     S = np.where(keep, 0.0, S)
     f = (1 - strength * np.clip(S * 1.3, 0, 1))[..., None]
     out = none.copy()
