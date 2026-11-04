@@ -1,0 +1,233 @@
+"""All methods we ran, side by side on the same test (unblinded, labelled). Three sets, because the three test
+sets use different insertions:
+  real19   19 real clips, data/real_eval interventions (rounds 3-20), 96 frames on the 24 fps timeline
+  heldout  held-out real pseudo-pairs, duck_center 0000-0007 (rounds 20-22), 49 frames at 12 fps
+  r24      round 24 (Qwen-Image edit of frame t + MiniMax-H3 continuation), 24 fps
+Writes runs/compare_all/<set>/<pair>.mp4 and a 6-frame contact sheet <pair>.jpg next to each.
+Usage: /share/apps/anaconda3/2025.06/bin/python scripts/compare_all.py [real19|heldout|r24 ...]"""
+import json
+import sys
+from pathlib import Path
+
+import av
+import numpy as np
+from PIL import Image, ImageDraw, ImageFont
+
+ROOT = Path("/path/to/project")
+RUNS = ROOT / "runs"
+OUT = RUNS / "compare_all"
+try:
+    FONT = ImageFont.truetype("DejaVuSans.ttf", 15)
+    BIG = ImageFont.truetype("DejaVuSans-Bold.ttf", 22)
+except OSError:
+    FONT = BIG = ImageFont.load_default()
+
+
+def read_mp4(p, w, h):
+    with av.open(str(p)) as c:
+        return np.stack([f.to_ndarray(format="rgb24", width=w, height=h) for f in c.decode(video=0)])
+
+
+def write_mp4(path, frames, fps):
+    with av.open(str(path), "w") as c:
+        st = c.add_stream("libx264", rate=fps)
+        st.width, st.height, st.pix_fmt = frames[0].shape[1], frames[0].shape[0], "yuv420p"
+        st.options = {"crf": "20"}
+        for f in frames:
+            for pk in st.encode(av.VideoFrame.from_ndarray(np.ascontiguousarray(f), format="rgb24")):
+                c.mux(pk)
+        for pk in st.encode():
+            c.mux(pk)
+
+
+def resize(v, w, h):
+    v = np.asarray(v)
+    if v.shape[1:3] == (h, w):
+        return v
+    return np.stack([np.asarray(Image.fromarray(f).resize((w, h), Image.BILINEAR)) for f in v])
+
+
+def fit(v, T):
+    """pad with the last frame / cut to T frames"""
+    if v is None:
+        return None
+    if len(v) >= T:
+        return v[:T]
+    return np.concatenate([v, np.repeat(v[-1:], T - len(v), 0)])
+
+
+def cell(fr, label, w, h, after, kind):
+    """kind: ref (grey label), zs (blue: zero-shot), lora (orange: trained), other (green)"""
+    if fr is None:
+        im = Image.new("RGB", (w, h), (40, 40, 40))
+        ImageDraw.Draw(im).text((10, h // 2 - 8), "not run on this clip", fill=(150, 150, 150), font=FONT)
+    else:
+        im = Image.fromarray(np.asarray(fr)).convert("RGB")
+    d = ImageDraw.Draw(im)
+    col = {"ref": (60, 60, 60), "zs": (20, 70, 160), "lora": (170, 80, 0), "other": (20, 120, 50)}[kind]
+    tw = int(d.textlength(label, font=FONT)) + 10
+    d.rectangle([0, 0, tw, 21], fill=col)
+    d.text((5, 2), label, fill=(255, 255, 255), font=FONT)
+    if after and fr is not None:
+        d.rectangle([0, 0, w - 1, h - 1], outline=(220, 0, 0), width=3)
+    return np.asarray(im)
+
+
+def compose(cols, T, te, w, h, ncol, title):
+    """cols: list of (label, kind, video or None). Returns T frames of the grid with a title bar."""
+    rows = -(-len(cols) // ncol)
+    frames = []
+    for f in range(T):
+        after = f >= te
+        cells = [cell(None if v is None else v[f], lab, w, h, after, k) for lab, k, v in cols]
+        cells += [np.zeros((h, w, 3), np.uint8)] * (rows * ncol - len(cells))
+        g = np.concatenate([np.concatenate(cells[r * ncol:(r + 1) * ncol], 1) for r in range(rows)], 0)
+        bar = Image.new("RGB", (g.shape[1], 34), (0, 0, 0))
+        d = ImageDraw.Draw(bar)
+        d.text((8, 5), title, fill=(255, 255, 255), font=BIG)
+        st = f"frame {f + 1}/{T}   " + ("AFTER INSERTION (red border)" if after else "before insertion")
+        d.text((g.shape[1] - 12 - d.textlength(st, font=BIG), 5), st, fill=(255, 90, 90) if after else (180, 180, 180), font=BIG)
+        frames.append(np.concatenate([np.asarray(bar), g], 0))
+    return frames
+
+
+def sheet(frames, te, path):
+    T = len(frames)
+    idx = sorted(set([max(te - 1, 0)] + [int(x) for x in np.linspace(te, T - 1, 5)]))
+    ims = [Image.fromarray(frames[i]) for i in idx]
+    W = 1600
+    ims = [im.resize((W, int(im.height * W / im.width))) for im in ims]
+    out = Image.new("RGB", (W, sum(im.height for im in ims)))
+    y = 0
+    for im in ims:
+        out.paste(im, (0, y)); y += im.height
+    out.save(path, quality=85)
+
+
+# ---------------------------------------------------------------- set 1: 19 real clips
+REAL19 = [
+    ("PHYSICS composite (R18, reference)", "ref", lambda p: RUNS / "e2e_real/physics_pf3" / f"{p}.mp4"),
+    ("D4 track model (R3)", "other", None),  # cropped from runs/review_r3
+    ("v5: 1.3B LoRA, 2D synth (R8)", "lora", lambda p: RUNS / "e2e_real/v5x06" / f"{p}.mp4"),
+    ("v6: 1.3B LoRA, real-look synth (R12)", "lora", lambda p: RUNS / "e2e_real/v6x06" / f"{p}.mp4"),
+    ("v7: 1.3B LoRA, Kubric (R15)", "lora", lambda p: RUNS / "e2e_real/v7x06" / f"{p}.mp4"),
+    ("v7 + 2-stage repair (R16)", "lora", lambda p: RUNS / "e2e_real/repair_v7x06" / f"{p}.mp4"),
+    ("physics + learned refiner (R17)", "other", lambda p: RUNS / "e2e_real/pf3_ring_r3" / f"{p}.mp4"),
+    ("E0 = v7 (R20)", "lora", lambda p: RUNS / "e2e_real/r20_e0" / f"{p}.mp4"),
+    ("E1: +real pseudo-pairs (R20)", "lora", lambda p: RUNS / "e2e_real/r20_e1" / f"{p}.mp4"),
+    ("E2: future hidden (R20)", "lora", lambda p: RUNS / "e2e_real/r20_e2" / f"{p}.mp4"),
+    ("E3: change-weighted loss (R20)", "lora", lambda p: RUNS / "e2e_real/r20_e3" / f"{p}.mp4"),
+    ("E5: zone-consistent pairs (R20)", "lora", lambda p: RUNS / "e2e_real/r20_e5" / f"{p}.mp4"),
+    ("E6: 3x data (R20)", "lora", lambda p: RUNS / "e2e_real/r20_e6" / f"{p}.mp4"),
+    ("E7a: wider zone (R20)", "lora", lambda p: RUNS / "e2e_real/r20_e7a" / f"{p}.mp4"),
+    ("E7b: wider zone + far pairs (R20)", "lora", lambda p: RUNS / "e2e_real/r20_e7b" / f"{p}.mp4"),
+]
+
+
+def r3_learned(p, w, h):
+    kf, vf = RUNS / "review_r3/key.json", RUNS / "review_r3/videos" / f"{p}.mp4"
+    if not vf.exists():
+        return None
+    key = json.load(open(kf)).get(p)
+    if key is None:
+        return None
+    i = "ABC".index([k for k, v in key.items() if v == "learned"][0])
+    v = read_mp4(vf, 1920, 368)
+    return resize(v[:, :, 640 * i:640 * (i + 1)], w, h)
+
+
+def build_real19():
+    w, h, T = 384, 216, 96
+    d = OUT / "real19"; d.mkdir(parents=True, exist_ok=True)
+    for p in sorted(x.name for x in (RUNS / "e2e_real_inputs_pf3").iterdir()):
+        te = json.load(open(RUNS / "e2e_real_inputs_pf3" / p / "meta.json"))["t_e"]
+        inp = RUNS / "e2e_real_inputs_pf3" / p
+        cols = [("SOURCE (real clip)", "ref", read_mp4(inp / "src.mp4", w, h)),
+                ("INSERTED, NO REACTION", "ref", read_mp4(inp / "none.mp4", w, h))]
+        for lab, kind, fn in REAL19:
+            if fn is None:
+                v = r3_learned(p, w, h)
+            else:
+                f = fn(p)
+                v = read_mp4(f, w, h) if f.exists() else None
+            cols.append((lab, kind, fit(v, T)))
+        cols = [(l, k, fit(v, T)) for l, k, v in cols]
+        frames = compose(cols, T, te, w, h, 6, f"real19 | {p} | 19 real clips, rounds 3-20 (orange = trained LoRA)")
+        write_mp4(d / f"{p}.mp4", frames, 24)
+        sheet(frames, te, d / f"{p}.jpg")
+        print("real19", p, "cols with video:", sum(v is not None for _, _, v in cols), flush=True)
+
+
+# ---------------------------------------------------------------- set 2: held-out pseudo-pairs (duck)
+HV = RUNS / "v2/heldout/videos"
+HELD = [
+    ("VACE-1.3B zero-shot (R22)", "zs", lambda p: HV / "base_insert" / f"{p}_s42.npz"),
+    ("VACE-1.3B continuation zero-shot (R22)", "zs", lambda p: RUNS / "ladder/heldout/videos/cont_scene" / f"{p}_s42.npz"),
+    ("TI2V-5B image-to-video zero-shot (R22)", "zs", lambda p: RUNS / "ladder/heldout/videos/i2v_scene" / f"{p}_s42.npz"),
+    ("H3 33B zero-shot (R22)", "zs", lambda p: RUNS / "h3/zs" / f"{p}_s42.npz"),
+    ("E0 1.3B LoRA = v7 (R20)", "lora", lambda p: RUNS / "r20_heldout/videos/r20_e0" / f"{p}_s42.npz"),
+    ("E1 1.3B LoRA (R20)", "lora", lambda p: RUNS / "r20_heldout/videos/r20_e1" / f"{p}_s42.npz"),
+    ("E3 1.3B LoRA (R20)", "lora", lambda p: RUNS / "r20_heldout/videos/r20_e3" / f"{p}_s42.npz"),
+    ("E5 1.3B LoRA (R20)", "lora", lambda p: HV / "e5" / f"{p}_s42.npz"),
+    ("E6 1.3B LoRA, 3x data (R20)", "lora", lambda p: RUNS / "r20_heldout/videos/r20_e6" / f"{p}_s42.npz"),
+    ("E7a 1.3B LoRA (R20)", "lora", lambda p: RUNS / "r20_heldout/videos/r20_e7a" / f"{p}_s42.npz"),
+    ("E9c 1.3B LoRA 1000 st (R22)", "lora", lambda p: HV / "e9c1000" / f"{p}_s42.npz"),
+    ("E9c 1.3B LoRA 2000 st (R22)", "lora", lambda p: HV / "e9c2000" / f"{p}_s42.npz"),
+    ("E9 VACE-14B LoRA (R22)", "lora", lambda p: HV / "e9_2000" / f"{p}_s42.npz"),
+    ("E8 H3 33B LoRA (R22)", "lora", lambda p: RUNS / "v2/heldout/videos_e8" / f"{p}_s42.npz"),
+]
+
+
+def build_heldout():
+    w, h = 384, 218
+    d = OUT / "heldout"; d.mkdir(parents=True, exist_ok=True)
+    for i in range(8):
+        p = f"pair_piq_ball_hits_duck_center_{i:04d}"
+        z = np.load(ROOT / "data/pairs_real/test_heldout" / f"{p}.npz")
+        te, T = int(z["t_e"]), len(z["cond"])
+        cond = z["cond"]
+        cols = [("SOURCE (real clip)", "ref", resize(z["source"], w, h)),
+                ("INPUT: pasted, source motion", "ref", resize(cond, w, h)),
+                ("PHYSICS target (2D sim)", "ref", resize(z["target"], w, h)),
+                ("FREEZE (null: stop at t)", "ref", resize(np.concatenate([cond[:te], np.repeat(cond[te:te + 1], T - te, 0)]), w, h))]
+        for lab, kind, fn in HELD:
+            f = fn(p)
+            cols.append((lab, kind, fit(resize(np.load(f)["gen"], w, h), T) if f.exists() else None))
+        frames = compose(cols, T, te, w, h, 6, f"held-out pseudo-pair | {p[5:]} | rounds 20-22, seed 42 (blue = zero-shot, orange = LoRA)")
+        write_mp4(d / f"{p[5:]}.mp4", frames, 12)
+        sheet(frames, te, d / f"{p[5:]}.jpg")
+        print("heldout", p, "cols with video:", sum(v is not None for _, _, v in cols), flush=True)
+
+
+# ---------------------------------------------------------------- set 3: round 24 (labelled; view after the blind review)
+def build_r24():
+    R = RUNS / "r24"
+    w, h = 640, 360
+    d = OUT / "r24_labelled"; d.mkdir(parents=True, exist_ok=True)
+    spec = json.load(open(R / "items.json"))
+    for it in spec["items"]:
+        a, b = R / "gen" / f"{it['id']}__hist_s42.npz", R / "gen" / f"{it['id']}__frame_s42.npz"
+        n = R / "gen" / f"null__{it['clip']}__null_s42.npz"
+        if not (a.exists() and b.exists()):
+            continue
+        src = np.load(R / "src24" / f"{it['clip']}.npy", mmap_mode="r")
+        te = int(round(it["t_e"] * 24 / 30))
+        edited = np.asarray(Image.open(R / "edits" / f"{it['id']}.png").convert("RGB").resize((w, h)))
+        hist, frm = np.load(a)["gen"], np.load(b)["gen"]
+        null = np.load(n)["gen"] if n.exists() else None
+        T = min(len(src), len(hist), len(frm))
+        cols = [("SOURCE (real clip)", "ref", resize(src[:T], w, h)),
+                (f"EDITED FRAME t ({it['op']}, Qwen-Image-2.1)", "ref", np.repeat(edited[None], T, 0)),
+                ("H3 33B, no edit (null)", "zs", fit(resize(null, w, h), T) if null is not None else None),
+                ("H3 33B zero-shot, with history", "zs", resize(hist[:T], w, h)),
+                ("H3 33B zero-shot, edited frame only", "zs", resize(frm[:T], w, h))]
+        frames = compose(cols, T, te, w, h, 3, f"round 24 | {it['id']} ({it['op']}) | Qwen edit of frame t + H3 continuation")
+        write_mp4(d / f"{it['id']}.mp4", frames, 24)
+        sheet(frames, te, d / f"{it['id']}.jpg")
+        print("r24", it["id"], flush=True)
+
+
+if __name__ == "__main__":
+    which = sys.argv[1:] or ["real19", "heldout", "r24"]
+    for s in which:
+        {"real19": build_real19, "heldout": build_heldout, "r24": build_r24}[s]()

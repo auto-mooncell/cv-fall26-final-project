@@ -191,7 +191,7 @@ def main():
                     d = SAVE / pid
                     d.mkdir(parents=True, exist_ok=True)
                     by = dict(zip(order, vids))
-                    for name, v in (("src", video[idx]), ("none", by["none"]), ("physics", by["physics"])):
+                    for name, v in (("src", video[idx]), ("none", by["none"]), ("physics", by["physics"])) + (((("learned", by["learned"]),) if os.environ.get("R25_PATCH") else ())):
                         v = np.stack([cv2.resize(f, (960, 540), interpolation=cv2.INTER_AREA) for f in v])
                         iio.imwrite(d / f"{name}.mp4", v, fps=24, codec="libx264", quality=9, macro_block_size=8)
                     (d / "meta.json").write_text(json.dumps({"pair": pid, "t_e": int(t_e), "frames": len(idx)}))

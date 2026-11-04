@@ -368,9 +368,23 @@ def _draw_insert_raw(fr, iv, shift, discs_for, tint):
     _blend(fr, np.broadcast_to(np.minimum(MAGENTA * tint * 1.25, 255), (H, W, 3)), at)
 
 
+_R25 = None
+
+
 def draw_insert(fr, iv, shift, discs_for):
     """Shaded primitive, harmonised with the clip (round 6b): colour scaled to the local surface brightness and
     desaturated, contact + cast shadows, and the clip's own softness and grain applied to the inserted pixels."""
+    if os.environ.get("R25_PATCH"):  # round 25: paste a real (image-model) object instead of the shaded primitive
+        global _R25
+        if _R25 is None:
+            z = np.load(os.environ["R25_PATCH"])
+            _R25 = (z["rgb"], z["alpha"].astype(np.float32))
+        rgb, a = _R25
+        if rgb.shape[:2] != fr.shape[:2]:
+            rgb = cv2.resize(rgb, (fr.shape[1], fr.shape[0]), interpolation=cv2.INTER_AREA)
+            a = cv2.resize(a, (fr.shape[1], fr.shape[0]), interpolation=cv2.INTER_AREA)
+        fr[:] = (a[..., None] * rgb + (1 - a[..., None]) * fr.astype(np.float32)).clip(0, 255).astype(np.uint8)
+        return
     H, W = fr.shape[:2]
     x, y = int(iv["position_xy"][0] + shift[0]), int(iv["position_xy"][1] + shift[1])
     win = fr[max(y - 80, 0):y + 80, max(x - 120, 0):x + 120].astype(np.float32)
