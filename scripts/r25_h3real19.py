@@ -48,6 +48,7 @@ SCENE2 = {
     "piq_ball_train": "A fixed camera films a light wooden coffee table indoors. A grey ball, a dark ball and an orange ball are on the table, and the balls are moving.",
     "piq_roll_front_box": "A fixed camera films a light wooden table indoors with a white box standing at the back. A dark ball rolls on the table.",
     "piq_roll_in_box": "A fixed camera films a light wooden table indoors. A large open dark green box lies on its side on the right. A dark ball rolls on the table.",
+    "wc_carom": CAROM,  # round 25f: same neutral scene text as 25b (it already names no trajectory)
 }
 OBJ2 = {"box": "A solid blue wooden block stands on the table; it is a real, rigid object.",
         "ball": "A heavy blue ball rests on the table; it is a real, rigid object.",
@@ -174,7 +175,7 @@ def main():
     encode(prompts(pairs))
     if "f2" in arms:
         encode(prompts2(pairs), "prompts_f2")
-    if "f3" in arms or "f4" in arms:
+    if {"f3", "f4", "f5"} & set(arms):
         encode(prompts2(pairs, OBJ3), "prompts_f3")
     man = json.load(open(ROOT / "data/real_eval/manifest.json"))
     kinds = {c["id"]: [iv["type"] for iv in c["interventions"]] for c in (man["clips"] if isinstance(man, dict) else man)}
@@ -182,7 +183,8 @@ def main():
         return
     i, n = map(int, a.shard.split("/"))
     js = [(p, arm) for k, p in enumerate(pairs) for arm in arms
-          if k % n == i and not (OUT / f"{p}__{arm}_s{a.seed}.npz").exists()]
+          if k % n == i and not (OUT / f"{p}__{arm}_s{a.seed}.npz").exists()
+          and (arm != "f5" or (ROOT / "runs/r25/harm" / f"{p}.npz").exists())]  # f5 only where an edit passed the check
     print("todo", len(js), flush=True)
     if not js:
         return
@@ -198,8 +200,12 @@ def main():
         if arm == "f4":
             cid, k = p.rsplit("__", 1)
             none = add_shadow(none, read(INP / p / "src.mp4"), t_e, kinds[cid][int(k)])
+        if arm == "f5":  # round 25f: the Qwen-Image-2.1 'make it a real object' edit of frame t_e, added to every frame >= t_e
+            dl = np.load(ROOT / "runs/r25/harm" / f"{p}.npz")["delta"].astype(np.float32)
+            none = none.copy()
+            none[t_e:] = (none[t_e:].astype(np.float32) + dl).round().clip(0, 255).astype(np.uint8)
         T = len(none)
-        pr = torch.load(OUT / ({"f2": "prompts_f2", "f3": "prompts_f3", "f4": "prompts_f3"}.get(arm, "prompts")) / f"{p}.pt", map_location="cpu", weights_only=False)
+        pr = torch.load(OUT / ({"f2": "prompts_f2", "f3": "prompts_f3", "f4": "prompts_f3", "f5": "prompts_f3"}.get(arm, "prompts")) / f"{p}.pt", map_location="cpu", weights_only=False)
         emb, tags = pr["prompt_embeds"].to(dev, torch.bfloat16), pr["text_token_tags"]
         groups = H.latent_frames_of(RH.align_num_frames(T, 17, 5))
         hold = max(next(gr for gr in groups if t_e in gr)) + 1
