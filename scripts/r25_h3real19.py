@@ -13,7 +13,9 @@ Input-fix arms (2026-11-04, ), one change each, same seed:
        arm repeated frame t_e there, i.e. it pinned the scene frozen for hold - t_e frames (4 of 12 at t_e = 8)
   f2 = f1 + a rewritten prompt: the scene and objects only (no source trajectory such as "rolls straight across the
        table" / "in its path", which describe the unedited outcome), the insert named as a solid rigid object; still
-       no outcome. Out <pair>__{f1,f2}_s<seed>.npz, prompts in prompts_f2/."""
+       no outcome. Out <pair>__{f1,f2}_s<seed>.npz, prompts in prompts_f2/.
+  f3 = f2 with the insert sentence matched to its look ("a small solid blue cube"): f2's "solid blue wooden block"
+       turned the cube into a large slab / tall block in 3 of 9 clips (the ramp scene has a blue yoga block)."""
 import argparse
 import json
 import sys
@@ -51,14 +53,20 @@ OBJ2 = {"box": "A solid blue wooden block stands on the table; it is a real, rig
         "stroke": "A thick magenta line is painted on the table surface."}
 
 
-def prompts2(pairs):
+OBJ3 = {"box": "A small solid blue cube stands on the table; it is a real, rigid object.",
+        "ball": "A blue ball rests on the table; it is a real, rigid object.",
+        "plank": "A long thin magenta stick lies flat on the table; it is a real, rigid object.",
+        "stroke": "A thick magenta line is painted on the table surface."}
+
+
+def prompts2(pairs, obj=OBJ2):
     man = json.load(open(ROOT / "data/real_eval/manifest.json"))
     clips = {c["id"]: c for c in (man["clips"] if isinstance(man, dict) else man)}
     out = {}
     for p in pairs:
         cid, k = p.rsplit("__", 1)
         base = next(b for b in SCENE2 if cid.startswith(b))
-        out[p] = SCENE2[base] + " " + OBJ2[clips[cid]["interventions"][int(k)]["type"]] + RH.TAIL
+        out[p] = SCENE2[base] + " " + obj[clips[cid]["interventions"][int(k)]["type"]] + RH.TAIL
     return out
 
 
@@ -130,6 +138,8 @@ def main():
     encode(prompts(pairs))
     if "f2" in arms:
         encode(prompts2(pairs), "prompts_f2")
+    if "f3" in arms:
+        encode(prompts2(pairs, OBJ3), "prompts_f3")
     if a.prompts_only:
         return
     i, n = map(int, a.shard.split("/"))
@@ -148,7 +158,7 @@ def main():
         none = read(INP / p / "none.mp4")
         t_e = json.load(open(INP / p / "meta.json"))["t_e"]
         T = len(none)
-        pr = torch.load(OUT / ("prompts_f2" if arm == "f2" else "prompts") / f"{p}.pt", map_location="cpu", weights_only=False)
+        pr = torch.load(OUT / (f"prompts_{arm}" if arm in ("f2", "f3") else "prompts") / f"{p}.pt", map_location="cpu", weights_only=False)
         emb, tags = pr["prompt_embeds"].to(dev, torch.bfloat16), pr["text_token_tags"]
         groups = H.latent_frames_of(RH.align_num_frames(T, 17, 5))
         hold = max(next(gr for gr in groups if t_e in gr)) + 1
