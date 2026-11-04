@@ -121,7 +121,7 @@ REAL19 = [
     ("E6: 3x data (R20)", "lora", lambda p: RUNS / "e2e_real/r20_e6" / f"{p}.mp4"),
     ("E7a: wider zone (R20)", "lora", lambda p: RUNS / "e2e_real/r20_e7a" / f"{p}.mp4"),
     ("E7b: wider zone + far pairs (R20)", "lora", lambda p: RUNS / "e2e_real/r20_e7b" / f"{p}.mp4"),
-    ("H3 33B continuation zs (R25b)", "zs", lambda p: RUNS / "r25/h3real19" / f"{p}__hist_s42.npz"),
+    ("H3 33B continuation zs, fixed inputs (R25d f3)", "zs", lambda p: RUNS / "r25/h3real19" / f"{p}__f3_s42.npz"),
 ]
 
 
