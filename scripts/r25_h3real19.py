@@ -15,7 +15,9 @@ Input-fix arms (2026-11-04, ), one change each, same seed:
        table" / "in its path", which describe the unedited outcome), the insert named as a solid rigid object; still
        no outcome. Out <pair>__{f1,f2}_s<seed>.npz, prompts in prompts_f2/.
   f3 = f2 with the insert sentence matched to its look ("a small solid blue cube"): f2's "solid blue wooden block"
-       turned the cube into a large slab / tall block in 3 of 9 clips (the ramp scene has a blue yoga block)."""
+       turned the cube into a large slab / tall block in 3 of 9 clips (the ramp scene has a blue yoga block).
+  f4 = f3 + a soft contact shadow under the pasted primitive (frames >= t_e; none for the painted line): in f3 every
+       remaining pass-through had the ball passing IN FRONT of the object, consistent with an unreadable ground contact."""
 import argparse
 import json
 import sys
@@ -114,6 +116,40 @@ def encode(texts, sub="prompts"):
     torch.cuda.empty_cache()
 
 
+def add_shadow(none, src, t_e, kind, strength=0.55):
+    """Soft contact shadow for the pasted primitive in frames >= t_e (none for the painted line). Footprint = where none
+    and src differ at t_e (none = src + the static paste). Box / ball: a flattened blurred ellipse at the base; plank /
+    stick: the footprint shifted down a few px and blurred. Never darkens the (eroded) insert interior."""
+    from PIL import Image, ImageFilter
+    if kind == "stroke":
+        return none
+    d = (np.abs(none[t_e].astype(np.int16) - src[t_e].astype(np.int16)).max(-1) > 30).astype(np.uint8) * 255
+    m = np.asarray(Image.fromarray(d).filter(ImageFilter.MinFilter(3)).filter(ImageFilter.MaxFilter(5))) > 127
+    ys, xs = np.nonzero(m)
+    if len(ys) == 0:
+        return none
+    keep = np.asarray(Image.fromarray(m.astype(np.uint8) * 255).filter(ImageFilter.MinFilter(7))) > 127
+    h_o, w_o = ys.max() - ys.min() + 1, xs.max() - xs.min() + 1
+    H, W = m.shape
+    if kind == "plank":
+        S = np.zeros_like(m)
+        S[4:] = m[:-4]
+        S = np.asarray(Image.fromarray(S.astype(np.uint8) * 255).filter(ImageFilter.GaussianBlur(3))) / 255.0
+    else:
+        yb = ys.max()
+        bottom = xs[ys >= yb - max(2, h_o // 6)]
+        cx = bottom.mean()
+        yy, xx = np.mgrid[0:H, 0:W]
+        E = ((xx - cx) / (0.62 * w_o)) ** 2 + ((yy - (yb - 0.04 * h_o)) / (0.16 * h_o + 2)) ** 2 <= 1
+        S = np.asarray(Image.fromarray(E.astype(np.uint8) * 255).filter(ImageFilter.GaussianBlur(max(2.0, 0.07 * w_o)))) / 255.0
+    S = np.where(keep, 0.0, S)
+    f = (1 - strength * np.clip(S * 1.3, 0, 1))[..., None]
+    out = none.copy()
+    for k in range(t_e, len(none)):
+        out[k] = (none[k] * f).round().astype(np.uint8)
+    return out
+
+
 def read(p):
     with av.open(str(p)) as c:
         return np.stack([f.to_ndarray(format="rgb24") for f in c.decode(video=0)])
@@ -138,8 +174,10 @@ def main():
     encode(prompts(pairs))
     if "f2" in arms:
         encode(prompts2(pairs), "prompts_f2")
-    if "f3" in arms:
+    if "f3" in arms or "f4" in arms:
         encode(prompts2(pairs, OBJ3), "prompts_f3")
+    man = json.load(open(ROOT / "data/real_eval/manifest.json"))
+    kinds = {c["id"]: [iv["type"] for iv in c["interventions"]] for c in (man["clips"] if isinstance(man, dict) else man)}
     if a.prompts_only:
         return
     i, n = map(int, a.shard.split("/"))
@@ -157,8 +195,11 @@ def main():
             continue
         none = read(INP / p / "none.mp4")
         t_e = json.load(open(INP / p / "meta.json"))["t_e"]
+        if arm == "f4":
+            cid, k = p.rsplit("__", 1)
+            none = add_shadow(none, read(INP / p / "src.mp4"), t_e, kinds[cid][int(k)])
         T = len(none)
-        pr = torch.load(OUT / (f"prompts_{arm}" if arm in ("f2", "f3") else "prompts") / f"{p}.pt", map_location="cpu", weights_only=False)
+        pr = torch.load(OUT / ({"f2": "prompts_f2", "f3": "prompts_f3", "f4": "prompts_f3"}.get(arm, "prompts")) / f"{p}.pt", map_location="cpu", weights_only=False)
         emb, tags = pr["prompt_embeds"].to(dev, torch.bfloat16), pr["text_token_tags"]
         groups = H.latent_frames_of(RH.align_num_frames(T, 17, 5))
         hold = max(next(gr for gr in groups if t_e in gr)) + 1

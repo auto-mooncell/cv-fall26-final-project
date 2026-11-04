@@ -1,4 +1,4 @@
-"""round 25c strips: rows = source / hist (25b) / f1 / f2, 7 frames from t_e; missing arm = grey row"""
+"""round 25c strips: rows = source / hist (25b) / f1 / f2 / f3, 7 frames from t_e; missing arm = grey row"""
 from pathlib import Path
 import av, numpy as np
 from PIL import Image, ImageDraw
@@ -11,15 +11,15 @@ def read(p):
 def gen(f):
     return np.stack([np.asarray(Image.fromarray(x).resize((w, h))) for x in np.load(f)["gen"]]) if f.exists() else None
 (OUT / "insp_fix").mkdir(exist_ok=True)
-for p in sorted({f.name.split("__f")[0] for f in OUT.glob("*__f[12]_s42.npz")}):
-    arms = {a: OUT / f"{p}__{a}_s42.npz" for a in ("hist", "f1", "f2")}
+for p in sorted({f.name.split("__f")[0] for f in OUT.glob("*__f[123]_s42.npz")}):
+    arms = {a: OUT / f"{p}__{a}_s42.npz" for a in ("hist", "f1", "f2", "f3")}
     dst = OUT / "insp_fix" / f"{p}.jpg"
     if dst.exists() and all(v.exists() for v in arms.values()) and dst.stat().st_mtime > max(v.stat().st_mtime for v in arms.values()):
         continue
     te = int(np.load(arms["hist"])["t_e"])
     ts = [te, te + 8, te + 16, te + 28, te + 40, te + 60, 95]
     rows = [("src", read(INP / p / "src.mp4"))] + [(a, gen(f)) for a, f in arms.items()]
-    im = np.full((h * 4, w * 7, 3), 60, np.uint8)
+    im = np.full((h * 5, w * 7, 3), 60, np.uint8)
     for r, (name, v) in enumerate(rows):
         if v is not None:
             im[r * h:(r + 1) * h] = np.concatenate([v[min(t, len(v) - 1)] for t in ts], 1)
