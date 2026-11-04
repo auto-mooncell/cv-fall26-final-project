@@ -70,6 +70,9 @@ def prompts_cl(pairs):
     """round 25h: pairs <clip>__0__cl of runs/r25/inputs3 (the Qwen cardboard box on the contact line), f3 feeding"""
     out = {}
     for p in pairs:
+        if (INP / p / "prompt.txt").exists():  # comparison-page sets: neutral per-pair text (scripts/r25_r24_inputs.py)
+            out[p] = (INP / p / "prompt.txt").read_text().strip() + RH.TAIL
+            continue
         cid = p.split("__")[0]
         out[p] = SCENE2[next(b for b in SCENE2 if cid.startswith(b))] + " " + OBJ_CL + RH.TAIL
     return out
@@ -177,11 +180,14 @@ def main():
     ap.add_argument("--prompts-only", action="store_true")
     ap.add_argument("--arms", default="hist")
     ap.add_argument("--piq", action="store_true")
+    ap.add_argument("--out", default="", help="output dir under the repo (default runs/r25/h3real19); pair names collide across input sets")
     ap.add_argument("--inp", default="", help="round 25h: another inputs dir (runs/r25/inputs3, pairs <clip>__0__cl); f3 feeding only")
     a = ap.parse_args()
-    global INP
+    global INP, OUT
     if a.inp:
         INP = ROOT / a.inp
+    if a.out:
+        OUT = ROOT / a.out
     import r24_prompts as RP
     RH.TAIL = RP.TAIL
     pairs = sorted(d.name for d in INP.iterdir() if (d / "none.mp4").exists())
