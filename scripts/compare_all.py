@@ -105,9 +105,18 @@ def sheet(frames, te, path):
 
 
 # ---------------------------------------------------------------- set 1: 19 real clips
+HV19 = RUNS / "r25/hv_r19/videos"  # held-out-format methods run on the 19 clips on 2026-11-04 (12 fps: frames doubled)
 REAL19 = [
     ("PHYSICS composite (R18, reference)", "ref", lambda p: RUNS / "e2e_real/physics_pf3" / f"{p}.mp4"),
     ("D4 track model (R3)", "other", None),  # cropped from runs/review_r3
+    ("VACE-1.3B zero-shot edit", "zs", lambda p: RUNS / "e2e_real/vace13_zs" / f"{p}.mp4"),
+    ("VACE-14B zero-shot edit", "zs", lambda p: HV19 / "vace14_zs" / f"pair_{p}_s42.npz"),
+    ("VACE-1.3B continuation zs (R22)", "zs", lambda p: HV19 / "cont_scene" / f"pair_{p}_s42.npz"),
+    ("TI2V-5B from frame t, zs (R22)", "zs", lambda p: HV19 / "i2v_scene" / f"pair_{p}_s42.npz"),
+    ("H3 33B zero-shot edit (R22)", "zs", lambda p: HV19 / "h3_zs" / f"pair_{p}_s42.npz"),
+    ("H3 33B continuation, frozen t (R25b)", "zs", lambda p: RUNS / "r25/h3real19" / f"{p}__hist_s42.npz"),
+    ("H3 33B continuation, fixed inputs (R25d f3)", "zs", lambda p: RUNS / "r25/h3real19" / f"{p}__f3_s42.npz"),
+    ("H3 33B continuation, f3 seed 2", "zs", lambda p: RUNS / "r25/h3real19" / f"{p}__f3_s2.npz"),
     ("v5: 1.3B LoRA, 2D synth (R8)", "lora", lambda p: RUNS / "e2e_real/v5x06" / f"{p}.mp4"),
     ("v6: 1.3B LoRA, real-look synth (R12)", "lora", lambda p: RUNS / "e2e_real/v6x06" / f"{p}.mp4"),
     ("v7: 1.3B LoRA, Kubric (R15)", "lora", lambda p: RUNS / "e2e_real/v7x06" / f"{p}.mp4"),
@@ -121,7 +130,11 @@ REAL19 = [
     ("E6: 3x data (R20)", "lora", lambda p: RUNS / "e2e_real/r20_e6" / f"{p}.mp4"),
     ("E7a: wider zone (R20)", "lora", lambda p: RUNS / "e2e_real/r20_e7a" / f"{p}.mp4"),
     ("E7b: wider zone + far pairs (R20)", "lora", lambda p: RUNS / "e2e_real/r20_e7b" / f"{p}.mp4"),
-    ("H3 33B continuation zs, fixed inputs (R25d f3)", "zs", lambda p: RUNS / "r25/h3real19" / f"{p}__f3_s42.npz"),
+    ("E9c 1.3B 1000 st (R22)", "lora", lambda p: HV19 / "e9c1000" / f"pair_{p}_s42.npz"),
+    ("E9c 1.3B 2000 st (R22)", "lora", lambda p: HV19 / "e9c2000" / f"pair_{p}_s42.npz"),
+    ("E9 VACE-14B LoRA (R22)", "lora", lambda p: HV19 / "e9" / f"pair_{p}_s42.npz"),
+    ("E8 H3 33B LoRA (R22)", "lora", lambda p: HV19 / "e8" / f"pair_{p}_s42.npz"),
+    ("B11 14B LoRA, state events (R23)", "lora", lambda p: HV19 / "b11_14b" / f"pair_{p}_s42.npz"),
 ]
 
 
@@ -138,7 +151,7 @@ def r3_learned(p, w, h):
 
 
 def build_real19():
-    w, h, T = 384, 216, 96
+    w, h, T = 320, 180, 96  # 5 x 6 like section 0 (user 2026-11-04)
     d = OUT / "real19"; d.mkdir(parents=True, exist_ok=True)
     for p in sorted(x.name for x in (RUNS / "e2e_real_inputs_pf3").iterdir()):
         te = json.load(open(RUNS / "e2e_real_inputs_pf3" / p / "meta.json"))["t_e"]
@@ -154,11 +167,13 @@ def build_real19():
                     v = None
                 elif f.suffix == ".npz":
                     v = resize(np.load(f)["gen"], w, h)
+                    if str(HV19) in str(f):
+                        v = np.repeat(v, 2, 0)  # held-out format is 12 fps: frame k = window frame 2k
                 else:
                     v = read_mp4(f, w, h)
             cols.append((lab, kind, fit(v, T)))
         cols = [(l, k, fit(v, T)) for l, k, v in cols]
-        frames = compose(cols, T, te, w, h, 6, f"real19 | {p} | 19 real clips, rounds 3-20 + H3 (orange = trained LoRA, blue = zero-shot)")
+        frames = compose(cols, T, te, w, h, 6, f"real19 | {p} | every method, seed 42 (orange = trained LoRA, blue = zero-shot)")
         write_mp4(d / f"{p}.mp4", frames, 24)
         sheet(frames, te, d / f"{p}.jpg")
         print("real19", p, "cols with video:", sum(v is not None for _, _, v in cols), flush=True)
@@ -182,10 +197,26 @@ HELD = [
     ("E9 VACE-14B LoRA (R22)", "lora", lambda p: HV / "e9_2000" / f"{p}_s42.npz"),
     ("E8 H3 33B LoRA (R22)", "lora", lambda p: RUNS / "v2/heldout/videos_e8" / f"{p}_s42.npz"),
 ]
+# added 2026-11-04 (every video 5 x 6 with every method). Video-input methods ran on the pairs doubled to 24 fps
+# (runs/r25/inputs_held, scripts/r25_held_inputs.py); their outputs are subsampled back to 12 fps (every 2nd frame).
+GH, HH = RUNS / "r25/gen_held", RUNS / "r25/hv_held/videos"
+HELD2 = [
+    ("VACE-14B zero-shot edit", "zs", lambda p: HH / "vace14_zs" / f"{p}_s42.npz", 1),
+    ("H3 33B continuation, fixed inputs (f3)", "zs", lambda p: RUNS / "r25/h3f3_held" / f"{p[5:]}__f3_s42.npz", 2),
+    ("H3 33B continuation, f3 seed 2", "zs", lambda p: RUNS / "r25/h3f3_held" / f"{p[5:]}__f3_s2.npz", 2),
+    ("v5 1.3B LoRA (R8, 24 fps input)", "lora", lambda p: GH / "v5x06" / f"{p[5:]}.mp4", 2),
+    ("v6 1.3B LoRA (R12, 24 fps input)", "lora", lambda p: GH / "v6x06" / f"{p[5:]}.mp4", 2),
+    ("v7 1.3B LoRA Kubric (R15, 24 fps input)", "lora", lambda p: GH / "v7x06" / f"{p[5:]}.mp4", 2),
+    ("v7 + 2-stage repair (R16, 24 fps input)", "lora", lambda p: GH / "repair_v7x06" / f"{p[5:]}.mp4", 2),
+    ("physics + learned refiner (R17, 24 fps input)", "other", lambda p: GH / "ring_r3" / f"{p[5:]}.mp4", 2),
+    ("E2 future hidden (R20, 24 fps input)", "lora", lambda p: GH / "e2" / f"{p[5:]}.mp4", 2),
+    ("E7b (R20, 24 fps input)", "lora", lambda p: GH / "e7b" / f"{p[5:]}.mp4", 2),
+    ("B11 14B LoRA, state events (R23)", "lora", lambda p: HH / "b11_14b" / f"{p}_s42.npz", 1),
+]
 
 
 def build_heldout():
-    w, h = 384, 218
+    w, h = 320, 180  # 5 x 6 like section 0
     d = OUT / "heldout"; d.mkdir(parents=True, exist_ok=True)
     for i in range(8):
         p = f"pair_piq_ball_hits_duck_center_{i:04d}"
@@ -199,6 +230,13 @@ def build_heldout():
         for lab, kind, fn in HELD:
             f = fn(p)
             cols.append((lab, kind, fit(resize(np.load(f)["gen"], w, h), T) if f.exists() else None))
+        for lab, kind, fn, step in HELD2:
+            f = fn(p)
+            v = None
+            if f.exists():
+                v = resize(np.load(f)["gen"], w, h) if f.suffix == ".npz" else read_mp4(f, w, h)
+                v = fit(v[::step], T)
+            cols.append((lab, kind, v))
         frames = compose(cols, T, te, w, h, 6, f"held-out pseudo-pair | {p[5:]} | rounds 20-22, seed 42 (blue = zero-shot, orange = LoRA)")
         write_mp4(d / f"{p[5:]}.mp4", frames, 12)
         sheet(frames, te, d / f"{p[5:]}.jpg")
@@ -281,13 +319,40 @@ R25_COLS = [  # (label, kind, source)
 ]
 
 
-def build_r25():
+R24_SET = ["collide_add", "collide_del", "collide_rep", "pass_add", "train_del", "inbox_add", "inbox_del", "domino_add",
+           "domino_del", "carom_a_add", "carom_b_add", "carom_b_del"]  # round-24 edits without a section-0 grid
+CL_ITEMS = {"piq_ball_hits_duck_center__0__cl": "duck_add_cl", "piq_ball_ramp_center__0__cl": "ramp_add_cl",
+            "piq_ball_train_center__0__cl": "train_add_cl"}
+
+
+def _f3(path_fn, label):
+    return (label, "zs", ("npz", path_fn))
+
+
+GRIDS = {  # set -> (out dir, items {pair: item id}, inputs dir of a pair, gen dir, hv dir of a pair, column overrides, title)
+    "r25": ("r25", R25_ITEMS, lambda p: R25 / ("inputs2" if p.endswith(("__del", "__rep")) else "inputs") / p, R25 / "gen",
+            lambda p: R25 / ("hv2" if p.endswith(("__del", "__rep")) else "hv"),
+            {8: _f3(lambda p, i: R25 / "h3f3_s0" / f"{p}__f3_s42.npz", "H3 33B continuation, fixed inputs (R25d f3)")},
+            "round 25 | {iid} ({op}) | {pair} | same edit, every method, seed 42"),
+    "r25cl": ("r25cl", CL_ITEMS, lambda p: R25 / "inputs3" / p, R25 / "gen3", lambda p: R25 / "hv3",
+              {7: _f3(lambda p, i: R25 / "h3real19" / f"{p}__f3_s42.npz", "H3 33B continuation, fixed inputs (f3)"),
+               8: _f3(lambda p, i: R25 / "h3real19" / f"{p}__f3_s2.npz", "H3 33B continuation, f3 seed 2")},
+              "round 25h | {iid} | box on the ball's ground-contact line | every method, seed 42"),
+    "r24": ("r24_labelled", {i: i for i in R24_SET}, lambda p: R25 / "inputs_r24" / p, R25 / "gen_r24", lambda p: R25 / "hv_r24",
+            {0: ("H3 33B, no edit (null, R24)", "zs", ("r24null", None)),
+             1: _f3(lambda p, i: R25 / "h3f3_r24" / f"{p}__f3_s42.npz", "H3 33B continuation, fixed inputs (f3)")},
+            "round 24 | {iid} ({op}) | every method, seed 42 (no physics / track model: no tracks for this edit)"),
+}
+
+
+def build_grid(which):
     w, h, T = 320, 180, 96
-    d = OUT / "r25"; d.mkdir(parents=True, exist_ok=True)
+    sub, items, inp_fn, gen_dir, hv_fn, over, title = GRIDS[which]
+    d = OUT / sub; d.mkdir(parents=True, exist_ok=True)
     spec = {it["id"]: it for it in json.load(open(RUNS / "r24/items.json"))["items"]}
-    for pair, iid in R25_ITEMS.items():
-        two = pair.endswith(("__del", "__rep"))  # delete / replace items: runs/r25/inputs2, held-out outputs in hv2
-        inp = R25 / ("inputs2" if two else "inputs") / pair
+    cols_spec = [over.get(k, c) for k, c in enumerate(R25_COLS)]
+    for pair, iid in items.items():
+        inp = inp_fn(pair)
         if not (inp / "none.mp4").exists():
             continue
         te = json.load(open(inp / "meta.json"))["t_e"]
@@ -299,32 +364,38 @@ def build_r25():
         cols = [("SOURCE (real clip)", "ref", read_mp4(inp / "src.mp4", w, h)),
                 (f"EDIT at t: {op} (Qwen-Image-2.1)", "ref", np.repeat(edited[None], T, 0)),
                 ("EDITED, NO REACTION (editor input)", "ref", read_mp4(inp / "none.mp4", w, h))]
-        for lab, kind, (src, name) in R25_COLS:
+        for lab, kind, (src, name) in cols_spec:
             v = None
             if src == "in":
-                v = read_mp4(inp / f"{name}.mp4", w, h)
+                f = inp / f"{name}.mp4"
+                v = read_mp4(f, w, h) if f.exists() else None
             elif src == "gen":
-                f = R25 / "gen" / name / f"{pair}.mp4"
+                f = gen_dir / name / f"{pair}.mp4"
                 v = read_mp4(f, w, h) if f.exists() else None
             elif src == "hv":
-                f = R25 / ("hv2" if two else "hv") / "videos" / name / f"pair_{pair}_s42.npz"
+                f = hv_fn(pair) / "videos" / name / f"pair_{pair}_s42.npz"
                 if f.exists():
-                    g = resize(np.load(f)["gen"], w, h)
-                    v = np.repeat(g, 2, 0)  # 12 fps -> the 24 fps window (frame k of 12 fps = window frame 2k)
-            elif src == "r24":
-                f = RUNS / "r24/gen" / f"{iid}__{name}_s42.npz"
+                    v = np.repeat(resize(np.load(f)["gen"], w, h), 2, 0)  # 12 fps -> the 24 fps window
+            elif src in ("r24", "r24null"):
+                f = RUNS / "r24/gen" / (f"{iid}__{name}_s42.npz" if src == "r24" else f"null__{it['clip']}__null_s42.npz")
                 if f.exists():
-                    g = np.load(f)["gen"]
-                    v = resize(g[max(s0, 0):s0 + T], w, h)
+                    v = resize(np.load(f)["gen"][max(s0, 0):s0 + T], w, h)
+            elif src == "npz":
+                f = name(pair, iid)
+                if f.exists():
+                    v = resize(np.load(f)["gen"], w, h)
             cols.append((lab, kind, fit(v, T)))
         cols = [(l, k, fit(v, T)) for l, k, v in cols]
-        frames = compose(cols, T, te, w, h, 6, f"round 25 | {iid} ({op}) | {pair} | same edit, every method, seed 42")
+        frames = compose(cols, T, te, w, h, 6, title.format(iid=iid, op=op, pair=pair))
         write_mp4(d / f"{iid}.mp4", frames, 24)
         sheet(frames, te, d / f"{iid}.jpg")
-        print("r25", iid, "cols with video:", sum(v is not None for _, _, v in cols), "/", len(cols), flush=True)
+        print(which, iid, "cols with video:", sum(v is not None for _, _, v in cols), "/", len(cols), flush=True)
 
 
 if __name__ == "__main__":
     which = sys.argv[1:] or ["real19", "heldout", "r24"]
     for s in which:
-        {"real19": build_real19, "heldout": build_heldout, "r24": build_r24, "r25": build_r25}[s]()
+        if s in GRIDS:  # r25 (section 0), r25cl (25h), r24 (section 3): 5 x 6, every method (user 2026-11-04)
+            build_grid(s)
+        else:
+            {"real19": build_real19, "heldout": build_heldout, "r24_5cell": build_r24}[s]()
