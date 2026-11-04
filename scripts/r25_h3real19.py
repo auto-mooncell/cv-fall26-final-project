@@ -6,7 +6,14 @@ generated, full frame, no zone. Prompt = clip scene text (round 24) + one senten
 round-24 TAIL; never states the outcome.
 Out: runs/r25/h3real19/<pair>__hist_s42.npz (gen: 96 x 360 x 640 x 3 uint8, t_e, pinned_frames); prompts in
 runs/r25/h3real19/prompts/<pair>.pt. Claims as r24_h3 (several workers may share the list).
-Usage (venv sgr_vdn_h3): r25_h3real19.py [--shard i/n] [--seed 42] [--steps 50] [--prompts-only]"""
+Usage (venv sgr_vdn_h3): r25_h3real19.py [--shard i/n] [--seed 42] [--steps 50] [--prompts-only] [--arms hist,f1,f2] [--piq]
+
+Input-fix arms (2026-11-04, ), one change each, same seed:
+  f1 = pinned frames are the real frames with the insert pasted (none.mp4) up to the end of t_e's latent group; the hist
+       arm repeated frame t_e there, i.e. it pinned the scene frozen for hold - t_e frames (4 of 12 at t_e = 8)
+  f2 = f1 + a rewritten prompt: the scene and objects only (no source trajectory such as "rolls straight across the
+       table" / "in its path", which describe the unedited outcome), the insert named as a solid rigid object; still
+       no outcome. Out <pair>__{f1,f2}_s<seed>.npz, prompts in prompts_f2/."""
 import argparse
 import json
 import sys
@@ -28,6 +35,31 @@ CAROM = ("A fixed camera films a carom billiards match in a sports hall from abo
          "table; players and spectators stand around.")
 OBJ = {"box": "A small blue box stands on the surface.", "ball": "A blue ball lies still on the surface.",
        "plank": "A long magenta plank lies flat on the surface.", "stroke": "A thick magenta line is painted on the surface."}
+
+
+SCENE2 = {
+    "piq_ball_hits_nothing": "A fixed camera films a light wooden coffee table indoors in front of a yellow sofa. Two small balls rest near the back edge. An orange ball rolls on the table.",
+    "piq_ball_ramp": "A fixed camera films a light wooden table indoors. A brown cardboard ramp leans on a blue block on the right side of the table. A yellow tennis ball rolls on the table.",
+    "piq_ball_rolls_on_glass": "A fixed camera films a wooden table indoors against a white wall. A sheet of glass lies on the right part of the table and sticks out beyond its edge. A blue ball rolls on the table.",
+    "piq_ball_train": "A fixed camera films a light wooden coffee table indoors. A grey ball, a dark ball and an orange ball are on the table, and the balls are moving.",
+    "piq_roll_front_box": "A fixed camera films a light wooden table indoors with a white box standing at the back. A dark ball rolls on the table.",
+    "piq_roll_in_box": "A fixed camera films a light wooden table indoors. A large open dark green box lies on its side on the right. A dark ball rolls on the table.",
+}
+OBJ2 = {"box": "A solid blue wooden block stands on the table; it is a real, rigid object.",
+        "ball": "A heavy blue ball rests on the table; it is a real, rigid object.",
+        "plank": "A long magenta wooden stick lies flat on the table; it is a real, rigid object.",
+        "stroke": "A thick magenta line is painted on the table surface."}
+
+
+def prompts2(pairs):
+    man = json.load(open(ROOT / "data/real_eval/manifest.json"))
+    clips = {c["id"]: c for c in (man["clips"] if isinstance(man, dict) else man)}
+    out = {}
+    for p in pairs:
+        cid, k = p.rsplit("__", 1)
+        base = next(b for b in SCENE2 if cid.startswith(b))
+        out[p] = SCENE2[base] + " " + OBJ2[clips[cid]["interventions"][int(k)]["type"]] + RH.TAIL
+    return out
 
 
 def scene(clip, clips):
@@ -52,12 +84,12 @@ def prompts(pairs):
     return out
 
 
-def encode(texts):
+def encode(texts, sub="prompts"):
     sys.path.insert(0, "/path/to/project/scripts")
     import r24_prompts as RP
     from transformers import AutoProcessor, AutoTokenizer, Qwen3VLForConditionalGeneration
-    (OUT / "prompts").mkdir(parents=True, exist_ok=True)
-    todo = {k: v for k, v in texts.items() if not (OUT / "prompts" / f"{k}.pt").exists()}
+    (OUT / sub).mkdir(parents=True, exist_ok=True)
+    todo = {k: v for k, v in texts.items() if not (OUT / sub / f"{k}.pt").exists()}
     if not todo:
         return
     te = Qwen3VLForConditionalGeneration.from_pretrained(H.UP, subfolder="text_encoder", torch_dtype=torch.bfloat16).to("cuda").eval()
@@ -68,7 +100,7 @@ def encode(texts):
         with torch.no_grad():
             emb = RP.get_qwen3vl_prompt_embeds(te, proc, ids, {}, text_encoder_layer=50, device="cuda", dtype=torch.bfloat16)
         torch.save({"prompt_embeds": emb[0].cpu(), "text_token_tags": torch.full((len(ids),), RP.MINIMAX_H3_TEXT_TAG, dtype=torch.long),
-                    "text": text}, OUT / "prompts" / f"{k}.pt")
+                    "text": text}, OUT / sub / f"{k}.pt")
         print("prompt", k, len(ids), text, flush=True)
     del te
     torch.cuda.empty_cache()
@@ -85,39 +117,50 @@ def main():
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--steps", type=int, default=50)
     ap.add_argument("--prompts-only", action="store_true")
+    ap.add_argument("--arms", default="hist")
+    ap.add_argument("--piq", action="store_true")
     a = ap.parse_args()
     import r24_prompts as RP
     RH.TAIL = RP.TAIL
     pairs = sorted(d.name for d in INP.iterdir() if (d / "none.mp4").exists())
+    if a.piq:
+        pairs = [p for p in pairs if p.startswith("piq_")]
+    arms = a.arms.split(",")
     OUT.mkdir(parents=True, exist_ok=True)
     encode(prompts(pairs))
+    if "f2" in arms:
+        encode(prompts2(pairs), "prompts_f2")
     if a.prompts_only:
         return
     i, n = map(int, a.shard.split("/"))
-    js = [p for k, p in enumerate(pairs) if k % n == i and not (OUT / f"{p}__hist_s{a.seed}.npz").exists()]
+    js = [(p, arm) for k, p in enumerate(pairs) for arm in arms
+          if k % n == i and not (OUT / f"{p}__{arm}_s{a.seed}.npz").exists()]
     print("todo", len(js), flush=True)
     if not js:
         return
     dev = "cuda"
     tr = RH.MiniMaxH3Transformer3DModel.from_pretrained(H.BASE, subfolder="transformer", torch_dtype=torch.bfloat16).to(dev).eval()
     vae = RH.AutoencoderKLMiniMaxH3.from_pretrained(H.UP, subfolder="vae").to(dev).eval()
-    for p in js:
-        dst = OUT / f"{p}__hist_s{a.seed}.npz"
+    for p, arm in js:
+        dst = OUT / f"{p}__{arm}_s{a.seed}.npz"
         if dst.exists() or not RH.claim(dst):
             continue
         none = read(INP / p / "none.mp4")
         t_e = json.load(open(INP / p / "meta.json"))["t_e"]
         T = len(none)
-        pr = torch.load(OUT / "prompts" / f"{p}.pt", map_location="cpu", weights_only=False)
+        pr = torch.load(OUT / ("prompts_f2" if arm == "f2" else "prompts") / f"{p}.pt", map_location="cpu", weights_only=False)
         emb, tags = pr["prompt_embeds"].to(dev, torch.bfloat16), pr["text_token_tags"]
         groups = H.latent_frames_of(RH.align_num_frames(T, 17, 5))
         hold = max(next(gr for gr in groups if t_e in gr)) + 1
-        cond = np.concatenate([none[:t_e], np.repeat(none[t_e:t_e + 1], T - t_e, 0)])
+        if arm == "hist":  # round-25b arm: frame t_e repeated up to the hold point (pins a short freeze)
+            cond = np.concatenate([none[:t_e], np.repeat(none[t_e:t_e + 1], T - t_e, 0)])
+        else:  # f1 / f2: the real frames with the insert pasted up to the hold point, no freeze
+            cond = np.concatenate([none[:hold], np.repeat(none[hold - 1:hold], T - hold, 0)])
         t0 = time.time()
         out = RH.run(tr, vae, emb, tags, cond, hold, a.steps, a.seed, dev)
         np.savez_compressed(str(dst)[:-4] + ".tmp.npz", gen=out, t_e=t_e, pinned_frames=hold)
         Path(str(dst)[:-4] + ".tmp.npz").rename(dst)
-        print(p, f"T {T} t_e {t_e} pinned {hold}", f"{time.time() - t0:.0f} s", flush=True)
+        print(p, arm, f"T {T} t_e {t_e} pinned {hold}", f"{time.time() - t0:.0f} s", flush=True)
 
 
 if __name__ == "__main__":
