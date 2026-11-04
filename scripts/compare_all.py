@@ -121,6 +121,7 @@ REAL19 = [
     ("E6: 3x data (R20)", "lora", lambda p: RUNS / "e2e_real/r20_e6" / f"{p}.mp4"),
     ("E7a: wider zone (R20)", "lora", lambda p: RUNS / "e2e_real/r20_e7a" / f"{p}.mp4"),
     ("E7b: wider zone + far pairs (R20)", "lora", lambda p: RUNS / "e2e_real/r20_e7b" / f"{p}.mp4"),
+    ("H3 33B continuation zs (R25b)", "zs", lambda p: RUNS / "r25/h3real19" / f"{p}__hist_s42.npz"),
 ]
 
 
@@ -149,10 +150,15 @@ def build_real19():
                 v = r3_learned(p, w, h)
             else:
                 f = fn(p)
-                v = read_mp4(f, w, h) if f.exists() else None
+                if not f.exists():
+                    v = None
+                elif f.suffix == ".npz":
+                    v = resize(np.load(f)["gen"], w, h)
+                else:
+                    v = read_mp4(f, w, h)
             cols.append((lab, kind, fit(v, T)))
         cols = [(l, k, fit(v, T)) for l, k, v in cols]
-        frames = compose(cols, T, te, w, h, 6, f"real19 | {p} | 19 real clips, rounds 3-20 (orange = trained LoRA)")
+        frames = compose(cols, T, te, w, h, 6, f"real19 | {p} | 19 real clips, rounds 3-20 + H3 (orange = trained LoRA, blue = zero-shot)")
         write_mp4(d / f"{p}.mp4", frames, 24)
         sheet(frames, te, d / f"{p}.jpg")
         print("real19", p, "cols with video:", sum(v is not None for _, _, v in cols), flush=True)
