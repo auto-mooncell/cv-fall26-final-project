@@ -460,6 +460,39 @@ def build_r26():
         print("r26", n, flush=True)
 
 
+R27 = {"dominos_duck_del": ("多米诺·删掉中间的鸭子", "倒下的多米诺不再被挡住，推倒左边那组"),
+       "dominos_gap_add": ("多米诺·在空隙里加一块", "连锁越过空隙，推倒左边那组"),
+       "basket_del_t2": ("篮球·删掉筐", "球落到空桌上，弹起再滚开"),
+       "duck_box_water_t2": ("鸭子·盒子换成一碗水", "鸭子掉进水里溅起水花，浮在水面"),
+       "basket_del": ("篮球·删掉筐（作废：t 在松手之前）", "球落到空桌上，弹起再滚开"),
+       "duck_box_water": ("鸭子·换成一碗水（作废：t 在松手之前）", "鸭子掉进水里溅起水花，浮在水面"),
+       "kettle_del": ("壶铃·删掉壶铃", "球直接撞到鸭子，把它撞倒或推开"),
+       "kettle_cup": ("壶铃·换成空纸杯", "球把轻的纸杯撞倒或撞开（原视频里壶铃把球挡回）"),
+       "rolloff_book": ("滚落·桌边加一本书", "球撞到书弹回，不再滚下桌"),
+       "behind_glass_t2": ("白盒·换成玻璃盒", "球从玻璃盒后面滚过时一直看得见"),
+       "behind_glass": ("白盒·换成玻璃盒（作废：t 在球进画面之前）", "球从玻璃盒后面滚过时一直看得见")}
+
+
+def build_r27():
+    """round 27: varied edits on Physics-IQ scenes, Qwen edit in every frame + H3 continuation (neutral prompt), 2 seeds"""
+    O = RUNS / "r27"
+    d = OUT / "r27"; d.mkdir(parents=True, exist_ok=True)
+    w, h, T = 480, 270, 96
+    for iid, (name, exp) in R27.items():
+        ip = O / "inputs" / iid
+        if not (ip / "none.mp4").exists():
+            continue
+        te = json.load(open(ip / "meta.json"))["t_e"]
+        cols = [("原视频", "ref", fit(read_mp4(ip / "src.mp4", w, h), T)),
+                ("编辑后（每一帧都改）", "ref", fit(read_mp4(ip / "none.mp4", w, h), T)),
+                ("H3 续接", "zs", fit(_npz(O / "h3" / f"{iid}__f3_s42.npz", w, h), T)),
+                ("H3 续接 种子2", "zs", fit(_npz(O / "h3" / f"{iid}__f3_s2.npz", w, h), T))]
+        frames = compose(cols, T, te, w, h, 4, f"四 {name} | 应有：{exp}")
+        write_mp4(d / f"{iid}.mp4", frames, 24)
+        sheet(frames, te, d / f"{iid}.jpg")
+        print("r27", iid, "cols with video:", sum(v is not None for _, _, v in cols), flush=True)
+
+
 GONE = {"e8", "e9", "e9c1000", "e9c2000", "v5x06", "v6x06", "v7x06", "repair_v7x06", "ring_r3",
         "e0", "e1", "e2", "e3", "e5", "e6", "e7a", "e7b"}  # LoRA weights deleted 2026-11-04 17:49 (scratch at 99.5 %)
 
@@ -524,4 +557,4 @@ if __name__ == "__main__":
         if s in GRIDS:  # r25 (section 0), r25cl (25h), r24 (section 3): 5 x 6, every method (user 2026-11-04)
             build_grid(s)
         else:
-            {"real19": build_real19, "heldout": build_heldout, "r24_5cell": build_r24, "r26": build_r26}[s]()
+            {"real19": build_real19, "heldout": build_heldout, "r24_5cell": build_r24, "r26": build_r26, "r27": build_r27}[s]()

@@ -116,7 +116,21 @@ def inputs():
         blk = mb.reshape(45, 16, 80, 16).mean((1, 3)) > 0.3
         mb &= np.kron(blk, np.ones((16, 16), bool))
         mb = np.asarray(Image.fromarray((mb * 255).astype(np.uint8)).filter(ImageFilter.MaxFilter(15))) > 127
-        a = np.asarray(Image.fromarray((mb * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(6)), np.float32)[..., None] / 255
+        # tone match (01:40, after the first check sheet showed a pale "ghost box" on the wall in basket_del; v2 01:45): the
+        # low-frequency difference frame t - edit is measured on 16 px blocks OUTSIDE the mask (within 160 px of it), filled
+        # smoothly into the masked blocks (harmonic fill on the 45 x 80 grid), upsampled and added inside the mask -> no edges
+        near = np.asarray(Image.fromarray((mb * 255).astype(np.uint8)).filter(ImageFilter.MaxFilter(161))) > 127
+        out_m = (near & ~mb).reshape(45, 16, 80, 16).mean((1, 3))
+        dif = ((f0 - ed) * (near & ~mb)[..., None]).reshape(45, 16, 80, 16, 3).sum((1, 3)) / np.maximum(out_m[..., None] * 256, 1)
+        known = out_m > 0.5
+        F = np.where(known[..., None], dif, 0.0)
+        for _ in range(400):
+            P = np.pad(F, ((1, 1), (1, 1), (0, 0)), mode="edge")
+            avg = (P[:-2, 1:-1] + P[2:, 1:-1] + P[1:-1, :-2] + P[1:-1, 2:]) / 4
+            F = np.where(known[..., None], dif, avg)
+        corr = np.stack([np.asarray(Image.fromarray(F[..., k].astype(np.float32)).resize((1280, 720), Image.BICUBIC)) for k in range(3)], -1)
+        ed = np.where(mb[..., None], ed + corr, ed).clip(0, 255)
+        a = np.asarray(Image.fromarray((mb * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(10)), np.float32)[..., None] / 255
         out = (a * ed[None] + (1 - a) * v.astype(np.float32)).round().clip(0, 255).astype(np.uint8)
         rs = lambda x: np.stack([np.asarray(Image.fromarray(f).resize((960, 544), Image.BICUBIC)) for f in x])  # noqa: E731
         d.mkdir(parents=True, exist_ok=True)
@@ -136,5 +150,71 @@ def inputs():
     sheet.save(O / "inputs_check.jpg", quality=85)
 
 
+# v2 (02:20, after the first read): in basket_del, duck_box_water and behind_glass the cause (the release, the ball entering)
+# started AFTER t, so H3 had no sign that anything would move (invalid tests, my design error). Re-timed so the motion is
+# inside the pinned prefix; the same static edit (edits/<id>.png, made on the old frame t) is pasted, but not over pixels that
+# move in the source (|src_k - old frame t| > 30, dilated), so the falling / rolling object stays visible through the edit.
+RETIME = {"basket_del": 84, "duck_box_water": 87, "behind_glass": 84}
+
+
+def retime():
+    import av
+    from PIL import Image, ImageDraw, ImageFilter
+    write = None
+    rows = []
+    for iid, clip, t0, ep, hp, exp in ITEMS:
+        if iid not in RETIME:
+            continue
+        t = RETIME[iid]
+        nid = iid + "_t2"
+        with av.open(str(RAW / clip)) as c:
+            fr = [x.to_ndarray(format="rgb24", width=1280, height=720) for x in c.decode(video=0)]
+        s0 = t - T_E * 30 / 24
+        idx = np.clip(np.round(s0 + np.arange(N) * 30 / 24).astype(int), 0, len(fr) - 1)
+        v = np.stack([fr[i] for i in idx]).astype(np.float32)
+        ref = np.load(O / "src" / f"{iid}.npy")[T_E].astype(np.float32)  # the frame the edit was made on (no motion yet)
+        d_old = O / "inputs" / iid
+        mb = np.asarray(Image.open(d_old / "mask.png")) > 127
+        none_old = None
+        # the tone-matched edit = old none.mp4 frame t_e upsampled is lossy; rebuild it exactly as inputs() did
+        ed = np.asarray(Image.open(O / "edits" / f"{iid}.png").convert("RGB")).astype(np.float32)
+        near = np.asarray(Image.fromarray((mb * 255).astype(np.uint8)).filter(ImageFilter.MaxFilter(161))) > 127
+        out_m = (near & ~mb).reshape(45, 16, 80, 16).mean((1, 3))
+        dif = ((ref - ed) * (near & ~mb)[..., None]).reshape(45, 16, 80, 16, 3).sum((1, 3)) / np.maximum(out_m[..., None] * 256, 1)
+        known = out_m > 0.5
+        F = np.where(known[..., None], dif, 0.0)
+        for _ in range(400):
+            P = np.pad(F, ((1, 1), (1, 1), (0, 0)), mode="edge")
+            F = np.where(known[..., None], dif, (P[:-2, 1:-1] + P[2:, 1:-1] + P[1:-1, :-2] + P[1:-1, 2:]) / 4)
+        corr = np.stack([np.asarray(Image.fromarray(F[..., k].astype(np.float32)).resize((1280, 720), Image.BICUBIC)) for k in range(3)], -1)
+        ed = np.where(mb[..., None], ed + corr, ed).clip(0, 255)
+        a = np.asarray(Image.fromarray((mb * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(10)), np.float32) / 255
+        out = np.empty_like(v)
+        for k in range(N):
+            mov = (np.abs(v[k] - ref).max(-1) > 30).astype(np.uint8) * 255
+            mov = np.asarray(Image.fromarray(mov).filter(ImageFilter.MinFilter(3)).filter(ImageFilter.MaxFilter(7)).filter(ImageFilter.GaussianBlur(2)), np.float32) / 255
+            ak = (a * (1 - mov))[..., None]
+            out[k] = ak * ed + (1 - ak) * v[k]
+        v8, o8 = v.round().astype(np.uint8), out.round().clip(0, 255).astype(np.uint8)
+        rs = lambda x: np.stack([np.asarray(Image.fromarray(f).resize((960, 544), Image.BICUBIC)) for f in x])  # noqa: E731
+        d = O / "inputs" / nid
+        d.mkdir(parents=True, exist_ok=True)
+        for name, arr in (("src.mp4", rs(v8)), ("none.mp4", rs(o8))):
+            with av.open(str(d / name), "w") as c:
+                st = c.add_stream("libx264", rate=24)
+                st.width, st.height, st.pix_fmt = 960, 544, "yuv420p"
+                st.options = {"crf": "10"}
+                for f in arr:
+                    for pk in st.encode(av.VideoFrame.from_ndarray(f, format="rgb24")):
+                        c.mux(pk)
+                for pk in st.encode():
+                    c.mux(pk)
+        json.dump({"pair": nid, "t_e": T_E, "frames": N, "clip": clip, "t_src30": t, "expected": exp, "retimed_from": t0}, open(d / "meta.json", "w"))
+        (d / "prompt.txt").write_text(hp)
+        rows.append(np.concatenate([np.asarray(Image.fromarray(o8[k]).resize((384, 216))) for k in (0, 4, 8, 10, 11, 20)], 1))
+        print("retime", nid, "src frames", idx[0], idx[-1], flush=True)
+    Image.fromarray(np.concatenate(rows, 0)).save(O / "retime_check.jpg", quality=85)
+
+
 if __name__ == "__main__":
-    {"decode": decode, "edit": edit, "inputs": inputs}[sys.argv[1]]()
+    {"decode": decode, "edit": edit, "inputs": inputs, "retime": retime}[sys.argv[1]]()
