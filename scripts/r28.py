@@ -158,6 +158,33 @@ def arm_a():
     sheet(rows, names, O / "check_A.jpg")
 
 
+def arm_d():
+    """v2 (2026-11-05 ~09:00, after reading arm A): in A, H3 repeatedly sent the scene back to the state of the window's first
+    frames (objects rise back into the gripper, dominoes stand up again, the moving ball rolls back to its start). One change:
+    a short prefix. t_e = 4 -> the runner pins latent groups [0], [1-4] = 5 frames; the window starts 1.25 source frames
+    before t, so the pinned frames end where A's did (source ~t+4) but no longer show the earlier state."""
+    import av
+    from PIL import Image
+    rows, names = [], []
+    for name, key, t, prompt, real in ARM_A:
+        d = O / "inputs_d" / f"D_{name}"  # own dir: workers of A/B/C list runs/r28/inputs at each start
+        d.mkdir(parents=True, exist_ok=True)
+        with av.open(str(clip_path(key))) as c:
+            fr = [x.to_ndarray(format="rgb24", width=960, height=544) for x in c.decode(video=0)]
+        idx = np.clip(np.round(t - 1.25 + np.arange(N) * 30 / 24).astype(int), 0, len(fr) - 1)
+        v = np.stack([fr[i] for i in idx])
+        write(d / "src.mp4", v)
+        if not (d / "none.mp4").exists():
+            os.symlink(d / "src.mp4", d / "none.mp4")
+        (d / "prompt.txt").write_text(prompt)
+        json.dump({"pair": f"D_{name}", "t_e": 4, "frames": N, "clip": clip_path(key).name, "t_src30": t, "real": real,
+                   "arm": "D unedited, short prefix (5 pinned frames)"}, open(d / "meta.json", "w"))
+        rows.append(np.concatenate([np.asarray(Image.fromarray(v[k]).resize((384, 216))) for k in (0, 2, 4, 8, 16, 32)], 1))
+        names.append(f"D_{name}  input frames 0 2 4(last pinned) | real 8 16 32")
+        print("D", name, "src frames", idx[0], idx[4], idx[-1], flush=True)
+    sheet(rows, names, O / "check_D.jpg")
+
+
 def bedit(seed=42):
     import torch
     from diffusers import QwenImage21Pipeline
@@ -220,4 +247,4 @@ def arm_b():
 
 
 if __name__ == "__main__":
-    {"scan": scan, "a": arm_a, "bedit": bedit, "b": arm_b}[sys.argv[1]]()
+    {"scan": scan, "a": arm_a, "d": arm_d,"bedit": bedit, "b": arm_b}[sys.argv[1]]()
