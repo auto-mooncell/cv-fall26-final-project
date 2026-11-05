@@ -540,6 +540,33 @@ def build_r28():
     print("r28 done", flush=True)
 
 
+R29 = {"A_ball_train": ("球撞一排球", "灰球撞上黑球，橙球被弹出去"), "A_ball_block_fall": ("球和积木下落", "球和积木掉到垫子上"),
+       "A_duck_box_fall": ("鸭子掉进盒子", "鸭子落进盒子"), "A_stack_release": ("松开积木塔", "积木塔倒下，散落在桌上"),
+       "A_duck_hit": ("球撞鸭子", "鸭子被推动一点，球弹回"), "B_cup_duck": ("纸杯·鸭子场景", "纸杯被撞倒或推开"),
+       "B_cup_train": ("纸杯·一排球场景", "纸杯被撞倒或推开")}
+
+
+def build_r29():
+    """round 29: H3 fixes on the round-28 failures -- native keyframe (K), outcome prompt (O), more seeds (S)"""
+    d = OUT / "r29"; d.mkdir(parents=True, exist_ok=True)
+    w, h, T = 480, 270, 96
+    g = lambda f: fit(_npz(f, w, h), T)  # noqa: E731
+    for p, (zh, exp) in R29.items():
+        ref = fit(read_mp4(RUNS / "r28/inputs" / p / ("src.mp4" if p.startswith("A_") else "none.mp4"), w, h), T)
+        cols = [("真实视频" if p.startswith("A_") else "输入（纸杯每帧都在）", "ref", ref),
+                ("原来的 H3（中性提示词）", "zs", g(RUNS / "r28/h3" / f"{p}__f3_s42.npz")),
+                ("原来的 H3 种子2", "zs", g(RUNS / "r28/h3" / f"{p}__f3_s2.npz")),
+                ("H3 官方关键帧方式", "new", g(RUNS / "r29/h3_kf" / f"{p}__kf_s42.npz")),
+                ("官方关键帧 种子2", "new", g(RUNS / "r29/h3_kf" / f"{p}__kf_s2.npz")),
+                ("多试种子 3", "zs", g(RUNS / "r29/h3_seed" / f"{p}__f3_s3.npz")),
+                ("提示词写明结果", "other", g(RUNS / "r29/h3_out" / f"{p}__f3_s42.npz")),
+                ("写明结果 种子2", "other", g(RUNS / "r29/h3_out" / f"{p}__f3_s2.npz")),
+                ("多试种子 4", "zs", g(RUNS / "r29/h3_seed" / f"{p}__f3_s4.npz"))]
+        frames = compose(cols, T, 8, w, h, 3, f"六 {zh} | 真实 / 应有：{exp}")
+        write_mp4(d / f"{p}.mp4", frames, 24); sheet(frames, 8, d / f"{p}.jpg")
+    print("r29 done", flush=True)
+
+
 T_E28 = 8
 GONE = {"e8","e9", "e9c1000", "e9c2000", "v5x06", "v6x06", "v7x06", "repair_v7x06", "ring_r3",
         "e0", "e1", "e2", "e3", "e5", "e6", "e7a", "e7b"}  # LoRA weights deleted 2026-11-04 17:49 (scratch at 99.5 %)
@@ -605,4 +632,4 @@ if __name__ == "__main__":
         if s in GRIDS:  # r25 (section 0), r25cl (25h), r24 (section 3): 5 x 6, every method (user 2026-11-04)
             build_grid(s)
         else:
-            {"real19": build_real19, "heldout": build_heldout, "r24_5cell": build_r24, "r26": build_r26, "r27": build_r27, "r28": build_r28}[s]()
+            {"real19": build_real19, "heldout": build_heldout, "r24_5cell": build_r24, "r26": build_r26, "r27": build_r27, "r28": build_r28, "r29": build_r29}[s]()
