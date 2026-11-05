@@ -493,7 +493,55 @@ def build_r27():
         print("r27", iid, "cols with video:", sum(v is not None for _, _, v in cols), flush=True)
 
 
-GONE = {"e8", "e9", "e9c1000", "e9c2000", "v5x06", "v6x06", "v7x06", "repair_v7x06", "ring_r3",
+R28A = {"duck_hit": ("球撞鸭子", "鸭子被推动一点，球弹回"), "ball_train": ("球撞一排球", "灰球撞上黑球，橙球被弹出去"),
+        "stick_dominos": ("木棍推多米诺", "整排多米诺倒下"), "duck_dominos": ("鸭子和多米诺", "右边多米诺倒下，停在鸭子处"),
+        "cradle": ("牛顿摆", "一端撞击，另一端的球摆出去"), "stack_release": ("松开积木塔", "积木塔倒下，散落在桌上"),
+        "ball_block_fall": ("球和积木下落", "球和积木掉到垫子上"), "basket_fall": ("篮球掉进筐", "篮球落进筐里"),
+        "duck_box_fall": ("鸭子掉进盒子", "鸭子落进盒子")}
+R28B = {"duck": "球撞鸭子", "nothing": "空桌", "train": "球撞一排球", "front": "白盒子前", "glass": "玻璃板"}
+R28C = {"basket_del_t2": ("篮球·删掉筐（提示词去掉“悬挂”）", "球落到空桌上，弹起再滚开"),
+        "duck_box_water_t2": ("鸭子·换成一碗水（提示词去掉“悬挂”）", "鸭子掉进水里，浮在水面")}
+
+
+def build_r28():
+    """round 28: A = H3 on the unedited real clip (can it start motion at all); B = paper cup vs box on the ball's path
+    (both in every frame); C = the round-27 drops with "hangs above" -> "is above" in the prompt"""
+    O = RUNS / "r28"
+    d = OUT / "r28"; d.mkdir(parents=True, exist_ok=True)
+    w, h, T = 480, 270, 96
+    g = lambda p, s: fit(_npz(O / "h3" / f"{p}__f3_s{s}.npz", w, h), T)  # noqa: E731
+    def shifted(p, s):  # arm A's window starts 8.75 source frames (= 7 frames at 24 fps) before arm D's: align on D's clock
+        v = _npz(O / "h3" / f"{p}__f3_s{s}.npz", w, h)
+        return None if v is None else fit(v[7:], T)
+    for name, (zh, real) in R28A.items():
+        ip = O / "inputs_d" / f"D_{name}"
+        real_v = fit(read_mp4(ip / "src.mp4", w, h), T)
+        cols = [("真实视频（没有编辑）", "ref", real_v),
+                ("长前缀（12帧）H3", "zs", shifted(f"A_{name}", 42)), ("长前缀 H3 种子2", "zs", shifted(f"A_{name}", 2)),
+                ("真实视频（同上）", "ref", real_v),
+                ("短前缀（5帧）H3", "new", g(f"D_{name}", 42)), ("短前缀 H3 种子2", "new", g(f"D_{name}", 2))]
+        frames = compose(cols, T, 4, w, h, 3, f"五A {zh}（不编辑）| 真实：{real}")
+        write_mp4(d / f"A_{name}.mp4", frames, 24); sheet(frames, 4, d / f"A_{name}.jpg")
+    for n, zh in R28B.items():
+        cols = []
+        for obj, oz, kind in (("box", "纸箱", "zs"), ("cup", "纸杯", "new")):
+            p = f"B_{obj}_{n}"
+            cols += [(f"{oz}·输入", "ref", fit(read_mp4(O / "inputs" / p / "none.mp4", w, h), T)),
+                     (f"{oz}·H3", kind, g(p, 42)), (f"{oz}·H3 种子2", kind, g(p, 2))]
+        frames = compose(cols, T, T_E28, w, h, 3, f"五B {zh} | 纸箱应挡住球，纸杯应被撞倒或推开")
+        write_mp4(d / f"B_{n}.mp4", frames, 24); sheet(frames, T_E28, d / f"B_{n}.jpg")
+    for iid, (zh, exp) in R28C.items():
+        p = f"C_{iid}"
+        cols = [("输入", "ref", fit(read_mp4(O / "inputs" / p / "none.mp4", w, h), T)),
+                ("旧提示词 H3（第27轮）", "zs", fit(_npz(RUNS / "r27/h3" / f"{iid}__f3_s42.npz", w, h), T)),
+                ("新提示词 H3", "new", g(p, 42)), ("新提示词 H3 种子2", "new", g(p, 2))]
+        frames = compose(cols, T, T_E28, w, h, 4, f"五C {zh} | 应有：{exp}")
+        write_mp4(d / f"{p}.mp4", frames, 24); sheet(frames, T_E28, d / f"{p}.jpg")
+    print("r28 done", flush=True)
+
+
+T_E28 = 8
+GONE = {"e8","e9", "e9c1000", "e9c2000", "v5x06", "v6x06", "v7x06", "repair_v7x06", "ring_r3",
         "e0", "e1", "e2", "e3", "e5", "e6", "e7a", "e7b"}  # LoRA weights deleted 2026-11-04 17:49 (scratch at 99.5 %)
 
 
@@ -557,4 +605,4 @@ if __name__ == "__main__":
         if s in GRIDS:  # r25 (section 0), r25cl (25h), r24 (section 3): 5 x 6, every method (user 2026-11-04)
             build_grid(s)
         else:
-            {"real19": build_real19, "heldout": build_heldout, "r24_5cell": build_r24, "r26": build_r26, "r27": build_r27}[s]()
+            {"real19": build_real19, "heldout": build_heldout, "r24_5cell": build_r24, "r26": build_r26, "r27": build_r27, "r28": build_r28}[s]()
