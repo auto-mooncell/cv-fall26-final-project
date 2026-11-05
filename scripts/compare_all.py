@@ -16,11 +16,50 @@ from PIL import Image, ImageDraw, ImageFont
 ROOT = Path("/path/to/project")
 RUNS = ROOT / "runs"
 OUT = RUNS / "compare_all"
-try:
-    FONT = ImageFont.truetype("DejaVuSans.ttf", 15)
-    BIG = ImageFont.truetype("DejaVuSans-Bold.ttf", 22)
-except OSError:
-    FONT = BIG = ImageFont.load_default()
+CJK = "/path/to/fonts/NotoSansCJKsc-Bold.otf"  # Noto Sans CJK SC (OFL), labels in Chinese (simple names, bigger)
+FONT = ImageFont.truetype(CJK, 22)
+BIG = ImageFont.truetype(CJK, 28)
+CW, CH = 384, 216  # cell size of the 5 x 6 grids (was 320 x 180)
+# simple names (user 2026-11-05); any label not listed is shown as written
+ZH = {
+    "SOURCE (real clip)": "原视频", "INSERTED, NO REACTION": "插入后不反应", "INPUT: pasted, source motion": "输入：贴入物体",
+    "PHYSICS target (2D sim)": "物理目标（2D 仿真）", "FREEZE (null: stop at t)": "冻帧（空对照）",
+    "EDITED, NO REACTION (editor input)": "编辑后不反应（输入）",
+    "PHYSICS composite (R18, reference)": "物理合成（参照）", "PHYSICS composite (R18)": "物理合成（参照）",
+    "D4 track model (R3)": "轨迹模型 D4", "D4g track model (R6)": "轨迹模型 D4g",
+    "VACE-1.3B zero-shot edit": "VACE-1.3B 零样本", "VACE-14B zero-shot edit": "VACE-14B 零样本",
+    "VACE-1.3B zero-shot (R22)": "VACE-1.3B 零样本",
+    "VACE-1.3B continuation zs (R22)": "VACE 续写", "VACE-1.3B continuation zero-shot (R22)": "VACE 续写",
+    "TI2V-5B from frame t, zs (R22)": "TI2V 图生视频", "TI2V-5B image-to-video zero-shot (R22)": "TI2V 图生视频",
+    "H3 33B zero-shot edit (R22)": "H3 区域编辑·旧提示词", "H3 33B zero-shot (R22)": "H3 区域编辑·旧提示词",
+    "H3 33B continuation, frozen t (R25b)": "H3 续接·冻帧",
+    "H3 33B continuation, fixed inputs (R25d f3)": "H3 续接", "H3 33B continuation, fixed inputs (f3)": "H3 续接",
+    "H3 33B continuation, f3 seed 2": "H3 续接 种子2",
+    "H3 33B continuation, history (R24)": "H3 续接·轨迹提示词", "H3 33B continuation, frame t (R24)": "H3 只看t帧·轨迹提示词",
+    "H3 33B, no edit (null, R24)": "H3 不编辑", "H3 33B, no edit (null)": "H3 不编辑",
+    "v5: 1.3B LoRA, 2D synth (R8)": "v5 训练·2D合成", "v5 1.3B LoRA (R8)": "v5 训练·2D合成", "v5 1.3B LoRA (R8, 24 fps input)": "v5 训练·2D合成",
+    "v6: 1.3B LoRA, real-look synth (R12)": "v6 训练·仿真外观", "v6 1.3B LoRA (R12)": "v6 训练·仿真外观", "v6 1.3B LoRA (R12, 24 fps input)": "v6 训练·仿真外观",
+    "v7: 1.3B LoRA, Kubric (R15)": "v7 训练·Kubric", "v7 1.3B LoRA Kubric (R15)": "v7 训练·Kubric", "v7 1.3B LoRA Kubric (R15, 24 fps input)": "v7 训练·Kubric",
+    "v7 + 2-stage repair (R16)": "v7 + 修复", "v7 + 2-stage repair (R16, 24 fps input)": "v7 + 修复",
+    "physics + learned refiner (R17)": "物理 + 精修", "physics + learned refiner (R17, 24 fps input)": "物理 + 精修",
+    "E0 = v7 (R20)": "E0（=v7）", "E0 = v7 full scale (R20)": "E0（=v7）", "E0 1.3B LoRA = v7 (R20)": "E0（=v7）",
+    "E1: +real pseudo-pairs (R20)": "E1 加真实伪配对", "E1 (R20)": "E1 加真实伪配对", "E1 1.3B LoRA (R20)": "E1 加真实伪配对",
+    "E2: future hidden (R20)": "E2 隐藏未来", "E2 future hidden (R20)": "E2 隐藏未来", "E2 future hidden (R20, 24 fps input)": "E2 隐藏未来",
+    "E3: change-weighted loss (R20)": "E3 变化区加权", "E3 (R20)": "E3 变化区加权", "E3 1.3B LoRA (R20)": "E3 变化区加权",
+    "E5: zone-consistent pairs (R20)": "E5 区域内配对", "E5 (R20)": "E5 区域内配对", "E5 1.3B LoRA (R20)": "E5 区域内配对",
+    "E6: 3x data (R20)": "E6 三倍数据", "E6 (R20)": "E6 三倍数据", "E6 1.3B LoRA, 3x data (R20)": "E6 三倍数据",
+    "E7a: wider zone (R20)": "E7a 更宽区域", "E7a (R20)": "E7a 更宽区域", "E7a 1.3B LoRA (R20)": "E7a 更宽区域",
+    "E7b: wider zone + far pairs (R20)": "E7b 更宽+远配对", "E7b (R20)": "E7b 更宽+远配对", "E7b (R20, 24 fps input)": "E7b 更宽+远配对",
+    "E9c 1.3B 1000 st (R22)": "E9c 1.3B 1000步", "E9c 1.3B LoRA 1000 st (R22)": "E9c 1.3B 1000步",
+    "E9c 1.3B 2000 st (R22)": "E9c 1.3B 2000步", "E9c 1.3B LoRA 2000 st (R22)": "E9c 1.3B 2000步",
+    "E9 VACE-14B LoRA (R22)": "E9 14B 训练", "E8 H3 33B LoRA (R22)": "E8 H3 训练",
+    "B11 14B LoRA, state events (R23)": "B11 14B 状态事件",
+}
+NA = {"n/a: weights deleted 11-04 (scratch quota)": "无：权重已删除（11-04 配额）",
+      "n/a: ran on 11 clips; weights deleted 11-04": "无：只跑过 11 段，权重已删除",
+      "n/a: painted line, no object zone to edit": "无：画线没有可编辑区域",
+      "n/a: repairs a physics render; none here": "无：需要物理渲染，这里没有",
+      "n/a: refines a physics render; none here": "无：需要物理渲染，这里没有"}
 
 
 def read_mp4(p, w, h):
@@ -57,17 +96,18 @@ def fit(v, T):
 
 
 def cell(fr, label, w, h, after, kind):
-    """kind: ref (grey label), zs (blue: zero-shot), lora (orange: trained), other (green)"""
+    """kind: ref (grey label), zs (blue: zero-shot), lora (orange: trained), other (green), new (purple: added 11-05)"""
+    label = ZH.get(label, label)
     if fr is None:
         im = Image.new("RGB", (w, h), (40, 40, 40))
-        ImageDraw.Draw(im).text((10, h // 2 - 8), "not run on this clip", fill=(150, 150, 150), font=FONT)
+        ImageDraw.Draw(im).text((10, h // 2 - 12), "这段没有跑", fill=(150, 150, 150), font=FONT)
     else:
         im = Image.fromarray(np.asarray(fr)).convert("RGB")
     d = ImageDraw.Draw(im)
-    col = {"ref": (60, 60, 60), "zs": (20, 70, 160), "lora": (170, 80, 0), "other": (20, 120, 50)}[kind]
-    tw = int(d.textlength(label, font=FONT)) + 10
-    d.rectangle([0, 0, tw, 21], fill=col)
-    d.text((5, 2), label, fill=(255, 255, 255), font=FONT)
+    col = {"ref": (60, 60, 60), "zs": (20, 70, 160), "lora": (170, 80, 0), "other": (20, 120, 50), "new": (110, 40, 150)}[kind]
+    tw = int(d.textlength(label, font=FONT)) + 12
+    d.rectangle([0, 0, tw, 31], fill=col)
+    d.text((6, 1), label, fill=(255, 255, 255), font=FONT)
     if after and fr is not None:
         d.rectangle([0, 0, w - 1, h - 1], outline=(220, 0, 0), width=3)
     return np.asarray(im)
@@ -76,7 +116,7 @@ def cell(fr, label, w, h, after, kind):
 def na_video(msg, w, h, T):
     """a grey cell that says why the method has no output here"""
     im = Image.new("RGB", (w, h), (40, 40, 40))
-    ImageDraw.Draw(im).text((10, h // 2 - 8), msg, fill=(150, 150, 150), font=FONT)
+    ImageDraw.Draw(im).text((10, h // 2 - 12), NA.get(msg, msg), fill=(170, 170, 170), font=FONT)
     return np.repeat(np.asarray(im)[None], T, 0)
 
 
@@ -89,11 +129,11 @@ def compose(cols, T, te, w, h, ncol, title):
         cells = [cell(None if v is None else v[f], lab, w, h, after, k) for lab, k, v in cols]
         cells += [np.zeros((h, w, 3), np.uint8)] * (rows * ncol - len(cells))
         g = np.concatenate([np.concatenate(cells[r * ncol:(r + 1) * ncol], 1) for r in range(rows)], 0)
-        bar = Image.new("RGB", (g.shape[1], 34), (0, 0, 0))
+        bar = Image.new("RGB", (g.shape[1], 46), (0, 0, 0))
         d = ImageDraw.Draw(bar)
-        d.text((8, 5), title, fill=(255, 255, 255), font=BIG)
-        st = f"frame {f + 1}/{T}   " + ("AFTER INSERTION (red border)" if after else "before insertion")
-        d.text((g.shape[1] - 12 - d.textlength(st, font=BIG), 5), st, fill=(255, 90, 90) if after else (180, 180, 180), font=BIG)
+        d.text((10, 3), title, fill=(255, 255, 255), font=BIG)
+        st = f"第 {f + 1}/{T} 帧   " + ("编辑之后（红框）" if after else "编辑之前")
+        d.text((g.shape[1] - 14 - d.textlength(st, font=BIG), 3), st, fill=(255, 90, 90) if after else (180, 180, 180), font=BIG)
         frames.append(np.concatenate([np.asarray(bar), g], 0))
     return frames
 
@@ -158,7 +198,7 @@ def r3_learned(p, w, h):
 
 
 def build_real19():
-    w, h, T = 320, 180, 96  # 5 x 6 like section 0 (user 2026-11-04)
+    w, h, T = CW, CH, 96  # 5 x 6 like section 0 (user 2026-11-04)
     d = OUT / "real19"; d.mkdir(parents=True, exist_ok=True)
     for p in sorted(x.name for x in (RUNS / "e2e_real_inputs_pf3").iterdir()):
         te = json.load(open(RUNS / "e2e_real_inputs_pf3" / p / "meta.json"))["t_e"]
@@ -182,7 +222,7 @@ def build_real19():
                     v = read_mp4(f, w, h)
             cols.append((lab, kind, fit(v, T)))
         cols = [(l, k, fit(v, T)) for l, k, v in cols]
-        frames = compose(cols, T, te, w, h, 6, f"real19 | {p} | every method, seed 42 (orange = trained LoRA, blue = zero-shot)")
+        frames = compose(cols, T, te, w, h, 6, f"一、真实视频 {p} | 所有方法，种子 42（蓝 = 零样本，橙 = 训练过）")
         write_mp4(d / f"{p}.mp4", frames, 24)
         sheet(frames, te, d / f"{p}.jpg")
         print("real19", p, "cols with video:", sum(v is not None for _, _, v in cols), flush=True)
@@ -225,7 +265,7 @@ HELD2 = [
 
 
 def build_heldout():
-    w, h = 320, 180  # 5 x 6 like section 0
+    w, h = CW, CH  # 5 x 6 like section 0
     d = OUT / "heldout"; d.mkdir(parents=True, exist_ok=True)
     for i in range(8):
         p = f"pair_piq_ball_hits_duck_center_{i:04d}"
@@ -249,7 +289,7 @@ def build_heldout():
                 v = resize(np.load(f)["gen"], w, h) if f.suffix == ".npz" else read_mp4(f, w, h)
                 v = fit(v[::step], T)
             cols.append((lab, kind, v))
-        frames = compose(cols, T, te, w, h, 6, f"held-out pseudo-pair | {p[5:]} | rounds 20-22, seed 42 (blue = zero-shot, orange = LoRA)")
+        frames = compose(cols, T, te, w, h, 6, f"二、留出伪配对 {p[5:]} | 所有方法，种子 42（蓝 = 零样本，橙 = 训练过）")
         write_mp4(d / f"{p[5:]}.mp4", frames, 12)
         sheet(frames, te, d / f"{p[5:]}.jpg")
         print("heldout", p, "cols with video:", sum(v is not None for _, _, v in cols), flush=True)
@@ -345,18 +385,79 @@ GRIDS = {  # set -> (out dir, items {pair: item id}, inputs dir of a pair, gen d
     "r25": ("r25", R25_ITEMS, lambda p: R25 / ("inputs2" if p.endswith(("__del", "__rep")) else "inputs") / p, R25 / "gen",
             lambda p: R25 / ("hv2" if p.endswith(("__del", "__rep")) else "hv"),
             {8: _f3(lambda p, i: R25 / "h3f3_s0" / f"{p}__f3_s42.npz", "H3 33B continuation, fixed inputs (R25d f3)")},
-            "round 25 | {iid} ({op}) | {pair} | same edit, every method, seed 42"),
+            "〇 {name} | 同一个编辑 × 所有方法，种子 42（紫 = 11-05 补的）"),
     "r25cl": ("r25cl", CL_ITEMS, lambda p: R25 / "inputs3" / p, R25 / "gen3", lambda p: R25 / "hv3",
               {7: _f3(lambda p, i: R25 / "h3real19" / f"{p}__f3_s42.npz", "H3 33B continuation, fixed inputs (f3)"),
                8: _f3(lambda p, i: R25 / "h3real19" / f"{p}__f3_s2.npz", "H3 33B continuation, f3 seed 2")},
-              "round 25h | {iid} | box on the ball's ground-contact line | every method, seed 42"),
+              "〇b {name} | 纸箱放在球滚过的路线上 | 所有方法，种子 42"),
     "r24": ("r24_labelled", {i: i for i in R24_SET}, lambda p: R25 / "inputs_r24" / p, R25 / "gen_r24", lambda p: R25 / "hv_r24",
             {0: ("H3 33B, no edit (null, R24)", "zs", ("r24null", None)),
              1: _f3(lambda p, i: R25 / "h3f3_r24" / f"{p}__f3_s42.npz", "H3 33B continuation, fixed inputs (f3)"),
              12: ("v7 + 2-stage repair (R16)", "lora", ("na", "n/a: repairs a physics render; none here")),
              13: ("physics + learned refiner (R17)", "other", ("na", "n/a: refines a physics render; none here"))},
-            "round 24 | {iid} ({op}) | every method, seed 42 (no physics / track model: no tracks for this edit)"),
+            "三 {name} | 所有方法，种子 42（这些编辑没有物理合成和轨迹）"),
 }
+
+
+ITEM_ZH = {"duck_add": "鸭子·加纸箱", "duck_del": "鸭子·删掉鸭子", "duck_rep": "鸭子·鸭子换成铁壶铃", "ramp_add": "斜坡·加纸箱",
+           "train_add": "一排球·加纸箱", "nothing_add": "空桌·加纸箱", "glass_add": "玻璃·加纸箱", "front_add": "白箱前·加纸箱",
+           "collide_add": "两球对撞·加纸箱", "pass_add": "两球交错·加纸箱",
+           "duck_add_cl": "鸭子·加纸箱（在路线上）", "ramp_add_cl": "斜坡·加纸箱（在路线上）", "train_add_cl": "一排球·加纸箱（在路线上）",
+           "collide_del": "两球对撞·删黄球", "collide_rep": "两球对撞·黄球换保龄球", "train_del": "一排球·删两个球",
+           "inbox_add": "滚进箱子·加纸箱", "inbox_del": "滚进箱子·删绿箱", "domino_add": "多米诺·加纸箱", "domino_del": "多米诺·删绿块",
+           "carom_a_add": "台球A·加木块", "carom_b_add": "台球B·加木块", "carom_b_del": "台球B·删红球"}
+
+
+def _npz(f, w, h, rep=1):
+    if not f.exists():
+        return None
+    v = resize(np.load(f)["gen"], w, h)
+    return np.repeat(v, rep, 0) if rep > 1 else v
+
+
+def r25_neutral(cols, pair, w, h, T):
+    """11-05 (prompts too outcome-heavy; the delete input): the zero-shot zone-edit cell now shows the run with the
+    pair's neutral prompt; the old generic-prompt run ("a new object ... collide with it or are blocked by it") moves to a
+    sixth row, and the duck delete gets the delete-from-every-frame input and its H3 continuations there."""
+    hv = R25 / ("hv2" if pair.endswith(("__del", "__rep")) else "hv") / "videos"
+    i = next(k for k, c in enumerate(cols) if c[0] == "H3 33B zero-shot edit (R22)")
+    old = cols[i]
+    cols[i] = ("H3 区域编辑·中性提示词", "new", fit(_npz(hv / "h3_zs_np" / f"pair_{pair}_s42.npz", w, h, 2), T))
+    extra = [("H3 区域编辑·旧提示词", "zs", old[2])]
+    if pair.endswith("__del"):
+        dd = RUNS / "r26/diag"
+        extra += [("输入·整段删除（从没有鸭子）", "new", fit(read_mp4(dd / "inputs_del" / f"{pair}all/none.mp4", w, h), T)),
+                  ("H3 续接·整段删除", "new", fit(_npz(dd / "h3" / f"{pair}all__f3_s42.npz", w, h), T)),
+                  ("H3 续接·整段删除 种子2", "new", fit(_npz(dd / "h3" / f"{pair}all__f3_s2.npz", w, h), T))]
+    return cols, extra
+
+
+def build_r26():
+    """round 26: box size S / M / L on the ball's path, H3 continuation; ramp also without the ramp sentence in the prompt"""
+    O = RUNS / "r26"
+    d = OUT / "r26_size"; d.mkdir(parents=True, exist_ok=True)
+    NAME = {"duck": "鸭子", "nothing": "空桌", "ramp": "斜坡", "train": "一排球", "front": "白箱前", "glass": "玻璃"}
+    SZ = {"S": "小", "M": "中", "L": "大"}
+    for n in NAME:
+        ramp = n == "ramp"
+        w, h = (384, 216) if ramp else (480, 270)
+        T = 96
+        cols = []
+        for sz in "SML":
+            ip = O / "inputs" / f"{n}_{sz}"
+            te = json.load(open(ip / "meta.json"))["t_e"]
+            cols += [("原视频", "ref", fit(read_mp4(ip / "src.mp4", w, h), T)),
+                     (f"{SZ[sz]}纸箱·输入", "ref", fit(read_mp4(ip / "none.mp4", w, h), T)),
+                     (f"{SZ[sz]}纸箱·H3", "zs", fit(_npz(O / "h3" / f"{n}_{sz}__f3_s42.npz", w, h), T)),
+                     (f"{SZ[sz]}纸箱·H3 种子2", "zs", fit(_npz(O / "h3" / f"{n}_{sz}__f3_s2.npz", w, h), T))]
+            if ramp:
+                cols += [(f"{SZ[sz]}·提示词去掉斜坡", "new", fit(_npz(O / "diag/h3" / f"ramp_{sz}__f3_s42.npz", w, h), T)),
+                         (f"{SZ[sz]}·去掉斜坡 种子2", "new", fit(_npz(O / "diag/h3" / f"ramp_{sz}__f3_s2.npz", w, h), T))]
+        title = f"〇c {NAME[n]}·纸箱大小 小/中/大 | H3 续接" + ("（紫 = 提示词里去掉“斜坡”一句）" if ramp else "")
+        frames = compose(cols, T, te, w, h, 6 if ramp else 4, title)
+        write_mp4(d / f"{n}.mp4", frames, 24)
+        sheet(frames, te, d / f"{n}.jpg")
+        print("r26", n, flush=True)
 
 
 GONE = {"e8", "e9", "e9c1000", "e9c2000", "v5x06", "v6x06", "v7x06", "repair_v7x06", "ring_r3",
@@ -364,7 +465,7 @@ GONE = {"e8", "e9", "e9c1000", "e9c2000", "v5x06", "v6x06", "v7x06", "repair_v7x
 
 
 def build_grid(which):
-    w, h, T = 320, 180, 96
+    w, h, T = CW, CH, 96
     sub, items, inp_fn, gen_dir, hv_fn, over, title = GRIDS[which]
     d = OUT / sub; d.mkdir(parents=True, exist_ok=True)
     spec = {it["id"]: it for it in json.load(open(RUNS / "r24/items.json"))["items"]}
@@ -380,7 +481,7 @@ def build_grid(which):
         edited = np.asarray(Image.open(RUNS / "r24/edits" / f"{iid}.png").convert("RGB").resize((w, h)))
         op = it["op"]
         cols = [("SOURCE (real clip)", "ref", read_mp4(inp / "src.mp4", w, h)),
-                (f"EDIT at t: {op} (Qwen-Image-2.1)", "ref", np.repeat(edited[None], T, 0)),
+                (f"第 t 帧编辑后（{ {'add': '加', 'delete': '删', 'replace': '换'}[op] }）", "ref", np.repeat(edited[None], T, 0)),
                 ("EDITED, NO REACTION (editor input)", "ref", read_mp4(inp / "none.mp4", w, h))]
         for lab, kind, (src, name) in cols_spec:
             v = None
@@ -408,7 +509,10 @@ def build_grid(which):
                     v = resize(np.load(f)["gen"], w, h)
             cols.append((lab, kind, fit(v, T)))
         cols = [(l, k, fit(v, T)) for l, k, v in cols]
-        frames = compose(cols, T, te, w, h, 6, title.format(iid=iid, op=op, pair=pair))
+        if which == "r25":  # 11-05: the zero-shot zone edit with the pair's neutral prompt replaces the generic-prompt cell
+            cols, extra = r25_neutral(cols, pair, w, h, T)
+            cols += extra
+        frames = compose(cols, T, te, w, h, 6, title.format(iid=iid, op=op, pair=pair, name=ITEM_ZH.get(iid, iid)))
         write_mp4(d / f"{iid}.mp4", frames, 24)
         sheet(frames, te, d / f"{iid}.jpg")
         print(which, iid, "cols with video:", sum(v is not None for _, _, v in cols), "/", len(cols), flush=True)
@@ -420,4 +524,4 @@ if __name__ == "__main__":
         if s in GRIDS:  # r25 (section 0), r25cl (25h), r24 (section 3): 5 x 6, every method (user 2026-11-04)
             build_grid(s)
         else:
-            {"real19": build_real19, "heldout": build_heldout, "r24_5cell": build_r24}[s]()
+            {"real19": build_real19, "heldout": build_heldout, "r24_5cell": build_r24, "r26": build_r26}[s]()
