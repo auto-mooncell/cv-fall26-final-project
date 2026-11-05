@@ -73,6 +73,13 @@ def cell(fr, label, w, h, after, kind):
     return np.asarray(im)
 
 
+def na_video(msg, w, h, T):
+    """a grey cell that says why the method has no output here"""
+    im = Image.new("RGB", (w, h), (40, 40, 40))
+    ImageDraw.Draw(im).text((10, h // 2 - 8), msg, fill=(150, 150, 150), font=FONT)
+    return np.repeat(np.asarray(im)[None], T, 0)
+
+
 def compose(cols, T, te, w, h, ncol, title):
     """cols: list of (label, kind, video or None). Returns T frames of the grid with a title bar."""
     rows = -(-len(cols) // ncol)
@@ -163,7 +170,9 @@ def build_real19():
                 v = r3_learned(p, w, h)
             else:
                 f = fn(p)
-                if not f.exists():
+                if not f.exists() and "/r20_e" in str(f):  # round-20 weights deleted 2026-11-04 (scratch quota)
+                    v = na_video("n/a: ran on 11 clips; weights deleted 11-04", w, h, T)
+                elif not f.exists():
                     v = None
                 elif f.suffix == ".npz":
                     v = resize(np.load(f)["gen"], w, h)
@@ -229,7 +238,10 @@ def build_heldout():
                 ("FREEZE (null: stop at t)", "ref", resize(np.concatenate([cond[:te], np.repeat(cond[te:te + 1], T - te, 0)]), w, h))]
         for lab, kind, fn in HELD:
             f = fn(p)
-            cols.append((lab, kind, fit(resize(np.load(f)["gen"], w, h), T) if f.exists() else None))
+            v = fit(resize(np.load(f)["gen"], w, h), T) if f.exists() else None
+            if v is None and "h3/zs" in str(f) and not (RUNS / "r25/zones_held" / f"{p}.npz").exists():
+                v = na_video("n/a: painted line, no object zone to edit", w, h, T)
+            cols.append((lab, kind, v))
         for lab, kind, fn, step in HELD2:
             f = fn(p)
             v = None
@@ -340,9 +352,15 @@ GRIDS = {  # set -> (out dir, items {pair: item id}, inputs dir of a pair, gen d
               "round 25h | {iid} | box on the ball's ground-contact line | every method, seed 42"),
     "r24": ("r24_labelled", {i: i for i in R24_SET}, lambda p: R25 / "inputs_r24" / p, R25 / "gen_r24", lambda p: R25 / "hv_r24",
             {0: ("H3 33B, no edit (null, R24)", "zs", ("r24null", None)),
-             1: _f3(lambda p, i: R25 / "h3f3_r24" / f"{p}__f3_s42.npz", "H3 33B continuation, fixed inputs (f3)")},
+             1: _f3(lambda p, i: R25 / "h3f3_r24" / f"{p}__f3_s42.npz", "H3 33B continuation, fixed inputs (f3)"),
+             12: ("v7 + 2-stage repair (R16)", "lora", ("na", "n/a: repairs a physics render; none here")),
+             13: ("physics + learned refiner (R17)", "other", ("na", "n/a: refines a physics render; none here"))},
             "round 24 | {iid} ({op}) | every method, seed 42 (no physics / track model: no tracks for this edit)"),
 }
+
+
+GONE = {"e8", "e9", "e9c1000", "e9c2000", "v5x06", "v6x06", "v7x06", "repair_v7x06", "ring_r3",
+        "e0", "e1", "e2", "e3", "e5", "e6", "e7a", "e7b"}  # LoRA weights deleted 2026-11-04 17:49 (scratch at 99.5 %)
 
 
 def build_grid(which):
@@ -380,6 +398,10 @@ def build_grid(which):
                 f = RUNS / "r24/gen" / (f"{iid}__{name}_s42.npz" if src == "r24" else f"null__{it['clip']}__null_s42.npz")
                 if f.exists():
                     v = resize(np.load(f)["gen"][max(s0, 0):s0 + T], w, h)
+            if v is None and src in ("gen", "hv") and name in GONE:
+                v = na_video("n/a: weights deleted 11-04 (scratch quota)", w, h, T)
+            elif src == "na":  # the method needs an input this set does not have
+                v = na_video(name, w, h, T)
             elif src == "npz":
                 f = name(pair, iid)
                 if f.exists():
