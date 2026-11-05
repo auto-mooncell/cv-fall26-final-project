@@ -27,8 +27,9 @@ CLIPS = {"duck": ("piq_ball_hits_duck_center", 18), "nothing": ("piq_ball_hits_n
 SIZES = {"S": 1.0, "M": 1.6, "L": 2.4}
 W0, H0 = 70, 90
 # box bottom-centre x and the ball's ground-contact y there (1280 x 720), from the first layout pass (automatic placement put
-# the boxes at the right edge, and the tracker followed the duck / background / resting balls in duck, ramp, train)
-MAN = {"duck": (620, 303), "nothing": (420, 300), "ramp": (500, 295), "train": (450, 295), "front": (600, 334), "glass": (560, 390)}
+# the boxes at the right edge, and the tracker followed the duck / background / resting balls in duck, ramp, train);
+# nothing / train / glass moved right after the first input check: the ball overlapped the L box in the pinned frames 10-11
+MAN = {"duck": (620, 303), "nothing": (540, 300), "ramp": (500, 295), "train": (520, 295), "front": (600, 334), "glass": (650, 390)}
 EDIT = ("Add a brown cardboard box standing upright on the table inside the red rectangle, filling the rectangle, with a "
         "soft contact shadow and lighting matching the scene. Remove the red rectangle. Change nothing else.")
 
