@@ -51,9 +51,12 @@ QH = ("The first 6 images are frames from 0.5 seconds of a video filmed by a fix
       "over, bounces, breaks, changes or stops, and where things end up. If nothing changes, say so.")
 
 
-def read(p):
+def read(p, size=None):
+    """size=(w, h) decodes scaled: the Physics-IQ files are 3840x2160 x 240 frames (~6 GB each at full size; reading all
+    54 at full size was what got the job OOM-killed three times)."""
+    kw = {"width": size[0], "height": size[1]} if size else {}
     with av.open(str(p)) as c:
-        return [f.to_ndarray(format="rgb24") for f in c.decode(video=0)]
+        return [f.to_ndarray(format="rgb24", **kw) for f in c.decode(video=0)]
 
 
 def im(a):
@@ -117,10 +120,11 @@ def run(step, items, fn):
 
 
 def main():
-    which = sys.argv[1]
+    mode = sys.argv[1]  # qwen35 (all) | qwen35_nothink (all but A1) | qwen35_think (A1 only, own GPU) | qwen3vl
+    which = "qwen3vl" if mode == "qwen3vl" else "qwen35"
     O.mkdir(parents=True, exist_ok=True)
     vlm = VLM(which)
-    H = [(n, read(f)) for n, f in h_items()]
+    H = [(n, read(f, (640, 360))) for n, f in h_items()]
     Rset = []
     for d in sorted((R / "runs/r28/inputs").iterdir()):
         if d.name[:2] in ("A_", "B_"):
@@ -133,13 +137,32 @@ def main():
         Hs = [(n, hw[n], scene[n]) for n, _ in H]
         Rs = [(n, v[:12], s) for n, v, s in Rset]
         q6 = lambda s: Q.format(n=6, span="the first 0.5 seconds", scene=s)  # noqa: E731
-        for set_, tag in ((Hs, "H"), (Rs, "R")):
-            run(f"A0_{tag}", set_, lambda n, w, s: vlm.ask([im(w[k]) for k in KS6], q6(s)))
-            run(f"A2_{tag}", set_, lambda n, w, s: vlm.ask([im(x) for x in w], Q.format(n=12, span="the first 0.5 seconds", scene=s)))
-            run(f"A3_{tag}", set_, lambda n, w, s: vlm.ask([im(w[k]) for k in KS6], Q3.format(n=6, span="the first 0.5 seconds", scene=s), max_new=700))
-            run(f"A1_{tag}", set_, lambda n, w, s: vlm.ask([im(w[k]) for k in KS6], q6(s), think=True))
-        long = {n: [v[int(round(SW * k / 11))] for k in range(12)] for n, v in H}
-        run("A5_H", Hs, lambda n, w, s: vlm.ask([im(x) for x in long[n]], Q.format(n=12, span="the first 3 seconds", scene=s)))
+        if len(sys.argv) > 2:  # explicit steps (+ optional shard k/n -> <step>.s<k>.json, merged later) for parallel workers
+            long = {n: [v[int(round(SW * k / 11))] for k in range(12)] for n, v in H}
+            F = {"A0": lambda n, w, s: vlm.ask([im(w[k]) for k in KS6], q6(s)),
+                 "A2": lambda n, w, s: vlm.ask([im(x) for x in w], Q.format(n=12, span="the first 0.5 seconds", scene=s)),
+                 "A3": lambda n, w, s: vlm.ask([im(w[k]) for k in KS6], Q3.format(n=6, span="the first 0.5 seconds", scene=s), max_new=700),
+                 "A1": lambda n, w, s: vlm.ask([im(w[k]) for k in KS6], q6(s), think=True),
+                 "A5": lambda n, w, s: vlm.ask([im(x) for x in long[n]], Q.format(n=12, span="the first 3 seconds", scene=s))}
+            k, m = map(int, sys.argv[3].split("/")) if len(sys.argv) > 3 else (0, 1)
+            for step in sys.argv[2].split(","):
+                set_ = Hs if step.endswith("_H") else Rs
+                set_ = [x for i, x in enumerate(set_) if i % m == k]
+                if m > 1:  # skip items already in the merged file
+                    _, done = cache(step)
+                    set_ = [x for x in set_ if x[0] not in done]
+                run(step if m == 1 else f"{step}.s{k}", set_, F[step[:2]])
+            return
+        for set_, tag in ((Rs, "R"), (Hs, "H")) if mode == "qwen35_think" else ((Hs, "H"), (Rs, "R")):
+            if mode != "qwen35_think":
+                run(f"A0_{tag}", set_, lambda n, w, s: vlm.ask([im(w[k]) for k in KS6], q6(s)))
+                run(f"A2_{tag}", set_, lambda n, w, s: vlm.ask([im(x) for x in w], Q.format(n=12, span="the first 0.5 seconds", scene=s)))
+                run(f"A3_{tag}", set_, lambda n, w, s: vlm.ask([im(w[k]) for k in KS6], Q3.format(n=6, span="the first 0.5 seconds", scene=s), max_new=700))
+            if mode != "qwen35_nothink":
+                run(f"A1_{tag}", set_, lambda n, w, s: vlm.ask([im(w[k]) for k in KS6], q6(s), think=True))
+        if mode != "qwen35_think":
+            long = {n: [v[int(round(SW * k / 11))] for k in range(12)] for n, v in H}
+            run("A5_H", Hs, lambda n, w, s: vlm.ask([im(x) for x in long[n]], Q.format(n=12, span="the first 3 seconds", scene=s)))
     else:
         _, scene = cache("scene")
         Hs = [(n, hw[n], scene[n]) for n, _ in H]
