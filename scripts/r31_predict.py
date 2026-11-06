@@ -28,7 +28,7 @@ R = Path("/path/to/project")
 O = R / "runs/r31/pred"
 HUB = Path("/path/to/.huggingface/hub")
 M35 = next((HUB / "models--Qwen--Qwen3.5-27B/snapshots").iterdir())
-MVL = next((HUB / "models--Qwen--Qwen3-VL-32B-Instruct/snapshots").iterdir())
+MVL = HUB / "models--Qwen--Qwen3-VL-32B-Instruct/snapshots"  # resolved when A4 runs
 R_SCEN = {"0002", "0008", "0011", "0014", "0026", "0029", "0035", "0056", "0059", "0149", "0161", "0182"}
 SW = 89  # switch frame (source, 30 fps)
 KS6 = (0, 2, 4, 6, 8, 11)
@@ -83,7 +83,7 @@ class VLM:
             path = M35
         else:
             from transformers import Qwen3VLForConditionalGeneration as C
-            path = MVL
+            path = next(MVL.iterdir())
         self.which = which
         self.proc = AutoProcessor.from_pretrained(path)
         self.model = C.from_pretrained(path, dtype=torch.bfloat16, device_map="cuda").eval()
