@@ -594,6 +594,31 @@ def build_r29m():
         write_mp4(d / f"{p}.mp4", frames, 24); sheet(frames, 8, d / f"{p}.jpg")
     print("r29m done", flush=True)
 
+
+def build_r30():
+    """round 30: the 7 round-29 failures with the outcome written by a VLM (V), plus a predicted end frame (L),
+    or the real end frame with the hand-written outcome (Lo, unedited items only)"""
+    d = OUT / "r30"; d.mkdir(parents=True, exist_ok=True)
+    w, h, T = 480, 270, 96
+    g = lambda f: fit(_npz(f, w, h), T)  # noqa: E731
+    still = lambda f: np.repeat(np.asarray(Image.open(f).convert("RGB").resize((w, h)))[None], T, 0)  # noqa: E731
+    for p, (zh, exp) in R29.items():
+        ref = fit(read_mp4(RUNS / "r28/inputs" / p / ("src.mp4" if p.startswith("A_") else "none.mp4"), w, h), T)
+        r = RUNS / "r30"
+        lo_end = r / "end_real" / f"{p}.png"
+        cols = [("真实视频" if p.startswith("A_") else "输入（纸杯每帧都在）", "ref", ref),
+                ("VLM 写结果", "new", g(r / "h3_v7" / f"{p}__f3_s42.npz")),
+                ("VLM 写结果 种子2", "new", g(r / "h3_v7" / f"{p}__f3_s2.npz")),
+                ("给的结尾帧：图像编辑画的", "ref", still(r / "end_pred" / f"{p}.png")),
+                ("VLM 结果 + 画的结尾帧", "other", g(r / "h3_L" / f"{p}__L_s42.npz")),
+                ("画的结尾帧 种子2", "other", g(r / "h3_L" / f"{p}__L_s2.npz")),
+                ("给的结尾帧：真实最后一帧", "ref", still(lo_end) if lo_end.exists() else na_video("无：编辑过的片段没有真实结尾", w, h, T)),
+                ("手写结果 + 真实结尾帧", "zs", g(r / "h3_Lo" / f"{p}__Lo_s42.npz")),
+                ("真实结尾帧 种子2", "zs", g(r / "h3_Lo" / f"{p}__Lo_s2.npz"))]
+        frames = compose(cols, T, 8, w, h, 3, f"八 {zh} | 真实 / 应有：{exp}")
+        write_mp4(d / f"{p}.mp4", frames, 24); sheet(frames, 8, d / f"{p}.jpg")
+    print("r30 done", flush=True)
+
 T_E28 = 8
 GONE = {"e8","e9", "e9c1000", "e9c2000", "v5x06", "v6x06", "v7x06", "repair_v7x06", "ring_r3",
         "e0", "e1", "e2", "e3", "e5", "e6", "e7a", "e7b"}  # LoRA weights deleted 2026-11-04 17:49 (scratch at 99.5 %)
@@ -659,4 +684,4 @@ if __name__ == "__main__":
         if s in GRIDS:  # r25 (section 0), r25cl (25h), r24 (section 3): 5 x 6, every method (user 2026-11-04)
             build_grid(s)
         else:
-            {"real19": build_real19, "heldout": build_heldout, "r24_5cell": build_r24, "r26": build_r26, "r27": build_r27, "r28": build_r28, "r29": build_r29, "r29m": build_r29m}[s]()
+            {"real19": build_real19, "heldout": build_heldout, "r24_5cell": build_r24, "r26": build_r26, "r27": build_r27, "r28": build_r28, "r29": build_r29, "r29m": build_r29m, "r30": build_r30}[s]()
