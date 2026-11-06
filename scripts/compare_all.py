@@ -567,6 +567,33 @@ def build_r29():
     print("r29 done", flush=True)
 
 
+
+def build_r29m():
+    """round 29 v2: the same 0.5 s real prefix continued by three models -- H3 33B (round 28), Cosmos-Predict2.5-14B, Wan2.1-VACE-14B"""
+    d = OUT / "r29m"; d.mkdir(parents=True, exist_ok=True)
+    w, h, T = 480, 270, 96
+    g = lambda f: fit(_npz(f, w, h), T)  # noqa: E731
+    names = {**{k: v[0] for k, v in R28A.items()}}
+    for ip in sorted((RUNS / "r28/inputs").iterdir()):
+        p = ip.name
+        if p.startswith("C_"):
+            continue
+        ref = fit(read_mp4(ip / ("src.mp4" if p.startswith("A_") else "none.mp4"), w, h), T)
+        lab = "真实视频" if p.startswith("A_") else "输入"
+        cols = [(lab, "ref", ref), ("H3 33B", "zs", g(RUNS / "r28/h3" / f"{p}__f3_s42.npz")), ("H3 种子2", "zs", g(RUNS / "r28/h3" / f"{p}__f3_s2.npz")),
+                (lab + "（同上）", "ref", ref), ("Cosmos-Predict2.5 14B", "new", g(RUNS / "r29/cosmos" / f"{p}__cos_s42.npz")),
+                ("Cosmos 种子2", "new", g(RUNS / "r29/cosmos" / f"{p}__cos_s2.npz")),
+                (lab + "（同上）", "ref", ref), ("Wan2.1-VACE 14B", "other", g(RUNS / "r29/wan" / f"{p}__wan_s42.npz")),
+                ("Wan 种子2", "other", g(RUNS / "r29/wan" / f"{p}__wan_s2.npz"))]
+        if p.startswith("A_"):
+            title = f"七 {R28A[p[2:]][0]}（不编辑）| 真实：{R28A[p[2:]][1]}"
+        else:
+            obj, n = p.split("_")[1], p.split("_", 2)[2]
+            title = f"七 {R28B[n]}·{'纸箱' if obj == 'box' else '纸杯'} | {'应挡住球' if obj == 'box' else '应被撞倒或推开'}"
+        frames = compose(cols, T, 8, w, h, 3, title)
+        write_mp4(d / f"{p}.mp4", frames, 24); sheet(frames, 8, d / f"{p}.jpg")
+    print("r29m done", flush=True)
+
 T_E28 = 8
 GONE = {"e8","e9", "e9c1000", "e9c2000", "v5x06", "v6x06", "v7x06", "repair_v7x06", "ring_r3",
         "e0", "e1", "e2", "e3", "e5", "e6", "e7a", "e7b"}  # LoRA weights deleted 2026-11-04 17:49 (scratch at 99.5 %)
@@ -632,4 +659,4 @@ if __name__ == "__main__":
         if s in GRIDS:  # r25 (section 0), r25cl (25h), r24 (section 3): 5 x 6, every method (user 2026-11-04)
             build_grid(s)
         else:
-            {"real19": build_real19, "heldout": build_heldout, "r24_5cell": build_r24, "r26": build_r26, "r27": build_r27, "r28": build_r28, "r29": build_r29}[s]()
+            {"real19": build_real19, "heldout": build_heldout, "r24_5cell": build_r24, "r26": build_r26, "r27": build_r27, "r28": build_r28, "r29": build_r29, "r29m": build_r29m}[s]()

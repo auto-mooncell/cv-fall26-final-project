@@ -42,7 +42,7 @@ def encode():
 
 
 @torch.no_grad()
-def run_kf(tr, vae, emb, tags, cond_lat0, cond, n_pin_frames, steps, seed, dev, video_shift=12.0, audio_shift=3.0):
+def run_kf(tr, vae, emb, tags, cond_lat0, cond, n_pin_frames, steps, seed, dev, video_shift=12.0, audio_shift=3.0, anchors=("first",)):
     """RH.run with one keyframe block ("first") in front of the video rows, as render.py lays it out."""
     T = len(cond)
     n_pix = RH.align_num_frames(T, 17, 5)
@@ -54,7 +54,7 @@ def run_kf(tr, vae, emb, tags, cond_lat0, cond, n_pin_frames, steps, seed, dev, 
     cond_lat = RH.encode_vae_condition(vae, RH.canvas(cond[idx]).to(dev), H.PIXEL_MEAN, H.PIXEL_STD).to(dev)
     n_audio = RH.audio_latent_num_frames(n_pix)
     layout = RH.MiniMaxH3PrepareLayoutStep.build_packed_sequence(
-        tags, L, H.LH, H.LW, n_audio, H.PATCH, RH.AUDIO_CHANNELS, RH.AUDIO_TAG, RH.VIDEO_TAG, keyframe_anchors=("first",))
+        tags, L, H.LH, H.LW, n_audio, H.PATCH, RH.AUDIO_CHANNELS, RH.AUDIO_TAG, RH.VIDEO_TAG, keyframe_anchors=tuple(anchors))
     pos, ttags, vid_idx, aud_idx, txt_idx, n_c, _ = layout
     pos, ttags, vid_idx, aud_idx, txt_idx = (x.to(dev) for x in (pos, ttags, vid_idx, aud_idx, txt_idx))
     sch, asch = RH.MiniMaxH3Scheduler(shift=video_shift), RH.MiniMaxH3Scheduler(shift=audio_shift)

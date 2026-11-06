@@ -40,7 +40,7 @@ def read(p, size=None):
 def claim(dst):
     c = str(dst) + ".claim"
     try:
-        if time.time() - os.path.getmtime(c) > 1500:
+        if time.time() - os.path.getmtime(c) > 3600:
             os.remove(c)
     except OSError:
         pass
@@ -74,8 +74,20 @@ def main():
     print("todo", len(todo), flush=True)
     if not todo:
         return
+    from cosmos_guardrail import CosmosSafetyChecker
     from diffusers import Cosmos2_5_PredictBasePipeline
-    pipe = Cosmos2_5_PredictBasePipeline.from_pretrained(MODEL, torch_dtype=torch.bfloat16).to("cuda")
+    # the full guardrail stays on; it is pointed at NVIDIA's current guardrail repo (same blocklist / face-blur / safety-filter
+    # layout), the one the user accepted on 2026-11-05; the package default nvidia/Cosmos-1.0-Guardrail is not accessible to us
+    class Checker(CosmosSafetyChecker):  # cosmos_guardrail 0.3.2 lacks the .device / .dtype the diffusers pipeline reads
+        @property
+        def device(self):  # its sub-models are not registered parameters; the run is always on cuda in bf16
+            return torch.device("cuda")
+
+        @property
+        def dtype(self):
+            return torch.bfloat16
+    pipe = Cosmos2_5_PredictBasePipeline.from_pretrained(MODEL, torch_dtype=torch.bfloat16,
+                                                         safety_checker=Checker("nvidia/Cosmos-Guardrail1")).to("cuda")
     pipe.set_progress_bar_config(disable=True)
     for p in todo:
         dst = OUT / f"{p}__cos_s{a.seed}.npz"
