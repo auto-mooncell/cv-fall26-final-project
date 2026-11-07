@@ -1,8 +1,9 @@
 """Round 37: blind labelling sheets. Per item: row 0 = the edited input (none.mp4, pinned frames are real), then the 4 H3
 clips (S s42, S s2, SP s42, SP s2) in a shuffled order labelled A-D (key in runs/r37/blind_key.json, not opened before
 labels are written). No prompt is shown (it would reveal the arm); the expected outcome (pre-registered) is printed.
-Frames 0 11 20 32 48 64 80 95. -> runs/r37/blind/sheet_<k>.jpg (2 items per sheet)."""
+Frames 0 11 20 32 48 64 80 95. -> runs/r37/blind/sheet_<k>.jpg (2 items per sheet). Round 37b: r37_strips.py S,SP,O _b -> runs/r37/blind_b, blind_key_b.json."""
 import json
+import sys
 import random
 import textwrap
 from pathlib import Path
@@ -35,15 +36,15 @@ def row(v, lab):
     return np.asarray(im)
 
 
-def main():
-    out = O / "blind"
+def main(arms=("S", "SP"), tag=""):
+    out = O / ("blind" + tag)
     out.mkdir(parents=True, exist_ok=True)
     key, blocks = {}, []
-    rng = random.Random(37)
+    rng = random.Random(37 + len(tag))
     for e in sorted(EXP):
         with av.open(str(O / "edit" / e / "none.mp4")) as c:
             inp = [f.to_ndarray(format="rgb24") for f in c.decode(video=0)]
-        clips = [(a, s) for a in ("S", "SP") for s in (42, 2) if (O / f"h3_{a}" / f"{e}__f3_s{s}.npz").exists()]
+        clips = [(a, s) for a in arms for s in (42, 2) if (O / f"h3_{a}" / f"{e}__f3_s{s}.npz").exists()]
         rng.shuffle(clips)
         key[e] = {chr(65 + i): f"{a}_s{s}" for i, (a, s) in enumerate(clips)}
         rows = [row(inp, f"{e} INPUT")]
@@ -54,9 +55,9 @@ def main():
         blocks.append(np.concatenate(rows + [np.asarray(txt)], 0))
     for k in range(0, len(blocks), 2):
         Image.fromarray(np.concatenate(blocks[k:k + 2], 0)).save(out / f"sheet_{k // 2}.jpg", quality=82)
-    json.dump(key, open(O / "blind_key.json", "w"), indent=1)
+    json.dump(key, open(O / f"blind_key{tag}.json", "w"), indent=1)
     print("sheets", (len(blocks) + 1) // 2, {e: len(v) for e, v in key.items()})
 
 
-if __name__ == "__main__":
-    main()
+if __name__ == "__main__":  # usage: r37_strips.py [ARM,ARM,... TAG]
+    main(tuple(sys.argv[1].split(",")), sys.argv[2]) if len(sys.argv) > 2 else main()
