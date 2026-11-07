@@ -12,17 +12,13 @@ from pathlib import Path
 
 R = Path("/path/to/project")
 QM = ("Images 1-6 are spread over the 3 seconds before the moment of interest; images 7-12 are the last 0.5 seconds up to "
-      "that moment (image 12 is the moment itself). A fixed camera.
-"
+      "that moment (image 12 is the moment itself). A fixed camera.\n"
       "Step 1. Describe the state in image 12: every visible object, what holds or supports it, what has already been let "
-      "go, and what touches what.
-"
+      "go, and what touches what.\n"
       "Step 2. Say what is moving in images 7-12 and in which direction (falling, rolling, sliding, rising, swinging, being "
-      "poured or lowered). This is the motion that matters; earlier phases in images 1-6 are over.
-"
+      "poured or lowered). This is the motion that matters; earlier phases in images 1-6 are over.\n"
       "Step 3. Use images 1-6 only to notice slow changes too small to see within 0.5 s: something turning on a base "
-      "(compare labels, handles, faces, edges in image 1 and image 12), growing or shrinking, a liquid level changing.
-"
+      "(compare labels, handles, faces, edges in image 1 and image 12), growing or shrinking, a liquid level changing.\n"
       "Step 4. Write ONE sentence that starts with 'A fixed camera films', names the setting and every visible object, and "
       "says what is moving right now (image 12) and in which direction. Do not guess what will happen next.")
 
