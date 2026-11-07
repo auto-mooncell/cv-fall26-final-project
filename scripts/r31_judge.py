@@ -42,14 +42,14 @@ def main():
             ref["R"][d.name] = json.load(open(d / "meta.json"))["real"]
         elif d.name.startswith("B_"):
             ref["R"][d.name] = BOX if d.name.startswith("B_box") else CUP
-    for s in sorted(O.glob("[ATP]*_[HR].s*.json")):  # merge shard files from the parallel predictor workers
+    for s in sorted(O.glob("[A-Z][0-9]_[HR].s*.json")):  # merge shard files from the parallel predictor workers
         main_p = O / (s.name.split(".")[0] + ".json")
         d = json.load(open(main_p)) if main_p.exists() else {}
         d.update(json.load(open(s)))
         json.dump(d, open(main_p, "w"), indent=1)
     out_p = O / "judge.json"
     J = json.load(open(out_p)) if out_p.exists() else {}
-    for f in sorted(O.glob("[ATP]*_[HR].json")):
+    for f in sorted(O.glob("[A-Z][0-9]_[HR].json")):
         key, tag = f.stem, f.stem[-1]
         preds = json.load(open(f))
         J.setdefault(key, {})
