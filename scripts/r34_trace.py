@@ -43,7 +43,20 @@ def main():
         tr, vis = tr[0].cpu().numpy(), vis[0].cpu().numpy()  # T,N,2 ; T,N
         last = tr[-1]
         d = np.linalg.norm(tr - last[None], axis=-1) * vis
-        moving = np.nonzero(d.max(0) > 5.0)[0]
+        # v2 filter (after looking at the v1 sheet, before any prediction): drift on flat walls jitters back and forth,
+        # so a moving point also needs a consistent direction (net / path > 0.4) and >= 2 moving grid neighbours.
+        step = np.linalg.norm(np.diff(tr, axis=0), axis=-1) * (vis[1:] * vis[:-1])
+        path = step.sum(0) + 1e-6
+        cand = (d.max(0) > 6.0) & (d.max(0) / path > 0.4)
+        g = int(round(np.sqrt(tr.shape[1])))
+        moving = []
+        if g * g == tr.shape[1]:
+            cg = cand.reshape(g, g)
+            pad = np.pad(cg, 1)
+            nb = sum(np.roll(np.roll(pad, a, 0), b, 1) for a in (-1, 0, 1) for b in (-1, 0, 1) if (a, b) != (0, 0))[1:-1, 1:-1]
+            moving = np.nonzero((cg & (nb >= 2)).reshape(-1))[0]
+        else:
+            moving = np.nonzero(cand)[0]
         im = Image.fromarray(v[SW]).convert("RGB")
         dr = ImageDraw.Draw(im)
         T = len(idx)
