@@ -79,6 +79,8 @@ SEED = {"I4": 7}  # item -> Qwen seed when the insert gate asked for a redo (rec
 # round-44 amendment (edit check, before any text or clip): the falling object's bottom edge at frame 11 lies inside the
 # feathered paste mask, so pasting frame 11 into frames 0-10 leaves a floating sliver of it. Cut the mask above this row.
 MASKTOP = {"P4": 264}
+# insert gate: I4 failed twice (seed 42 low region; seed 7 on the board line: block behind the board, base fades) -> dropped
+DROP = {"I4"}
 
 
 def mask_for(it, box):
@@ -165,7 +167,7 @@ def pred():
     out = json.load(open(f)) if f.exists() else {}
     sz = lambda a: Image.fromarray(a).resize((640, 360), Image.BICUBIC)  # noqa: E731
     for it, (kind, _, _, state, words, _) in ITEMS.items():
-        if it in out:
+        if it in out or it in DROP:
             continue
         v, fv = R37.read(O / "edit" / it / "none.mp4"), R37.read(src(it))
         ims = [sz(v[j]) for j in R38.WIN] + [sz(fv[min(j, len(fv) - 1)]) for j in R38.FACT]
@@ -180,6 +182,8 @@ def inputs():
     pr = json.load(open(O / "pred.json"))
     for arm in ("S", "PF2", "O"):
         for it, (kind, _, _, state, _, exp) in ITEMS.items():
+            if it in DROP:
+                continue
             d = O / f"inputs_{arm}" / it
             d.mkdir(parents=True, exist_ok=True)
             for fn, p in (("none.mp4", O / "edit" / it / "none.mp4"), ("src.mp4", src(it))):
