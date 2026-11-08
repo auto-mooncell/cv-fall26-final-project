@@ -6,7 +6,8 @@ r44_frames.py, pre-registration in RESEARCH.md round 44).
   write  (cosmos25):  none.npy -> none.mp4, check sheet runs/r44/edit_check.jpg (the insert gate is read on this sheet)
   pred   (cosmos25):  PF2 text (Qwen3.5-27B, as round 41) -> runs/r44/pred.json
   inputs (no GPU):    runs/r44/inputs_{S,PF2,O}/<item> in the round-28 format
-Usage: python r44_run.py frames|edit|write|pred|inputs"""
+  repaste (no GPU):   none.npy again from edit_raw.png with mask_for() (items from argv)
+Usage: python r44_run.py frames|edit|repaste ITEM..|write|pred|inputs"""
 import json
 import os
 import sys
@@ -68,13 +69,25 @@ ITEMS = {
         "A fixed camera films a carpeted room with a pyramid of red and blue plastic cones by the white wall and a heavy wooden crate standing on the carpet in front of the pyramid; a person has just kicked an orange-and-black football, which is rolling to the right toward the crate.",
         "put a wooden crate in front of the cones",
         "The football rolls into the wooden crate, bounces back to the left and stops; the crate does not move and the pyramid of cones stays standing."),
- "I4": ("insert", [425, 295, 515, 375],
+ "I4": ("insert", [430, 262, 510, 345],
         "Add a solid wooden block standing on the sloping white board inside the red rectangle, its bottom resting on the board.",
         "A fixed camera films a white board sloping down to the left from a black table to the carpet, with a wooden block standing in the middle of the board; a hand has just let go of a red plastic cone at the top of the board.",
         "put a wooden block on the sloping board",
         "The red cone slides down the board into the wooden block and stops against it on the board (it may tip over); it does not reach the floor."),
 }
-SEED = {}  # item -> Qwen seed when the insert gate asked for a redo (recorded in RESEARCH.md)
+SEED = {"I4": 7}  # item -> Qwen seed when the insert gate asked for a redo (recorded in RESEARCH.md)
+# round-44 amendment (edit check, before any text or clip): the falling object's bottom edge at frame 11 lies inside the
+# feathered paste mask, so pasting frame 11 into frames 0-10 leaves a floating sliver of it. Cut the mask above this row.
+MASKTOP = {"P4": 264}
+
+
+def mask_for(it, box):
+    m = R37.mask(box)
+    if it in MASKTOP:
+        t = MASKTOP[it]
+        m[:t] = 0
+        m[t:t + 6] *= np.linspace(0, 1, 6, dtype=m.dtype).reshape(-1, 1, 1)
+    return m
 
 
 def src(it):
@@ -107,11 +120,23 @@ def edit():
                    generator=torch.Generator("cuda").manual_seed(SEED.get(it, 42))).images[0]
         out.save(d / "edit_raw.png")
         ed = np.asarray(out.convert("RGB").resize((960, 544), Image.LANCZOS), dtype=np.float32)
-        m = R37.mask(box)
+        m = mask_for(it, box)
         np.save(d / "none.npy", (m[None] * ed[None] + (1 - m[None]) * v.astype(np.float32)).round().clip(0, 255)
                 .astype(np.uint8))
         print("edit", it, kind, flush=True)
     print("edit done")
+
+
+def repaste():
+    """rebuild none.npy from the saved Qwen output (edit_raw.png) with mask_for(); items from argv"""
+    for it in sys.argv[2:]:
+        box = ITEMS[it][1]
+        d = O / "edit" / it
+        v = np.load(d / "src.npy").astype(np.float32)
+        ed = np.asarray(Image.open(d / "edit_raw.png").convert("RGB").resize((960, 544), Image.LANCZOS), dtype=np.float32)
+        m = mask_for(it, box)
+        np.save(d / "none.npy", (m[None] * ed[None] + (1 - m[None]) * v).round().clip(0, 255).astype(np.uint8))
+        print("repaste", it, flush=True)
 
 
 def write():
@@ -167,4 +192,4 @@ def inputs():
 
 
 if __name__ == "__main__":
-    {"frames": frames, "edit": edit, "write": write, "pred": pred, "inputs": inputs}[sys.argv[1]]()
+    {"frames": frames, "edit": edit, "repaste": repaste, "write": write, "pred": pred, "inputs": inputs}[sys.argv[1]]()
