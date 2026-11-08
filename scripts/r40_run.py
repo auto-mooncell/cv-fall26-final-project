@@ -89,6 +89,21 @@ def edit(seed=42):
     print("edit done")
 
 
+def repaste():
+    """Amendment (2026-11-07, at the edit check, before any generation): the home cameras drift a little, so adding the
+    frame-11 delta to every frame leaves a see-through ghost of a removed object in the early pinned frames (W5 book, W4
+    pen). Paste the edited region instead: none[k] = m * edited + (1 - m) * src[k] (same feathered 1.3x mask). Uses the
+    saved Qwen output (edit_raw.png); no new edit."""
+    for w, (clip, box, *_) in W.items():
+        d = O / "edit" / w
+        v = np.load(d / "src.npy").astype(np.float32)
+        ed = np.asarray(Image.open(d / "edit_raw.png").convert("RGB").resize((960, 544), Image.LANCZOS), dtype=np.float32)
+        m = R37.mask(box)
+        np.save(d / "none.npy", (m[None] * ed[None] + (1 - m[None]) * v).round().clip(0, 255).astype(np.uint8))
+        print("repaste", w, flush=True)
+    print("repaste done")
+
+
 def frames():  # venv with av: src.mp4 -> src.npy for the edit step
     for w in W:
         d = O / "edit" / w
@@ -147,4 +162,4 @@ def inputs():
 
 
 if __name__ == "__main__":
-    {"frames": frames, "edit": edit, "write": write, "pred": pred, "inputs": inputs}[sys.argv[1]]()
+    {"frames": frames, "edit": edit, "repaste": repaste, "write": write, "pred": pred, "inputs": inputs}[sys.argv[1]]()
