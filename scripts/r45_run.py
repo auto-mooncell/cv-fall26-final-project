@@ -101,7 +101,7 @@ ITEMS = {
            "water bottle; the box and the other objects do not move."),
 }
 REUSE = {"M2": "M2", "M3mug": "M3", "P3off": "P3"}  # round-45 item -> round-44 item whose edit is reused
-HULL = {"P3on"}
+HULL = {"P3on", "I1on"}  # gate amendment: I1on crate parts match the carpet -> notched mask
 KSTAR = {"M1on": 59, "M1off": 59, "M2": 60, "M3on": 41, "M3mug": 50, "I1on": 20, "I2front": 20, "I4on": 45,
          "P3on": 60, "P3off": 16}
 SEEDS = (42, 7, 11, 23)
@@ -207,7 +207,9 @@ def added_mask(it):
     pad = Image.new("L", (962, 546), 0)
     pad.paste(k, (1, 1))
     ImageDraw.floodfill(pad, (0, 0), 128)
-    return np.asarray(pad)[1:-1, 1:-1] != 128
+    m = np.asarray(pad)[1:-1, 1:-1] != 128
+    # gate amendment: the reused round-44 P3 box is coloured like the floor, so its change region is fragments -> hull
+    return I44.hull_mask(m) if it in ("P3off",) else m
 
 
 def outline(frame, m):
