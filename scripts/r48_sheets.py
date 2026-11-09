@@ -1,0 +1,93 @@
+"""Round 48 blind sheets (stage B), round-47 tools adapted: per item a full sheet (ORIGINAL, INPUT, 9 clips S / PF4 / O x
+seeds 42 2 3 shuffled A-I, expected outcome) and a zoom sheet (300x200 crop around the added object, frames 11,
+k0-6..k0+36 step 6, 95). Key runs/r48/blind_key.json (do not open before labels are written). Items whose 9 clips are not
+all rendered yet are skipped (the key is the same on every run). -> runs/r48/blind/{sheet,zoom}_<item>.jpg"""
+import json
+import os
+import random
+import sys
+import textwrap
+from pathlib import Path
+
+import numpy as np
+from PIL import Image, ImageDraw
+
+R = Path("/path/to/project")
+O = R / "runs/r48"
+sys.path.insert(0, str(R / "scripts"))
+import r37_run as R37  # noqa: E402  (read)
+import r40_strips as S  # noqa: E402  (row)
+import r48_run as R48  # noqa: E402  (items, added_mask)
+
+CLIPS = [(a, s) for a in ("S", "PF4", "O") for s in (42, 2, 3)]
+
+
+def key_all():
+    rng = random.Random(4848)
+    key = {}
+    for it in R48.ITEMS:
+        c = list(CLIPS)
+        rng.shuffle(c)
+        key[it] = {chr(65 + i): f"{a}_s{s}" for i, (a, s) in enumerate(c)}
+    return key
+
+
+def gen(it, a, s):
+    return np.load(O / f"h3_{a}" / f"{it}__f3_s{s}.npz")["gen"]
+
+
+def full(it, v, key):
+    rows = [S.row(R37.read(R / v["src_mp4"]), f"{it} ORIGINAL"),
+            S.row(R37.read(O / "edit" / it / "none.mp4"), f"{it} INPUT ({v['side']})")]
+    for L in sorted(key):
+        a, s = key[L].split("_s")
+        rows.append(S.row(gen(it, a, s), L))
+    t = Image.new("RGB", (rows[0].shape[1], 30), (20, 20, 20))
+    ImageDraw.Draw(t).multiline_text((4, 2), textwrap.fill("expected: " + v["O"], 260), fill=(0, 255, 255))
+    Image.fromarray(np.concatenate(rows + [np.asarray(t)], 0)).save(O / "blind" / f"sheet_{it}.jpg", quality=80)
+
+
+def zoom(it, v, key, c):
+    m = R48.added_mask(O / "edit" / it)
+    ys, xs = np.nonzero(m)
+    cx, cy = (xs.min() + xs.max()) // 2, (ys.min() + ys.max()) // 2
+    x0, y0 = int(np.clip(cx - 150, 0, 960 - 300)), int(np.clip(cy - 100, 0, 544 - 200))
+    k0 = c["k"] if c["k"] is not None else (c["frames"][0][0] if c["frames"] else 20)
+    ks = [11] + [int(np.clip(k0 - 6 + 6 * j, 12, 94)) for j in range(8)] + [95]
+
+    def row(fv, lab):
+        im = Image.fromarray(np.concatenate([np.asarray(Image.fromarray(fv[min(k, len(fv) - 1)]).resize((960, 544)))
+                                             [y0:y0 + 200, x0:x0 + 300] for k in ks], 1))
+        d = ImageDraw.Draw(im)
+        d.rectangle([0, 0, 9 * len(lab) + 8, 15], fill=(0, 0, 0))
+        d.text((3, 2), lab, fill=(255, 255, 0))
+        return np.asarray(im)
+
+    rows = [row(R37.read(R / v["src_mp4"]), f"{it} ORIGINAL"), row(R37.read(O / "edit" / it / "none.mp4"), "INPUT")]
+    for L in sorted(key):
+        a, s = key[L].split("_s")
+        rows.append(row(gen(it, a, s), L))
+    hdr = Image.new("RGB", (rows[0].shape[1], 16), (20, 20, 20))
+    ImageDraw.Draw(hdr).text((4, 2), "frames " + " ".join(map(str, ks)), fill=(0, 255, 255))
+    Image.fromarray(np.concatenate([np.asarray(hdr)] + rows, 0)).save(O / "blind" / f"zoom_{it}.jpg", quality=85)
+    return ks
+
+
+def main():
+    (O / "blind").mkdir(exist_ok=True)
+    key = key_all()
+    json.dump(key, open(O / "blind_key.json", "w"), indent=1)
+    ct = json.load(open(O / "contact.json"))
+    only = os.environ.get("ONLY", "").split()
+    for it, v in R48.ITEMS.items():
+        if only and it not in only:
+            continue
+        if not all((O / f"h3_{a}" / f"{it}__f3_s{s}.npz").exists() for a, s in CLIPS):
+            print("skip (clips missing)", it, flush=True)
+            continue
+        full(it, v, key[it])
+        print("sheet", it, "zoom", zoom(it, v, key[it], ct[it]), flush=True)
+
+
+if __name__ == "__main__":
+    main()
