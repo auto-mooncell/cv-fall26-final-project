@@ -44,7 +44,7 @@ ITEMS_FILE = O / "items.json"
 if ITEMS_FILE.exists():
     ITEMS = json.load(open(ITEMS_FILE))
 SEEDS = (42, 7, 11, 23)
-HULL = set()
+HULL = set(ITEMS)  # gate amendment: wooden blocks on light wood -> notched change masks -> convex hull (as r45 I1on, P3)
 
 MOVER45 = {"M1on": "orange", "M1off": "orange", "M2": "grey book", "M3on": "red soda can", "M3mug": "red soda can",
            "I1on": "football", "I2front": "football", "I4on": "red plastic cone", "P3on": "black picture frame",
@@ -201,7 +201,9 @@ def added_mask(d):
     pad = Image.new("L", (962, 546), 0)
     pad.paste(k, (1, 1))
     ImageDraw.floodfill(pad, (0, 0), 128)
-    return np.asarray(pad)[1:-1, 1:-1] != 128
+    m = np.asarray(pad)[1:-1, 1:-1] != 128
+    # gate amendment: round-46 blocks are wood on light wood -> fragmented change region -> convex hull (as r45 P3off)
+    return I44.hull_mask(m) if d.parent.parent == O else m
 
 
 def write():
@@ -285,6 +287,8 @@ def probe():
     sz = lambda a: Image.fromarray(a).resize((640, 360), Image.BICUBIC)  # noqa: E731
     vlm = None
     for tag, d, mover, hull in probe_items():
+        if not (d / "none.npy").exists():
+            continue  # round-46 edit not picked yet
         fv = np.load(d / "src.npy")
         m = added_mask(d)
         if hull:
