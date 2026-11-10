@@ -136,7 +136,10 @@ def warp_paste(src, ed11, m11, H):
     """none[k] = W_k(m) * W_k(ed11) + (1 - W_k(m)) * src[k]; m11 float (H, W, 1) in [0, 1]"""
     out = np.empty_like(src)
     for k in range(len(src)):
-        m = cv2.warpPerspective(m11[..., 0], H[k], (W, Hh), flags=cv2.INTER_LINEAR)[..., None]
+        # replicate the mask past the frame-11 border too: an edit touching the edge of frame 11 must also cover the
+        # part of the object that frame 11 does not show (amendment 11-10, P141null's yellow sliver in frames 0-6)
+        m = cv2.warpPerspective(m11[..., 0], H[k], (W, Hh), flags=cv2.INTER_LINEAR,
+                                borderMode=cv2.BORDER_REPLICATE)[..., None]
         e = warp(ed11, H[k]).astype(np.float32)
         out[k] = (m * e + (1 - m) * src[k].astype(np.float32)).round().clip(0, 255).astype(np.uint8)
     return out

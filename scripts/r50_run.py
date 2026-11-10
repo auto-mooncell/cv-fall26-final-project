@@ -99,7 +99,13 @@ def contact():
     def load(p, *a, **k):
         p = Path(p)
         if p.name == "src.npy" and p.parent.parent == O / "edit":
-            return ST.stabilize(real_load(p), real_load(p.parent / "H.npy"))[0]
+            st, ok = ST.stabilize(real_load(p), real_load(p.parent / "H.npy"))
+            # pixels outside the camera's view at frame k (border fill) must not count as motion: replace them by the
+            # per-pixel median over the frames that do see them (amendment 11-10, after IB5off's false contact)
+            med = np.nanmedian(np.where(ok[..., None], st.astype(np.float32), np.nan), 0)
+            med = np.where(np.isnan(med), np.median(st, 0), med)
+            st = np.where(ok[..., None], st, med[None].round().astype(np.uint8))
+            return st
         return real_load(p, *a, **k)
     np.load = load
     try:
