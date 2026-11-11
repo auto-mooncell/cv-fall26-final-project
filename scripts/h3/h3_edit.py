@@ -165,6 +165,7 @@ def load_vdn8(dev):
     import importlib.util
     spec = importlib.util.spec_from_file_location("modeling_vdn_h3", VDN8 / "diffusers/modeling_vdn_h3.py")
     m = importlib.util.module_from_spec(spec)
+    sys.modules["modeling_vdn_h3"] = m  # torch.compile resolves its functions by module name
     spec.loader.exec_module(m)
     # Local mirror (cache/vdn8): the published config names the base by repo id, which the offline hub cannot resolve;
     # the mirror config points it at the snapshot directory, and adapters / linear_branch are symlinks into it.
