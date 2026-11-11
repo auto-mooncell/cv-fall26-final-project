@@ -153,6 +153,7 @@ if __name__ == "__main__":
 
 
 VDN8 = BASE.parent / "stage-dmd-step-250"
+VDN8_LOCAL = Path("/path/to/project/cache/vdn8")
 
 
 def load_vdn8(dev):
@@ -165,5 +166,7 @@ def load_vdn8(dev):
     spec = importlib.util.spec_from_file_location("modeling_vdn_h3", VDN8 / "diffusers/modeling_vdn_h3.py")
     m = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(m)
+    # Local mirror (cache/vdn8): the published config names the base by repo id, which the offline hub cannot resolve;
+    # the mirror config points it at the snapshot directory, and adapters / linear_branch are symlinks into it.
     return m.VDNMiniMaxH3Transformer3DModel.from_pretrained(
-        str(BASE.parent), subfolder="stage-dmd-step-250/diffusers", torch_dtype=torch.bfloat16).to(dev).eval()
+        str(VDN8_LOCAL), subfolder="stage-dmd-step-250/diffusers", torch_dtype=torch.bfloat16).to(dev).eval()
