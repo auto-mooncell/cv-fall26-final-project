@@ -38,8 +38,12 @@ def canvas(v):
 
 
 @torch.no_grad()
-def run(tr, vae, emb, tags, cond, n_pin_frames, steps, seed, dev, video_shift=12.0, audio_shift=3.0):
-    """cond: T x 720 x 1280 x 3. Latent rows whose pixel frames all lie in [0, n_pin_frames) are pinned to cond."""
+def run(tr, vae, emb, tags, cond, n_pin_frames, steps, seed, dev, video_shift=12.0, audio_shift=3.0,
+        inject=None, inject_sigma=None):
+    """cond: T x 720 x 1280 x 3. Latent rows whose pixel frames all lie in [0, n_pin_frames) are pinned to cond.
+    inject (round 55b, soft source injection): T frames of the SOURCE video. Every unpinned row starts from the
+    source latents noised to inject_sigma (t = 1 - sigma) instead of pure noise, and is held there (timestep
+    1 - sigma, no update) during the schedule steps that are noisier than that; audio runs its full schedule."""
     T = len(cond)
     n_pix = align_num_frames(T, 17, 5)
     idx = np.concatenate([np.arange(T), np.full(n_pix - T, T - 1)])
@@ -62,17 +66,28 @@ def run(tr, vae, emb, tags, cond, n_pin_frames, steps, seed, dev, video_shift=12
     pinned = patchify_video_latents(sch.scale_noise(cond_lat, H.PIN_T, torch.randn(cond_lat.shape, generator=g, device=dev)), H.PATCH)
     rows = patchify_video_latents(torch.randn((1, 24, L, H.LH, H.LW), generator=g, device=dev), H.PATCH)
     rows[pin] = pinned[pin]
+    t_inj = None
+    if inject is not None:
+        # snap to the first schedule point at or below the requested noise, so the Euler step that resumes the
+        # injected rows uses exactly their noise level
+        t_inj = min(float(x) for x in sch.timesteps if float(x) >= 1.0 - float(inject_sigma))
+        src_lat = encode_vae_condition(vae, canvas(inject[idx]).to(dev), H.PIXEL_MEAN, H.PIXEL_STD).to(dev)
+        inj = patchify_video_latents(sch.scale_noise(src_lat, t_inj, torch.randn(src_lat.shape, generator=g, device=dev)), H.PATCH)
+        rows[~pin] = inj[~pin]
     audio = torch.randn((n_audio * AUDIO_CHANNELS, 32), generator=g, device=dev)
     seq = pos.shape[0]
     for t, at in zip(sch.timesteps, asch.timesteps):
-        rt = torch.full((seq,), float(t), dtype=torch.float32, device=dev)
+        hold_v = t_inj is not None and float(t) < t_inj  # injected rows wait at their noise level
+        rt = torch.full((seq,), t_inj if hold_v else float(t), dtype=torch.float32, device=dev)
         rt[vid_idx[pin]] = max(float(t), H.PIN_T)
         rt[aud_idx] = float(at)
         ts, ti = torch.unique(rt, sorted=True, return_inverse=True)
         v, a = tr(hidden_states=rows[None], audio_hidden_states=audio[None], encoder_hidden_states=emb[None],
                   timestep=ts, timestep_indices=ti, token_tags=ttags, position_ids=pos, video_indices=vid_idx,
                   audio_indices=aud_idx, text_indices=txt_idx, return_dict=False)
-        rows = sch.step(v[0].float(), t, rows, return_dict=False)[0]
+        nxt = sch.step(v[0].float(), t, rows, return_dict=False)[0]  # always stepped, so the schedule index advances
+        if not hold_v:
+            rows = nxt
         rows[pin] = pinned[pin]
         audio = asch.step(a[0].float(), at, audio, return_dict=False)[0]
     x = rows.reshape(1, L, H.FH, H.FW, 24, *H.PATCH).permute(0, 4, 1, 5, 2, 6, 3, 7).reshape(1, 24, L, H.LH, H.LW)

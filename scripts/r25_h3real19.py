@@ -181,6 +181,7 @@ def main():
     ap.add_argument("--arms", default="hist")
     ap.add_argument("--piq", action="store_true")
     ap.add_argument("--out", default="", help="output dir under the repo (default runs/r25/h3real19); pair names collide across input sets")
+    ap.add_argument("--inject", type=float, default=0.0, help="round 55b: soft source injection at this sigma (src.mp4 of each pair)")
     ap.add_argument("--distilled", action="store_true", help="8-step DMD VDN-H3 (h3_edit.load_vdn8); pass --steps 8")
     ap.add_argument("--inp", default="", help="round 25h: another inputs dir (runs/r25/inputs3, pairs <clip>__0__cl); f3 feeding only")
     a = ap.parse_args()
@@ -241,7 +242,8 @@ def main():
         else:  # f1 / f2: the real frames with the insert pasted up to the hold point, no freeze
             cond = np.concatenate([none[:hold], np.repeat(none[hold - 1:hold], T - hold, 0)])
         t0 = time.time()
-        out = RH.run(tr, vae, emb, tags, cond, hold, a.steps, a.seed, dev)
+        out = RH.run(tr, vae, emb, tags, cond, hold, a.steps, a.seed, dev,
+                     **({"inject": read(INP / p / "src.mp4"), "inject_sigma": a.inject} if a.inject > 0 else {}))
         np.savez_compressed(str(dst)[:-4] + ".tmp.npz", gen=out, t_e=t_e, pinned_frames=hold)
         Path(str(dst)[:-4] + ".tmp.npz").rename(dst)
         print(p, arm, f"T {T} t_e {t_e} pinned {hold}", f"{time.time() - t0:.0f} s", flush=True)
