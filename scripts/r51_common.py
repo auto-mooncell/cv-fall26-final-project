@@ -14,6 +14,8 @@ from PIL import Image
 R = Path("/path/to/project")
 O = R / "runs/r51"
 ROUNDS = {"r49": R / "runs/r49", "r50": R / "runs/r50", "r50b": R / "runs/r50b"}
+for _r in os.environ.get("R51_EXTRA", "").split():   # round 53: extra rounds' removals through the same runners
+    ROUNDS[_r] = R / "runs" / _r
 SEEDS = (42, 2, 3)
 
 
@@ -111,7 +113,12 @@ def save(dst, frames, n_native):
 
 
 def todo(method):
+    its = items()
+    prof = os.environ.get("R51_PROFILE_IDS")
+    if prof:                                   # profiling pass: listed ids, seed 42, separate output dir
+        d = O / "profile" / method
+        d.mkdir(parents=True, exist_ok=True)
+        return d, [(i, 42) for i in prof.split() if not (d / f"{i}__s42.npz").exists()], its
     d = O / method
     d.mkdir(parents=True, exist_ok=True)
-    its = items()
     return d, [(i, s) for s in SEEDS for i in its if not (d / f"{i}__s{s}.npz").exists()], its
