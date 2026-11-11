@@ -21,6 +21,8 @@ O = R / "runs/r55"
 B = R / "data/benchmarks/PCVE-RigidBench-full"
 sys.path.insert(0, str(R / "scripts"))
 W, H = 960, 544
+CAP = ("Describe this scene for a video generator in 1-2 plain sentences: the setting and every object with its colour and "
+       "position. Do not describe motion or the camera.")
 
 
 def edits():
@@ -60,9 +62,7 @@ def vlm():
             m = P.VLM("qwen3vl")
         s = small(read(B / e["source_video"]))
         r = {}
-        r["caption"] = m.ask([Image.fromarray(s[0])], "Describe this scene for a video generator in 1-2 plain sentences: the "
-                             "setting and every object with its colour and position. Do not describe motion or the camera.",
-                             max_new=100)
+        r["caption"] = m.ask([Image.fromarray(s[0])], CAP, max_new=100)
         if e["edit_kind"] == "DELETE":
             t = m.ask([Image.fromarray(s[e["t_e"]])], f'Output only the bounding box of the {e["obj_en"]} in this image as '
                       'JSON: {"bbox_2d": [x1, y1, x2, y2]} (0-1000 coordinates).', max_new=60)
@@ -112,6 +112,7 @@ def inputs():
     import cv2
     import r30_inputs as R30
     vl = json.load(open(O / "vlm.json"))
+    vm = None
     for i, e in edits().items():
         if i not in vl:
             continue
@@ -133,12 +134,21 @@ def inputs():
             m = (np.abs(gt[te].astype(np.int16) - s[te].astype(np.int16)).max(-1) > 25).astype(np.uint8)
             m = cv2.dilate(cv2.morphologyEx(m, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8)), np.ones((5, 5), np.uint8)) > 0
             n[te:][:, m] = gt[te][m]
+        cap = vl[i]["caption"]
+        if e["edit_kind"] in ("DELETE", "ADD"):   # amendment 3: caption the edited frame H3 is given, not the source frame
+            if "caption_edit" not in vl[i]:
+                if vm is None:
+                    import r31_predict as P
+                    vm = P.VLM("qwen3vl")
+                vl[i]["caption_edit"] = vm.ask([Image.fromarray(n[te])], CAP, max_new=100)
+                json.dump(vl, open(O / "vlm.json", "w"), indent=1)
+            cap = vl[i]["caption_edit"]
         for arm, text in (("S", e["instruction"]), ("L", vl[i]["layer"])):
             d = O / f"inputs_{arm}" / i
             d.mkdir(parents=True, exist_ok=True)
             R30.write(d / "none.mp4", n)
             R30.write(d / "src.mp4", s)
-            (d / "prompt.txt").write_text(vl[i]["caption"].strip() + " " + text.strip())
+            (d / "prompt.txt").write_text(cap.strip() + " " + text.strip())
             json.dump({"pair": i, "t_e": te, "frames": 96, "arm": f"r55 {arm}", "kind": e["edit_kind"]}, open(d / "meta.json", "w"))
         print("inputs", i, e["edit_kind"], "t_e", te, flush=True)
 
