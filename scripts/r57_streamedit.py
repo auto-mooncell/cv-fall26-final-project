@@ -49,9 +49,11 @@ def prompts():
         ask = (f'The first 4 images are frames, in time order, of a 4-second video. The edit "{C.instruction(v)}" is applied '
                "(the last image is the edited frame). Write the text inputs of a text-driven video editor. " + FEW +
                '\nOutput only JSON: {"src_prompt": "...", "trg_prompt": "...", "src_word": "...", "trg_word": "..."}. '
-               "src_prompt describes the original video in 2 sentences (scene, objects, motion, camera); trg_prompt is the "
-               "same text with only the edited object changed.")
-        t = m.ask(ims, ask, max_new=320)
+               "src_prompt describes the original video in 2 sentences and at most 60 words (scene, objects, motion, "
+               "camera); trg_prompt is the same text with only the edited object changed. src_word and trg_word are short "
+               "phrases copied exactly from the prompts.")
+        t = m.ask(ims, ask, max_new=700)
+        print(i, "raw", t.replace("\n", " ")[:400], flush=True)
         g = re.search(r"\{.*\}", t, re.S)
         r = {}
         try:
@@ -75,11 +77,41 @@ def prompts():
         print(i, v["kind"], ok, "|", r["src_word"], "->", r["trg_word"], "|", r["trg_prompt"][:140], flush=True)
 
 
+def sdpa_flash_attention(q, k, v, q_lens=None, k_lens=None, dropout_p=0., softmax_scale=None, q_scale=None, causal=False,
+                         window_size=(-1, -1), deterministic=False, dtype=None, version=None):
+    """drop-in for wan.modules.attention.flash_attention (flash-attn 2 is not installed in this env): the same varlen
+    semantics with torch SDPA. q [B, Lq, N, C], k / v [B, Lk, N, C]; keys at positions >= k_lens[b] are masked, queries
+    at positions >= q_lens[b] give zeros (flash-attn varlen leaves them out)."""
+    import torch
+    import torch.nn.functional as F
+    assert window_size == (-1, -1)
+    b, lq, lk, out = q.size(0), q.size(1), k.size(1), q.dtype
+    hd = (torch.float16, torch.bfloat16)
+    q = q if q.dtype in hd else q.to(torch.bfloat16)
+    k, v = k.to(q.dtype), v.to(q.dtype)
+    if q_scale is not None:
+        q = q * q_scale
+    mask = None
+    if k_lens is not None:
+        mask = (torch.arange(lk, device=q.device)[None, :] < k_lens.to(q.device)[:, None])[:, None, None, :]
+    x = F.scaled_dot_product_attention(q.transpose(1, 2), k.transpose(1, 2), v.transpose(1, 2), attn_mask=mask,
+                                       dropout_p=dropout_p, is_causal=causal and mask is None, scale=softmax_scale)
+    x = x.transpose(1, 2)
+    if q_lens is not None:
+        x = x * (torch.arange(lq, device=q.device)[None, :] < q_lens.to(q.device)[:, None])[:, :, None, None]
+    return x.type(out)
+
+
 def run():
     import torch
     from argparse import Namespace
     os.chdir(REPO)
     sys.path.insert(0, str(REPO))
+    import wan.modules.attention as WA
+    import wan.modules.model as WM
+    if not WA.FLASH_ATTN_2_AVAILABLE and not WA.FLASH_ATTN_3_AVAILABLE:
+        WA.flash_attention = WM.flash_attention = sdpa_flash_attention
+        print("flash-attn missing: SDPA drop-in for wan flash_attention", flush=True)
     from torchvision import transforms
     from inference_edit_streamedit import load_pipe
     from utils.misc import set_seed
