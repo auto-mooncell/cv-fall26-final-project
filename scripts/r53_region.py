@@ -32,7 +32,7 @@ LIST = ('The first image is frame 11 of an EDITED video ({words}). The other {n}
         '"{text}"\nList every object in the FIRST image that moves at any time after this frame in the edited video '
         'according to the prediction, including whatever starts the motion (for example a rotating stick, or an object '
         'that falls from above). Do not list objects that stay where they are. Output only a JSON list of short, '
-        'distinct object names that identify one object each in the first image, e.g. ["the red ball", "the blue toy car"].')
+        'distinct object names that identify one object each in the first image, e.g. ["the purple domino", "the wooden stick"].')
 BOX = 'Output only the bounding box of {name} in this image as JSON: {{"bbox_2d": [x1, y1, x2, y2]}} (0-1000 coordinates).'
 
 
@@ -141,9 +141,16 @@ def build():
         motion = cv2.dilate(sweep.astype(np.uint8), np.ones((49, 49), np.uint8)) > 0
         keep = ~motion
         Image.fromarray((keep * 255).astype(np.uint8)).save(d / f"{it}_keep.png")
-        last = cv2.resize(mv[95].astype(np.uint8), (W, H), interpolation=cv2.INTER_NEAREST)
-        last = cv2.dilate(last, np.ones((9, 9), np.uint8)) > 0
-        end = np.where(last[..., None], src[95], none[HOLD - 1])
+        # amendment 2: inside the motion region the last source frame, with the removed objects' last-frame masks taken
+        # from the edited frame; outside it the frozen edited frame (copying only the movers' masks left each mover twice)
+        if it in ITEMS:
+            rm = unpack(np.load(R / "runs/r51/tracks/orig" / f"r53_{it}__s0.npz")["removed__mask"])[95]
+            rm = cv2.dilate(cv2.resize(rm.astype(np.uint8), (W, H), interpolation=cv2.INTER_NEAREST),
+                            np.ones((15, 15), np.uint8)) > 0
+        else:
+            rm = np.zeros((H, W), bool)
+            rm[b[1]:b[3], b[0]:b[2]] = True
+        end = np.where((motion & ~rm)[..., None], src[95], none[HOLD - 1])
         Image.fromarray(end).save(d / f"{it}_end.png")
         tint = none[HOLD - 1].copy()
         tint[keep] = (0.55 * tint[keep] + 0.45 * np.array([40, 90, 255])).astype(np.uint8)
