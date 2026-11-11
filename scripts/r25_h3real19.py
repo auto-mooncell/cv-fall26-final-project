@@ -181,6 +181,7 @@ def main():
     ap.add_argument("--arms", default="hist")
     ap.add_argument("--piq", action="store_true")
     ap.add_argument("--out", default="", help="output dir under the repo (default runs/r25/h3real19); pair names collide across input sets")
+    ap.add_argument("--distilled", action="store_true", help="8-step DMD VDN-H3 (h3_edit.load_vdn8); pass --steps 8")
     ap.add_argument("--inp", default="", help="round 25h: another inputs dir (runs/r25/inputs3, pairs <clip>__0__cl); f3 feeding only")
     a = ap.parse_args()
     global INP, OUT
@@ -215,7 +216,7 @@ def main():
     if not js:
         return
     dev = "cuda"
-    tr = RH.MiniMaxH3Transformer3DModel.from_pretrained(H.BASE, subfolder="transformer", torch_dtype=torch.bfloat16).to(dev).eval()
+    tr = H.load_vdn8(dev) if a.distilled else         RH.MiniMaxH3Transformer3DModel.from_pretrained(H.BASE, subfolder="transformer", torch_dtype=torch.bfloat16).to(dev).eval()
     vae = RH.AutoencoderKLMiniMaxH3.from_pretrained(H.UP, subfolder="vae").to(dev).eval()
     for p, arm in js:
         dst = OUT / f"{p}__{arm}_s{a.seed}.npz"

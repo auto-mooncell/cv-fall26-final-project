@@ -150,3 +150,20 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+VDN8 = BASE.parent / "stage-dmd-step-250"
+
+
+def load_vdn8(dev):
+    """The 8-step DMD-distilled VDN-H3 transformer (stage-dmd-step-250): the base above with the VDN hybrid attention
+    transform, its linear branch and its LoRA adapters folded in, built by the checkpoint's own diffusers module. Same
+    forward signature as MiniMaxH3Transformer3DModel, so r24_h3.run and the pinning loops take it unchanged. Its config
+    (configs/inference/8nfe.yaml in the vendor repo) samples 8 steps with video_shift 12, audio_shift 3. Needs
+    HF_HOME=/path/to/visual-skill-lab/.hf_home (the base is resolved by repo id, offline)."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("modeling_vdn_h3", VDN8 / "diffusers/modeling_vdn_h3.py")
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m.VDNMiniMaxH3Transformer3DModel.from_pretrained(
+        str(BASE.parent), subfolder="stage-dmd-step-250/diffusers", torch_dtype=torch.bfloat16).to(dev).eval()
