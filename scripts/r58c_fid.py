@@ -2,6 +2,7 @@
 source outside the tracked edit region (r52_track mask dilated by 24 px at 640x360, upscaled), per frame; reported for
 frames 0-11 (A's pinned prefix) and 12-80. -> runs/r58/fid58c.json"""
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -39,4 +40,4 @@ for a in ARMS:
     if len(rs) < len(out):
         print(a, "missing", len(out) - len(rs)); continue
     print(a, "mean pre", round(np.mean([r[a]["pre"] for r in rs]), 2), "post", round(np.mean([r[a]["post"] for r in rs]), 2), "last", round(np.mean([r[a]["last"] for r in rs]), 2))
-json.dump(out, open(C.O / "fid58c.json", "w"), indent=1)
+json.dump(out, open(C.O / os.environ.get("FID_OUT", "fid58c.json"), "w"), indent=1)
