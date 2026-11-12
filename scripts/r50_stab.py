@@ -26,16 +26,24 @@ def homographies(v, ignore=None):
     k11, d11 = sift.detectAndCompute(g[11], msk)
     bf = cv2.BFMatcher()
     H = np.zeros((len(v), 3, 3))
+    fails = 0
     for k in range(len(v)):
         if k == 11:
             H[k] = np.eye(3)
             continue
         kk, dk = sift.detectAndCompute(g[k], None)
-        good = [m for m, n in bf.knnMatch(d11, dk, k=2) if m.distance < 0.75 * n.distance]
-        a = np.float32([k11[m.queryIdx].pt for m in good])
-        b = np.float32([kk[m.trainIdx].pt for m in good])
-        h, _ = cv2.findHomography(a, b, cv2.RANSAC, 2.0, maxIters=5000, confidence=0.999)
-        H[k] = h if h is not None else H[k - 1]
+        good = [] if dk is None or len(kk) < 2 else [m for m, n in bf.knnMatch(d11, dk, k=2) if m.distance < 0.75 * n.distance]
+        h = None
+        if len(good) >= 4:   # round 58f: fewer than 4 matches (blank / blurred frame) used to raise; now it falls back
+            a = np.float32([k11[m.queryIdx].pt for m in good])
+            b = np.float32([kk[m.trainIdx].pt for m in good])
+            h, _ = cv2.findHomography(a, b, cv2.RANSAC, 2.0, maxIters=5000, confidence=0.999)
+        if h is None:
+            fails += 1
+        H[k] = h if h is not None else (H[k - 1] if k > 0 else np.eye(3))
+    homographies.last_fails = fails
+    if fails:
+        print(f"homographies: {fails} frame(s) without an estimate kept the previous frame's", flush=True)
     return H
 
 
