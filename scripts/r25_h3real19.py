@@ -186,6 +186,8 @@ def main():
     ap.add_argument("--inp", default="", help="round 25h: another inputs dir (runs/r25/inputs3, pairs <clip>__0__cl); f3 feeding only")
     ap.add_argument("--zone", default="", help="round 58b: dir of <pair>.npz (zone: packed bool T x 360 x 640, True = "
                     "generate); cond becomes the full none.mp4 and tokens outside the zone are pinned to it")
+    ap.add_argument("--flowedit", type=float, default=0.0, help="round 58c: FlowEdit from src.mp4 (all frames) with "
+                    "sigma_max = this; source pass pins src.mp4's prefix, target pass none.mp4's (r24_h3.run_flowedit)")
     a = ap.parse_args()
     global INP, OUT
     if a.inp:
@@ -248,7 +250,12 @@ def main():
             cond = none
             kw["zone"] = np.unpackbits(np.load(ROOT / a.zone / f"{p}.npz")["zone"])[: T * 360 * 640].reshape(T, 360, 640).astype(bool)
         t0 = time.time()
-        out = RH.run(tr, vae, emb, tags, cond, hold, a.steps, a.seed, dev, **kw)
+        if a.flowedit > 0:
+            src = read(INP / p / "src.mp4")
+            cs = np.concatenate([src[:hold], np.repeat(src[hold - 1:hold], T - hold, 0)])
+            out = RH.run_flowedit(tr, vae, emb, tags, cs, cond, src, hold, a.steps, a.seed, dev, sigma_max=a.flowedit)
+        else:
+            out = RH.run(tr, vae, emb, tags, cond, hold, a.steps, a.seed, dev, **kw)
         np.savez_compressed(str(dst)[:-4] + ".tmp.npz", gen=out, t_e=t_e, pinned_frames=hold)
         Path(str(dst)[:-4] + ".tmp.npz").rename(dst)
         print(p, arm, f"T {T} t_e {t_e} pinned {hold}", f"{time.time() - t0:.0f} s", flush=True)

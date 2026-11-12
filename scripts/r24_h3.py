@@ -108,6 +108,75 @@ def run(tr, vae, emb, tags, cond, n_pin_frames, steps, seed, dev, video_shift=12
     return (y.clamp(0, 1) * 255).round().to(torch.uint8).permute(0, 2, 3, 1).cpu().numpy()
 
 
+@torch.no_grad()
+def run_flowedit(tr, vae, emb, tags, cond_src, cond_tar, src, n_pin_frames, steps, seed, dev, sigma_max=0.9,
+                 video_shift=12.0):
+    """Round 58c: FlowEdit (Kulikov et al., inversion-free editing for flow models) on H3. The edited latent z starts
+    AT the source video's latents (all of it, so the source reaches every frame without compression) and moves only
+    by the difference of two velocities: target pass (pinned rows = cond_tar's prefix, e.g. the edited frames) minus
+    source pass (pinned rows = cond_src's prefix, the source frames), evaluated on coupled noisy points
+    zs = noise(src, t), zt = z + zs - src, for the schedule steps with sigma <= sigma_max. H3's velocity is data-ward
+    (x0 = x_t + sigma v) and its Euler step is linear in v, so z <- step(v_t - v_s, t, z) = z + (sigma - sigma_next)
+    (v_t - v_s). Same text for both passes; audio held as noise (timestep of pure noise) and never stepped."""
+    T = len(cond_tar)
+    n_pix = align_num_frames(T, 17, 5)
+    idx = np.concatenate([np.arange(T), np.full(n_pix - T, T - 1)])
+    L = video_latent_num_frames(n_pix, 17, 5)
+    groups = H.latent_frames_of(n_pix)
+    assert len(groups) == L
+    pin_lat = torch.tensor([max(g) < n_pin_frames for g in groups])
+    gen_tok = (~pin_lat)[:, None].expand(L, H.FH * H.FW).reshape(-1)
+
+    def enc(v):
+        return patchify_video_latents(encode_vae_condition(vae, canvas(v[idx]).to(dev), H.PIXEL_MEAN, H.PIXEL_STD).to(dev), H.PATCH)
+    n_audio = audio_latent_num_frames(n_pix)
+    layout = MiniMaxH3PrepareLayoutStep.build_packed_sequence(
+        tags, L, H.LH, H.LW, n_audio, H.PATCH, AUDIO_CHANNELS, AUDIO_TAG, VIDEO_TAG, keyframe_anchors=())
+    pos, ttags, vid_idx, aud_idx, txt_idx, _, _ = layout
+    pos, ttags, vid_idx, aud_idx, txt_idx = (x.to(dev) for x in (pos, ttags, vid_idx, aud_idx, txt_idx))
+    sch = MiniMaxH3Scheduler(shift=video_shift)
+    sch.set_timesteps(steps + 1, device=dev)
+    g = torch.Generator(dev).manual_seed(seed)
+    pin = ~gen_tok.to(dev)
+    x_src = enc(src)
+    ps, pt = enc(cond_src), enc(cond_tar)
+    ps = sch.scale_noise(ps, H.PIN_T, torch.randn(ps.shape, generator=g, device=dev))
+    pt = sch.scale_noise(pt, H.PIN_T, torch.randn(pt.shape, generator=g, device=dev))
+    audio = torch.randn((n_audio * AUDIO_CHANNELS, 32), generator=g, device=dev)
+    seq = pos.shape[0]
+
+    def vel(rows, t):
+        rt = torch.full((seq,), float(t), dtype=torch.float32, device=dev)
+        rt[vid_idx[pin]] = max(float(t), H.PIN_T)
+        rt[aud_idx] = 0.0
+        ts, ti = torch.unique(rt, sorted=True, return_inverse=True)
+        v, _ = tr(hidden_states=rows[None], audio_hidden_states=audio[None], encoder_hidden_states=emb[None],
+                  timestep=ts, timestep_indices=ti, token_tags=ttags, position_ids=pos, video_indices=vid_idx,
+                  audio_indices=aud_idx, text_indices=txt_idx, return_dict=False)
+        return v[0].float()
+    z = x_src.clone()
+    for t in sch.timesteps:
+        if 1.0 - float(t) > sigma_max:
+            z = sch.step(torch.zeros_like(z), t, z, return_dict=False)[0]   # advances the schedule index; z unchanged
+            continue
+        zs = sch.scale_noise(x_src, t, torch.randn(z.shape, generator=g, device=dev))
+        zt = z + zs - x_src
+        zs[pin], zt[pin] = ps[pin], pt[pin]
+        dv = vel(zt, t) - vel(zs, t)
+        dv[pin] = 0
+        z = sch.step(dv, t, z, return_dict=False)[0]
+    z[pin] = pt[pin]
+    x = z.reshape(1, L, H.FH, H.FW, 24, *H.PATCH).permute(0, 4, 1, 5, 2, 6, 3, 7).reshape(1, 24, L, H.LH, H.LW)
+    mean = torch.tensor(vae.config.latents_mean, device=dev).view(1, -1, 1, 1, 1)
+    std = torch.tensor(vae.config.latents_std, device=dev).view(1, -1, 1, 1, 1)
+    with torch.autocast("cuda", dtype=torch.float16):
+        vid = vae.decode(x * std + mean, return_dict=False)[0]
+    vid = vid.float() * torch.tensor(H.PIXEL_STD, device=dev).view(1, -1, 1, 1, 1) + torch.tensor(H.PIXEL_MEAN, device=dev).view(1, -1, 1, 1, 1)
+    y = vid[0].permute(1, 0, 2, 3)[:T]
+    y = F.interpolate(y, size=(360, 640), mode="bilinear", align_corners=False, antialias=True)
+    return (y.clamp(0, 1) * 255).round().to(torch.uint8).permute(0, 2, 3, 1).cpu().numpy()
+
+
 def claim(dst):
     """Several workers (one per allocation) share the item list; a claim older than 20 min belongs to a preempted run."""
     import os
