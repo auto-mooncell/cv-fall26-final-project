@@ -186,6 +186,10 @@ def main():
     ap.add_argument("--inp", default="", help="round 25h: another inputs dir (runs/r25/inputs3, pairs <clip>__0__cl); f3 feeding only")
     ap.add_argument("--zone", default="", help="round 58b: dir of <pair>.npz (zone: packed bool T x 360 x 640, True = "
                     "generate); cond becomes the full none.mp4 and tokens outside the zone are pinned to it")
+    ap.add_argument("--clock", type=float, default=0.0, help="round 58d: with --zone, soft dual clock: tokens outside "
+                    "the zone follow none.mp4 (re-noised each step) while sigma > this, then run free (r24_h3.run clock)")
+    ap.add_argument("--ifv2v", type=float, default=0.0, help="round 58d: as --flowedit with one fixed noise draw (IF-V2V "
+                    "rule, lambda 1), sigma_max = this")
     ap.add_argument("--flowedit", type=float, default=0.0, help="round 58c: FlowEdit from src.mp4 (all frames) with "
                     "sigma_max = this; source pass pins src.mp4's prefix, target pass none.mp4's (r24_h3.run_flowedit)")
     a = ap.parse_args()
@@ -248,12 +252,15 @@ def main():
         kw = {"inject": read(INP / p / "src.mp4"), "inject_sigma": a.inject} if a.inject > 0 else {}
         if a.zone:
             cond = none
+            if a.clock > 0:
+                kw["clock"] = a.clock
             kw["zone"] = np.unpackbits(np.load(ROOT / a.zone / f"{p}.npz")["zone"])[: T * 360 * 640].reshape(T, 360, 640).astype(bool)
         t0 = time.time()
-        if a.flowedit > 0:
+        if a.flowedit > 0 or a.ifv2v > 0:
             src = read(INP / p / "src.mp4")
             cs = np.concatenate([src[:hold], np.repeat(src[hold - 1:hold], T - hold, 0)])
-            out = RH.run_flowedit(tr, vae, emb, tags, cs, cond, src, hold, a.steps, a.seed, dev, sigma_max=a.flowedit)
+            out = RH.run_flowedit(tr, vae, emb, tags, cs, cond, src, hold, a.steps, a.seed, dev,
+                                  sigma_max=a.flowedit or a.ifv2v, fixed_noise=a.ifv2v > 0)
         else:
             out = RH.run(tr, vae, emb, tags, cond, hold, a.steps, a.seed, dev, **kw)
         np.savez_compressed(str(dst)[:-4] + ".tmp.npz", gen=out, t_e=t_e, pinned_frames=hold)

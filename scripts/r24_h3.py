@@ -39,14 +39,18 @@ def canvas(v):
 
 @torch.no_grad()
 def run(tr, vae, emb, tags, cond, n_pin_frames, steps, seed, dev, video_shift=12.0, audio_shift=3.0,
-        inject=None, inject_sigma=None, zone=None):
+        inject=None, inject_sigma=None, zone=None, clock=None):
     """cond: T x 720 x 1280 x 3. Latent rows whose pixel frames all lie in [0, n_pin_frames) are pinned to cond.
     inject (round 55b, soft source injection): T frames of the SOURCE video. Every unpinned row starts from the
     source latents noised to inject_sigma (t = 1 - sigma) instead of pure noise, and is held there (timestep
     1 - sigma, no update) during the schedule steps that are noisier than that; audio runs its full schedule.
     zone (round 58b, region pinning as in h3_edit.edit): T x h x w bool, True = generate. Tokens of unpinned rows whose
     32 px cell the zone touches in none of the row's frames are pinned to cond too, so cond must then be the full video
-    (not a frozen tail): H3 sees the cond video losslessly outside the zone and generates only inside it."""
+    (not a frozen tail): H3 sees the cond video losslessly outside the zone and generates only inside it.
+    clock (round 58d, soft dual clock after Time-to-Move; needs zone): instead of pinning the tokens outside the zone,
+    they are reset to cond noised to the CURRENT t (t * cond + (1 - t) * their own start noise) at every step whose
+    sigma = 1 - t exceeds clock, and run free below it; tokens inside the zone run free throughout. The outside thus
+    follows cond for the coarse steps and is regenerated only in the last fine steps, so it can adapt to the edit."""
     T = len(cond)
     n_pix = align_num_frames(T, 17, 5)
     idx = np.concatenate([np.arange(T), np.full(n_pix - T, T - 1)])
@@ -58,7 +62,9 @@ def run(tr, vae, emb, tags, cond, n_pin_frames, steps, seed, dev, video_shift=12
     if zone is not None:
         z = torch.from_numpy(np.asarray(zone)[idx].astype(np.float32))[:, None]
         z = F.adaptive_max_pool2d(F.interpolate(z, size=(H.CH, H.CW), mode="nearest"), (H.FH, H.FW))[:, 0] > 0
-        gen_tok = gen_tok & torch.stack([z[gr].any(0) for gr in groups]).reshape(-1)
+        inside = torch.stack([z[gr].any(0) for gr in groups]).reshape(-1)
+        anc = (gen_tok & ~inside) if clock is not None else None
+        gen_tok = gen_tok if clock is not None else gen_tok & inside
     cond_lat = encode_vae_condition(vae, canvas(cond[idx]).to(dev), H.PIXEL_MEAN, H.PIXEL_STD).to(dev)
     n_audio = audio_latent_num_frames(n_pix)
     layout = MiniMaxH3PrepareLayoutStep.build_packed_sequence(
@@ -73,6 +79,9 @@ def run(tr, vae, emb, tags, cond, n_pin_frames, steps, seed, dev, video_shift=12
     pinned = patchify_video_latents(sch.scale_noise(cond_lat, H.PIN_T, torch.randn(cond_lat.shape, generator=g, device=dev)), H.PATCH)
     rows = patchify_video_latents(torch.randn((1, 24, L, H.LH, H.LW), generator=g, device=dev), H.PATCH)
     rows[pin] = pinned[pin]
+    if clock is not None:
+        anc = anc.to(dev)
+        eps0, cpat = rows.clone(), patchify_video_latents(cond_lat, H.PATCH)
     t_inj = None
     if inject is not None:
         # snap to the first schedule point at or below the requested noise, so the Euler step that resumes the
@@ -85,6 +94,8 @@ def run(tr, vae, emb, tags, cond, n_pin_frames, steps, seed, dev, video_shift=12
     seq = pos.shape[0]
     for t, at in zip(sch.timesteps, asch.timesteps):
         hold_v = t_inj is not None and float(t) < t_inj  # injected rows wait at their noise level
+        if clock is not None and 1.0 - float(t) > clock:
+            rows[anc] = (float(t) * cpat + (1.0 - float(t)) * eps0)[anc]
         rt = torch.full((seq,), t_inj if hold_v else float(t), dtype=torch.float32, device=dev)
         rt[vid_idx[pin]] = max(float(t), H.PIN_T)
         rt[aud_idx] = float(at)
@@ -110,14 +121,18 @@ def run(tr, vae, emb, tags, cond, n_pin_frames, steps, seed, dev, video_shift=12
 
 @torch.no_grad()
 def run_flowedit(tr, vae, emb, tags, cond_src, cond_tar, src, n_pin_frames, steps, seed, dev, sigma_max=0.9,
-                 video_shift=12.0):
+                 video_shift=12.0, fixed_noise=False):
     """Round 58c: FlowEdit (Kulikov et al., inversion-free editing for flow models) on H3. The edited latent z starts
     AT the source video's latents (all of it, so the source reaches every frame without compression) and moves only
     by the difference of two velocities: target pass (pinned rows = cond_tar's prefix, e.g. the edited frames) minus
     source pass (pinned rows = cond_src's prefix, the source frames), evaluated on coupled noisy points
     zs = noise(src, t), zt = z + zs - src, for the schedule steps with sigma <= sigma_max. H3's velocity is data-ward
     (x0 = x_t + sigma v) and its Euler step is linear in v, so z <- step(v_t - v_s, t, z) = z + (sigma - sigma_next)
-    (v_t - v_s). Same text for both passes; audio held as noise (timestep of pure noise) and never stepped."""
+    (v_t - v_s). Same text for both passes; audio held as noise (timestep of pure noise) and never stepped.
+    fixed_noise (round 58d, IF-V2V arXiv 2509.21917 Alg. 1 with lambda 1): one noise draw for the whole run instead
+    of a fresh one per step. Then zt is exactly IF-V2V's target trajectory (z_tar <- z_tar + d(v_tar + v_gt - v_src),
+    v_gt = x_src - eps in H3's data-ward sign, z_src = noise(x_src, t, eps)); its flow-warped noise and beta-scaled
+    source frames in the image condition are not used (H3 has no such condition; the source enters as x_src)."""
     T = len(cond_tar)
     n_pix = align_num_frames(T, 17, 5)
     idx = np.concatenate([np.arange(T), np.full(n_pix - T, T - 1)])
@@ -155,11 +170,12 @@ def run_flowedit(tr, vae, emb, tags, cond_src, cond_tar, src, n_pin_frames, step
                   audio_indices=aud_idx, text_indices=txt_idx, return_dict=False)
         return v[0].float()
     z = x_src.clone()
+    eps = torch.randn(z.shape, generator=g, device=dev) if fixed_noise else None
     for t in sch.timesteps:
         if 1.0 - float(t) > sigma_max:
             z = sch.step(torch.zeros_like(z), t, z, return_dict=False)[0]   # advances the schedule index; z unchanged
             continue
-        zs = sch.scale_noise(x_src, t, torch.randn(z.shape, generator=g, device=dev))
+        zs = sch.scale_noise(x_src, t, eps if fixed_noise else torch.randn(z.shape, generator=g, device=dev))
         zt = z + zs - x_src
         zs[pin], zt[pin] = ps[pin], pt[pin]
         dv = vel(zt, t) - vel(zs, t)
