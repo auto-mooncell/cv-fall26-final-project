@@ -184,6 +184,8 @@ def main():
     ap.add_argument("--inject", type=float, default=0.0, help="round 55b: soft source injection at this sigma (src.mp4 of each pair)")
     ap.add_argument("--distilled", action="store_true", help="8-step DMD VDN-H3 (h3_edit.load_vdn8); pass --steps 8")
     ap.add_argument("--inp", default="", help="round 25h: another inputs dir (runs/r25/inputs3, pairs <clip>__0__cl); f3 feeding only")
+    ap.add_argument("--zone", default="", help="round 58b: dir of <pair>.npz (zone: packed bool T x 360 x 640, True = "
+                    "generate); cond becomes the full none.mp4 and tokens outside the zone are pinned to it")
     a = ap.parse_args()
     global INP, OUT
     if a.inp:
@@ -241,9 +243,12 @@ def main():
             cond = np.concatenate([none[:t_e], np.repeat(none[t_e:t_e + 1], T - t_e, 0)])
         else:  # f1 / f2: the real frames with the insert pasted up to the hold point, no freeze
             cond = np.concatenate([none[:hold], np.repeat(none[hold - 1:hold], T - hold, 0)])
+        kw = {"inject": read(INP / p / "src.mp4"), "inject_sigma": a.inject} if a.inject > 0 else {}
+        if a.zone:
+            cond = none
+            kw["zone"] = np.unpackbits(np.load(ROOT / a.zone / f"{p}.npz")["zone"])[: T * 360 * 640].reshape(T, 360, 640).astype(bool)
         t0 = time.time()
-        out = RH.run(tr, vae, emb, tags, cond, hold, a.steps, a.seed, dev,
-                     **({"inject": read(INP / p / "src.mp4"), "inject_sigma": a.inject} if a.inject > 0 else {}))
+        out = RH.run(tr, vae, emb, tags, cond, hold, a.steps, a.seed, dev, **kw)
         np.savez_compressed(str(dst)[:-4] + ".tmp.npz", gen=out, t_e=t_e, pinned_frames=hold)
         Path(str(dst)[:-4] + ".tmp.npz").rename(dst)
         print(p, arm, f"T {T} t_e {t_e} pinned {hold}", f"{time.time() - t0:.0f} s", flush=True)

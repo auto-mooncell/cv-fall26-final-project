@@ -39,11 +39,14 @@ def canvas(v):
 
 @torch.no_grad()
 def run(tr, vae, emb, tags, cond, n_pin_frames, steps, seed, dev, video_shift=12.0, audio_shift=3.0,
-        inject=None, inject_sigma=None):
+        inject=None, inject_sigma=None, zone=None):
     """cond: T x 720 x 1280 x 3. Latent rows whose pixel frames all lie in [0, n_pin_frames) are pinned to cond.
     inject (round 55b, soft source injection): T frames of the SOURCE video. Every unpinned row starts from the
     source latents noised to inject_sigma (t = 1 - sigma) instead of pure noise, and is held there (timestep
-    1 - sigma, no update) during the schedule steps that are noisier than that; audio runs its full schedule."""
+    1 - sigma, no update) during the schedule steps that are noisier than that; audio runs its full schedule.
+    zone (round 58b, region pinning as in h3_edit.edit): T x h x w bool, True = generate. Tokens of unpinned rows whose
+    32 px cell the zone touches in none of the row's frames are pinned to cond too, so cond must then be the full video
+    (not a frozen tail): H3 sees the cond video losslessly outside the zone and generates only inside it."""
     T = len(cond)
     n_pix = align_num_frames(T, 17, 5)
     idx = np.concatenate([np.arange(T), np.full(n_pix - T, T - 1)])
@@ -52,6 +55,10 @@ def run(tr, vae, emb, tags, cond, n_pin_frames, steps, seed, dev, video_shift=12
     assert len(groups) == L
     pin_lat = torch.tensor([max(g) < n_pin_frames for g in groups])
     gen_tok = (~pin_lat)[:, None].expand(L, H.FH * H.FW).reshape(-1)
+    if zone is not None:
+        z = torch.from_numpy(np.asarray(zone)[idx].astype(np.float32))[:, None]
+        z = F.adaptive_max_pool2d(F.interpolate(z, size=(H.CH, H.CW), mode="nearest"), (H.FH, H.FW))[:, 0] > 0
+        gen_tok = gen_tok & torch.stack([z[gr].any(0) for gr in groups]).reshape(-1)
     cond_lat = encode_vae_condition(vae, canvas(cond[idx]).to(dev), H.PIXEL_MEAN, H.PIXEL_STD).to(dev)
     n_audio = audio_latent_num_frames(n_pix)
     layout = MiniMaxH3PrepareLayoutStep.build_packed_sequence(
