@@ -275,7 +275,7 @@ def predict(inputs: dict, t_e: int, T: int, e_rest: float | None = None, substep
     ins_static = bool(inputs[INS].get("static", False))
     discs = inputs[INS].get("discs") or []
     # a static multi-disc obstacle (plank, stroke) is one static body per disc; otherwise one disc
-    if op in ("delete", "force"):
+    if op in ("delete", "force", "set"):
         ins_bodies = []
     else:
         ins_bodies = [f"{INS}#{k}" for k in range(len(discs))] if ins_static and len(discs) > 1 else [INS]
@@ -297,6 +297,38 @@ def predict(inputs: dict, t_e: int, T: int, e_rest: float | None = None, substep
         free[k] = True
         static[k] = ins_static
     mass = {k: 1.0 for k in names}
+    # round 60: op "set" (PCVE parameter edits) -- mass / restitution / friction / initial_velocity of one target
+    dk, e_obj, resim, launch, bounced = {}, {}, set(), {}, set()
+    tg = inputs[INS].get("target") if op == "set" else None
+    for k_ in ([tg] if isinstance(tg, str) else list(tg or [])):
+        if k_ not in src:
+            continue
+        prop, fac = inputs[INS]["prop"], float(inputs[INS]["factor"])
+        # the body's own launch speed and free-flight decay, from the raw track up to its first velocity jump
+        # (a smoothed track under-reads the launch at the clip edge; decay measured after a bounce over-brakes)
+        disp = np.diff(raw[k_], axis=0)
+        sp = np.linalg.norm(disp, axis=1)
+        mv = np.nonzero(sp[t_e:] > 0.5)[0]
+        t0 = t_e + int(mv[0]) if len(mv) else t_e
+        dv = np.linalg.norm(np.diff(disp, axis=0), axis=1)
+        jumps = np.nonzero(dv[t0 + 1:] > max(1.5, 0.25 * float(np.median(sp[t0:t0 + 4])) if t0 + 4 <= len(sp) else 1.5))[0]
+        t1 = t0 + 1 + int(jumps[0]) if len(jumps) else len(sp)
+        seg = sp[t0:t1]
+        rr = seg[1:] / np.maximum(seg[:-1], 1e-6)
+        rr = rr[(seg[:-1] > 2.0) & (rr > 0.8) & (rr < 1.05)]
+        own = float(np.clip(np.median(rr), 0.85, 1.0)) if len(rr) >= 3 else d
+        resim.add(k_)
+        if prop == "mass":
+            mass[k_] = fac
+        elif prop == "restitution":
+            e_obj[k_] = fac
+        elif prop == "friction":
+            dk[k_] = float(np.clip(1.0 - (1.0 - own) * fac, 0.3, 1.0))
+        elif prop == "initial_velocity":
+            dk[k_] = own
+        if prop in ("initial_velocity", "friction") and len(mv) and mv[0] <= 6:  # moving from the edit frame on
+            v0 = np.median(disp[t0:min(t0 + 4, max(t1, t0 + 1))], axis=0)
+            launch[k_] = (t0, v0 * (fac if prop == "initial_velocity" else 1.0))
     out = {k: np.full((T, 2), np.nan, np.float32) for k in names}
     for k in src:
         out[k][:t_e] = raw[k][:t_e]
@@ -310,6 +342,8 @@ def predict(inputs: dict, t_e: int, T: int, e_rest: float | None = None, substep
         vel[k] = vsrc[k][t_e] + np.asarray(inputs[INS]["force"], np.float64)
     for t in range(t_e, T):
         def cut(n, te_, partner):  # the push n received from partner at te_ no longer happens
+            if n in resim or partner in resim:  # round 60: contacts of an edited body are re-simulated
+                return True
             if free.get(partner, False):
                 return True
             # Newton's cradle: a partner that barely moved passed on a push it got itself within +-4 frames;
@@ -331,6 +365,12 @@ def predict(inputs: dict, t_e: int, T: int, e_rest: float | None = None, substep
                             vel[n] = np.median(vsrc[n][max(te_ - 8, 0):max(te_ - 2, 1)], axis=0).copy()
                             changed = True
                             break
+        for k_, (tl, vl) in list(launch.items()):  # round 60: the edited body is launched free
+            if t == tl:
+                free[k_] = True
+                pos[k_] = raw[k_][t].copy()
+                vel[k_] = np.asarray(vl, np.float64).copy()
+                launch.pop(k_)
         for n in names:  # record the state at frame t, then integrate to t + 1
             if n in gone:
                 continue
@@ -353,12 +393,14 @@ def predict(inputs: dict, t_e: int, T: int, e_rest: float | None = None, substep
                     if sc is not None and n in sc["falling"]:
                         vel[n] = vel[n] + np.array([0.0, 0.5 * radii.get(n, 10.0) / substeps])
                         continue
-                    vel[n] = vel[n] * d ** (1 / substeps)
+                    vel[n] = vel[n] * (dk.get(n, d) if n not in bounced else d) ** (1 / substeps)
                     for p_w, n_w, e_w in walls:  # bounce off cushions seen in the source
                         depth = float(np.dot(pos[n] - p_w, n_w))
                         if depth < 0 and float(np.dot(vel[n], n_w)) < 0:
                             pos[n] = pos[n] - depth * n_w
-                            vel[n] = vel[n] - (1 + e_w) * float(np.dot(vel[n], n_w)) * n_w
+                            e_n = float(np.clip(e_w * e_obj.get(n, 1.0), 0.0, 1.0))
+                            bounced.add(n)  # round 60: after a bounce the body brakes like the scene, not its launch
+                            vel[n] = vel[n] - (1 + e_n) * float(np.dot(vel[n], n_w)) * n_w
                     if sc is not None:
                         _scene_step(sc, n, pos, vel, radii.get(n, 10.0), substeps)
             for i, a_ in enumerate(names):
@@ -376,7 +418,9 @@ def predict(inputs: dict, t_e: int, T: int, e_rest: float | None = None, substep
                     mb = np.inf if static[b_] else mass[b_]
                     inv = (0 if np.isinf(ma) else 1 / ma) + (0 if np.isinf(mb) else 1 / mb)
                     if rel < 0 and inv > 0:
-                        j = -(1 + e_rest) * rel / inv
+                        e_ab = float(np.clip(e_rest * e_obj.get(a_, 1.0) * e_obj.get(b_, 1.0), 0.0, 1.0))
+                        bounced.update((a_, b_))
+                        j = -(1 + e_ab) * rel / inv
                         if not np.isinf(ma):
                             vel[a_] = vel[a_] - j / ma * nrm
                         if not np.isinf(mb):
