@@ -140,18 +140,30 @@ def zone_of(S, V, t_e, poly):
     for t in range(t_e, T):
         a = cv2.GaussianBlur(S[t].astype(np.float32), (0, 0), 1.5)
         b = cv2.GaussianBlur(V[t].astype(np.float32), (0, 0), 1.5)
-        d = (np.abs(a - b).max(-1) > 28).astype(np.uint8)
+        d = (np.abs(a - b).max(-1) > 20).astype(np.uint8)
         m[t] = cv2.morphologyEx(d, cv2.MORPH_OPEN, k) > 0
-    u = np.zeros_like(m)
+    # amendment after the pilots (2026-11-13): the per-frame zone missed the source's soft shadows and objects whose
+    # colour is close to the background (brick dominoes on the wood floor), so the source's moving objects survived
+    # as faint remnants in C and S. Now one static zone for all frames >= t_e (as round 55c's box): everything that
+    # moves in S or in V after t_e (blurred frame-to-frame change > 12), every V-vs-S difference (> 20), and the
+    # edited object's polygons, dilated 12 px at 360p.
+    st = m.any(0)
+    for X in (S, V):
+        prev = cv2.GaussianBlur(X[t_e].astype(np.float32), (0, 0), 1.5)
+        for t in range(t_e + 1, T):
+            cur = cv2.GaussianBlur(X[t].astype(np.float32), (0, 0), 1.5)
+            d = (np.abs(cur - prev).max(-1) > 12).astype(np.uint8)
+            st |= cv2.morphologyEx(d, cv2.MORPH_OPEN, k) > 0
+            prev = cur
     for t in range(t_e, T):
-        u[t] = m[max(t_e, t - 3):t + 4].any(0)
         if poly[t] is not None:
             pm = np.zeros((360, 640), np.uint8)
             cv2.fillPoly(pm, [poly[t]], 1)
-            u[t] |= pm > 0
+            st |= pm > 0
     kd = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (25, 25))
-    for t in range(t_e, T):
-        u[t] = cv2.dilate(u[t].astype(np.uint8), kd) > 0
+    st = cv2.dilate(st.astype(np.uint8), kd) > 0
+    u = np.zeros_like(m)
+    u[t_e:] = st
     return u
 
 
@@ -266,6 +278,199 @@ def evalgrid(ids):
         print("evalgrid", i, flush=True)
 
 
+def eval_load(i):
+    e = O / "eval" / i
+    v = {a: read(e / f"{a}.mp4")[0] for a in ("S",) + ARMS}
+    f = np.load(e / "zone_e.npz")
+    z = np.unpackbits(f["zone"])[: int(np.prod(f["shape"]))].reshape(f["shape"]).astype(bool)
+    return v, z
+
+
+def metrics(ids):
+    import cv2
+    import torch
+    lp = None
+    try:
+        import lpips
+        lp = lpips.LPIPS(net="alex", verbose=False).eval()
+    except Exception as x:  # noqa: BLE001
+        print("no lpips", x, flush=True)
+    res = {}
+    for i in ids:
+        m = json.load(open(O / "inputs" / i / "meta.json"))
+        v, z = eval_load(i)
+        S, t_e, T = v["S"].astype(np.float32), m["t_e"], len(v["S"])
+        h, w = S.shape[1:3]
+        sg = 1.5 * w / 640
+        ts = range(t_e, T)
+        bS = [cv2.GaussianBlur(S[t], (0, 0), sg) for t in range(T)]
+        k3 = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
+
+        def cmask(X, t):
+            d = np.abs(cv2.GaussianBlur(X[t].astype(np.float32), (0, 0), sg) - bS[t]).max(-1) > 28
+            return (cv2.morphologyEx(d.astype(np.uint8), cv2.MORPH_OPEN, k3) > 0) & z[t]
+
+        def lapvar(X, t):
+            g = cv2.cvtColor(X[t].astype(np.uint8), cv2.COLOR_RGB2GRAY)
+            return float(cv2.Laplacian(g, cv2.CV_32F, ksize=3)[z[t]].var())
+
+        mv = {t: cmask(v["V"], t) for t in ts}
+        r = {}
+        for a in ("S",) + ARMS:
+            X = v[a].astype(np.float32)
+            out = ~z[t_e:]
+            mse = float(((X[t_e:] - S[t_e:]) ** 2).mean(-1)[out].mean()) if a != "S" else 0.0
+            st = {"psnr_out": round(10 * np.log10(255 ** 2 / max(mse, 1e-6)), 2) if a != "S" else None}
+            fr = [t for t in ts if z[t].sum() > 50]
+            st["sharp_zone"] = round(float(np.mean([lapvar(X, t) for t in fr])), 1)
+            fl = [float(np.abs(X[t + 1] - 2 * X[t] + X[t - 1]).mean(-1)[z[t]].mean()) for t in range(max(t_e, 1), T - 1) if z[t].sum() > 50]
+            st["flicker_zone"] = round(float(np.mean(fl)), 3)
+            if a not in ("S",):
+                ious, cds = [], []
+                for t in ts:
+                    if mv[t].sum() < 50:
+                        continue
+                    mx = cmask(v[a], t)
+                    ious.append((mx & mv[t]).sum() / max(1, (mx | mv[t]).sum()))
+                    if mx.sum() >= 20:
+                        ya, xa = np.nonzero(mx)
+                        yb, xb = np.nonzero(mv[t])
+                        cds.append(100 * np.hypot(ya.mean() - yb.mean(), xa.mean() - xb.mean()) / w)
+                    else:
+                        cds.append(100.0)
+                st["motion_iou_med"] = round(float(np.median(ious)), 3) if ious else None
+                st["motion_cdist_pct_med"] = round(float(np.median(cds)), 2) if cds else None
+            if lp is not None and a != "S":
+                with torch.no_grad():
+                    sel = list(range(t_e, T, 4))
+                    Xf = X[sel].copy()
+                    Xf[z[sel]] = S[sel][z[sel]]
+                    tx = lambda u: torch.from_numpy(u).permute(0, 3, 1, 2) / 127.5 - 1  # noqa: E731
+                    st["lpips_out"] = round(float(lp(tx(Xf), tx(S[sel])).mean()), 4)
+            r[a] = st
+        res[i] = r
+        print(i, json.dumps(r), flush=True)
+    json.dump(res, open(O / "metrics.json", "w"), indent=1)
+
+
+def sheets(ids):
+    import hashlib
+    from PIL import Image, ImageDraw
+    rng = np.random.default_rng(6666)
+    order = list(rng.permutation(len(ids)))
+    key = {}
+    (O / "blind").mkdir(parents=True, exist_ok=True)
+    for n, j in enumerate(order, 1):
+        i = ids[j]
+        m = json.load(open(O / "inputs" / i / "meta.json"))
+        v, z = eval_load(i)
+        T, t_e = len(v["S"]), m["t_e"]
+        h, w = v["S"].shape[1:3]
+        perm = rng.permutation(len(ARMS))
+        lab = {"ABCD"[k]: ARMS[p] for k, p in enumerate(perm)}
+        key[f"{n:02d}"] = {"id": i, **lab}
+        ys, xs = np.nonzero(z[t_e:].any(0))
+        y0, y1, x0, x1 = ys.min(), ys.max(), xs.min(), xs.max()
+        cw, chh = (x1 - x0) * 1.3, (y1 - y0) * 1.3
+        cw = max(cw, chh * 16 / 9, 0.3 * w)
+        chh = cw * 9 / 16
+        cw, chh = min(cw, w), min(chh, h)
+        cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+        X0 = int(np.clip(cx - cw / 2, 0, w - cw))
+        Y0 = int(np.clip(cy - chh / 2, 0, h - chh))
+        box = (X0, Y0, X0 + int(cw), Y0 + int(chh))
+        for kind, tsel, tw in (("crop", np.linspace(t_e, T - 1, 6).round().astype(int), 256),
+                               ("full", np.linspace(t_e, T - 1, 4).round().astype(int)[1:], 512)):
+            th = tw * 9 // 16
+            im = Image.new("RGB", (24 + tw * len(tsel), 18 + 4 * (th + 4)), "black")
+            d = ImageDraw.Draw(im)
+            d.text((4, 3), f"sheet {n:02d} {kind}  frames {[int(t) for t in tsel]}  (T {T}, edit frame {t_e})", fill="white")
+            for r_, L in enumerate("ABCD"):
+                y = 18 + r_ * (th + 4)
+                d.text((6, y + th // 2 - 6), L, fill="yellow")
+                for c_, t in enumerate(tsel):
+                    f = Image.fromarray(v[lab[L]][t])
+                    f = f.crop(box) if kind == "crop" else f
+                    im.paste(f.resize((tw, th), Image.LANCZOS), (24 + c_ * tw, y))
+            im.save(O / "blind" / f"{n:02d}_{kind}.jpg", quality=92)
+        print("sheet", n, flush=True)
+    kp = O / "blind" / "key.json"
+    json.dump(key, open(kp, "w"), indent=1)
+    hs = hashlib.sha256(kp.read_bytes()).hexdigest()
+    (O / "blind" / "key.sha256").write_text(hs + "  key.json\n")
+    print("key sha256", hs)
+
+
+def pilotstrip(ids):
+    """unblinded, labelled strips (pipeline check; pilots only): rows S / V / C / S85 / S95, zone crop at 6 times"""
+    from PIL import Image, ImageDraw
+    for i in ids:
+        m = json.load(open(O / "inputs" / i / "meta.json"))
+        v, z = eval_load(i)
+        T, t_e = len(v["S"]), m["t_e"]
+        h, w = v["S"].shape[1:3]
+        ys, xs = np.nonzero(z[t_e:].any(0))
+        box = (max(0, xs.min() - 20), max(0, ys.min() - 20), min(w, xs.max() + 20), min(h, ys.max() + 20))
+        tsel = np.linspace(t_e, T - 1, 6).round().astype(int)
+        tw = 256
+        th = int(tw * (box[3] - box[1]) / (box[2] - box[0]))
+        rows = ("S",) + ARMS
+        im = Image.new("RGB", (40 + tw * 6, 18 + len(rows) * (th + 4)), "black")
+        d = ImageDraw.Draw(im)
+        d.text((4, 3), f"{i} frames {[int(t) for t in tsel]}", fill="white")
+        for r_, a in enumerate(rows):
+            y = 18 + r_ * (th + 4)
+            d.text((4, y + th // 2 - 6), a, fill="yellow")
+            for c_, t in enumerate(tsel):
+                im.paste(Image.fromarray(v[a][t]).crop(box).resize((tw, th), Image.LANCZOS), (40 + c_ * tw, y))
+        (O / "inspect").mkdir(parents=True, exist_ok=True)
+        im.save(O / "inspect" / f"strip_{i}.jpg", quality=92)
+        print("strip", i, flush=True)
+
+
+def unblind():
+    from scipy.stats import binomtest
+    key = json.load(open(O / "blind" / "key.json"))
+    met = json.load(open(O / "metrics.json"))
+    lab = {}
+    for ln in open(O / "labels66.txt"):
+        ln = ln.split("#")[0].strip()
+        if not ln:
+            continue
+        n, L, rank, mot, art = (ln.split() + ["none"])[:5]
+        arm = key[n][L]
+        lab.setdefault(key[n]["id"], {})[arm] = {"rank": float(rank), "mot": mot, "art": art.split(",")}
+    out = {"per_clip": lab, "pairs": {}, "arms": {}}
+    assert len(lab) == len(key) and all(len(x) == 4 for x in lab.values()), "incomplete labels"
+    for a in ARMS:
+        arts = {}
+        for x in lab.values():
+            for t in x[a]["art"]:
+                arts[t] = arts.get(t, 0) + 1
+        dev = sum(x[a]["mot"] == "dev" and x["V"]["mot"] != "dev" for x in lab.values())
+        ious = [met[i][a]["motion_iou_med"] for i in lab if met[i][a].get("motion_iou_med") is not None]
+        out["arms"][a] = {"mean_rank": round(float(np.mean([x[a]["rank"] for x in lab.values()])), 2), "artifacts": arts,
+                          "motion_dev_not_V": dev, "motion_iou_median": round(float(np.median(ious)), 3) if ious else None}
+    for a, b in (("S85", "V"), ("S95", "V"), ("C", "V"), ("S85", "C"), ("S95", "C"), ("S95", "S85")):
+        wv = sum(x[a]["rank"] < x[b]["rank"] for x in lab.values())
+        lv = sum(x[a]["rank"] > x[b]["rank"] for x in lab.values())
+        tv = len(lab) - wv - lv
+        p = binomtest(wv, wv + lv, 0.5).pvalue if wv + lv else 1.0
+        out["pairs"][f"{a}_vs_{b}"] = {"wins": wv, "losses": lv, "ties": tv, "net": wv - lv, "sign_p": round(float(p), 4)}
+    for a in ("S85", "S95"):
+        A, P = out["arms"][a], out["pairs"][f"{a}_vs_V"]
+        follows = A["motion_dev_not_V"] <= 4 and (A["motion_iou_median"] or 0) >= 0.5
+        verdict = ("ours cleaner" if follows and P["net"] >= 6 and P["sign_p"] < 0.05 else
+                   "VPE cleaner" if -P["net"] >= 6 and P["sign_p"] < 0.05 else "no clear difference")
+        attr = out["pairs"][f"{a}_vs_C"]["net"]
+        out[f"rule_{a}"] = {"follows_motion": follows, "verdict": verdict, "net_vs_C": attr,
+                            "gain_from_rerender": verdict == "ours cleaner" and attr >= 4}
+    P = out["pairs"]["C_vs_V"]
+    out["rule_C"] = "C cleaner" if P["net"] >= 6 and P["sign_p"] < 0.05 else "VPE cleaner" if -P["net"] >= 6 and P["sign_p"] < 0.05 else "no clear difference"
+    json.dump(out, open(O / "labels66_unblind.json", "w"), indent=1)
+    print(json.dumps({k: v for k, v in out.items() if k != "per_clip"}, indent=1))
+
+
 if __name__ == "__main__":
     cmd = sys.argv[1]
     args = sys.argv[2:]
@@ -275,6 +480,14 @@ if __name__ == "__main__":
         zonesheet(args or [x[0] for x in PILOT])
     elif cmd == "evalgrid":
         evalgrid(args or [x[0] for x in MAIN])
+    elif cmd == "metrics":
+        metrics(args or [x[0] for x in MAIN])
+    elif cmd == "sheets":
+        sheets(args or [x[0] for x in MAIN])
+    elif cmd == "unblind":
+        unblind()
+    elif cmd == "pilotstrip":
+        pilotstrip(args or [x[0] for x in PILOT])
     elif cmd == "captions":
         for i, it in ITEMS.items():
             print(i, "|", caption(it))
