@@ -114,24 +114,26 @@ class Scene:
                     "v0": np.array(x[k + 3:k + 5]) if b in self.launch else None}
         return P
 
-    def sim(self, P):
+    def sim(self, P, removed=()):
         import pymunk
         sp = pymunk.Space()
         sp.collision_slop = 0.01
         bod = {}
         for b in self.b:
+            if b in removed:  # round 68 DELETE: the target never exists in the edited clip (applies from t_e)
+                continue
             body = pymunk.Body(P[b]["m"], float("inf"))
             body.position = tuple((self.xy[b][self.t_e] * U).tolist())
             c = pymunk.Circle(body, self.rw[b] * U)
             c.elasticity, c.friction = P[b]["e"], 0.0
             sp.add(body, c)
             bod[b] = body
-        out = {b: np.full((self.T, 2), np.nan) for b in self.b}
-        for b in self.b:
+        out = {b: np.full((self.T, 2), np.nan) for b in self.b if b in bod}
+        for b in out:
             out[b][self.t_e] = self.xy[b][self.t_e]
         dt = 1.0 / FPS / SUB
         for t in range(self.t_e, self.T - 1):
-            for b in self.b:
+            for b in bod:
                 if b in self.launch and self.launch[b][0] > t:  # held until its scripted launch
                     bod[b].position = tuple((self.xy[b][t] * U).tolist())
                     bod[b].velocity = (0.0, 0.0)
@@ -139,12 +141,12 @@ class Scene:
                     bod[b].velocity = tuple((P[b]["v0"] * U).tolist())
             for _ in range(SUB):
                 sp.step(dt)
-                for b in self.b:
+                for b in bod:
                     v = np.array(bod[b].velocity)
                     s = np.linalg.norm(v)
                     if s > 0:
                         bod[b].velocity = tuple((v * max(0.0, 1 - P[b]["decel"] * U * dt / s)).tolist())
-            for b in self.b:
+            for b in bod:
                 out[b][t + 1] = np.array(bod[b].position) / U
         return out
 
@@ -223,6 +225,84 @@ def item(args):
         return i, {"scene": e["scene"], "error": repr(ex)[:300], "tb": traceback.format_exc()[-800:]}
 
 
+def item_del(args):
+    """Round 68: DELETE with the calibrated engine. Fit on the source exactly as E3 (all bodies), then simulate with the
+    oracle target removed from t_e. ED3 = that simulation; ED3d = source + (simulation without target - calibrated replay).
+    Labels = projected GT edit centres of the remaining bodies (A2 space; the target is not scored)."""
+    i, e = args
+    try:
+        a = a3_inputs(i, e)
+        t_e, T, Ps = a["t_e"], a["T"], a["Ps"]
+        xy = {b: v["p"][:T, :2] for b, v in Ps.items()}
+        sc = Scene(xy, a["rw"], t_e, T)
+        x, l1, l0 = fit(sc)
+        P = sc.params(x)
+        rep = sc.sim(P)
+        ed = sc.sim(P, removed=set(a["tg"]))
+
+        def proj(pr):
+            o = {}
+            for b, q in pr.items():
+                z = Ps[b]["p"][:T, 2].copy()
+                z = np.where(np.isnan(z), np.nanmedian(z) if (~np.isnan(z)).any() else 0.0, z)
+                p3 = np.concatenate([q, z[:, None]], 1)
+                o[b] = np.where(np.isnan(q[:, :1]), np.nan, r61.project(np.nan_to_num(p3), a["w2c"][:T], a["f"], a["W"], a["H"])[0])
+            return o
+        noedit = {b: u[0] for b, u in a["uvs"].items()}
+        src = {b: xy[b] for b in sc.b}
+        ped, prep = proj(ed), proj(rep)
+        e3d = proj(r61.dlt(src, ed, rep))
+        for d in (ped, prep, e3d):
+            for b in d:
+                d[b][:t_e] = noedit[b][:t_e]
+        lab = a["lab"]
+        srcl = {b: noedit[b] for b in lab}
+        return i, {"scene": e["scene"], "target": a["tg"], "ED3": r61.tpes(ped, noedit, lab, t_e, T),
+                   "ED3d": r61.tpes(e3d, noedit, lab, t_e, T), "replay_err_px": round(r61.score(prep, srcl, t_e, T) * 1280, 1),
+                   "edit_px": round(r61.score(noedit, lab, t_e, T) * 1280, 1), "fit_cm": [round(l0 * 100, 2), round(l1 * 100, 2)],
+                   "launch": sorted(sc.launch)}
+    except Exception as ex:  # noqa: BLE001
+        import traceback
+        return i, {"scene": e["scene"], "error": repr(ex)[:300], "tb": traceback.format_exc()[-800:]}
+
+
+def rundel():
+    O68 = R / "runs/r68"
+    O68.mkdir(parents=True, exist_ok=True)
+    only = sys.argv[2:]
+    items = [(i, e) for i, e in r60.manifest().items() if e["edit_kind"] == "DELETE" and (not only or i in only)]
+    rows = {}
+    with Pool(int(__import__("os").environ.get("NPROC", "16"))) as pool:
+        for i, r in pool.imap_unordered(item_del, items):
+            rows[i] = r
+            print(i, {k: v for k, v in r.items() if k != "tb"}, flush=True)
+    if only:
+        return
+    json.dump(rows, open(O68 / "engine_delete.json", "w"), indent=1)
+    lad = json.load(open(R / "runs/r61/ladder.json"))
+    rng = np.random.default_rng(68)
+    res = {"errors": sorted(i for i, r in rows.items() if "error" in r)}
+    for sub, sel in (("all", lambda i: True), ("planar", lambda i: not lad.get(i, {}).get("vertical")),
+                     ("vertical", lambda i: bool(lad.get(i, {}).get("vertical")))):
+        ids = [i for i, r in rows.items() if r.get("ED3d") is not None and r.get("ED3") is not None and sel(i)]
+        if not ids:
+            continue
+        res[sub] = {"n": len(ids), "ED3": round(float(np.mean([rows[i]["ED3"] for i in ids])), 3),
+                    "ED3d": round(float(np.mean([rows[i]["ED3d"] for i in ids])), 3)}
+        for a_ in ("A0", "A2", "A3"):
+            v = [lad[i][a_] for i in ids if lad.get(i, {}).get(a_) is not None]
+            if v:
+                res[sub][a_] = round(float(np.mean(v)), 3)
+        res[f"{sub}_ED3d"] = r61.boot([rows[i]["ED3d"] for i in ids], rng)
+        res[f"{sub}_ED3"] = r61.boot([rows[i]["ED3"] for i in ids], rng)
+    ok = [r for r in rows.values() if "error" not in r and r.get("edit_px")]
+    res["replay"] = {"n": len(ok), "replay_err_px_median": float(np.median([r["replay_err_px"] for r in ok])),
+                     "edit_px_median": float(np.median([r["edit_px"] for r in ok]))}
+    for k, v in res.items():
+        print(k, v, flush=True)
+    json.dump(res, open(O68 / "s68.json", "w"), indent=1)
+
+
 def run():
     O.mkdir(parents=True, exist_ok=True)
     only = sys.argv[2:]
@@ -275,4 +355,4 @@ def summary(rows=None):
 
 
 if __name__ == "__main__":
-    {"run": run, "summary": summary}[sys.argv[1]]()
+    {"run": run, "summary": summary, "rundel": rundel}[sys.argv[1]]()
