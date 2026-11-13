@@ -14,6 +14,8 @@ O = R / "runs/r69/judge"
 FAM = {"cons": ["r49", "r50", "r50b", "r51", "r53", "r53b", "r56", "r57", "r59", "r64"],
        "app": ["r52b", "r58", "r58B", "r58C", "r58E", "r58F", "r58G"]}
 RUN = sys.argv[1] if len(sys.argv) > 1 else "g"
+SUF = "_v2" if __import__("os").environ.get("R69_V2") == "1" else ""
+RAWD = __import__("os").environ.get("R69_RAW", "raw" + SUF)   # raw (v1) | raw_v2 | raw_r2 (second blind rater)
 LEN = {"c": 1, "s": 1, "w": 0}
 STR = {"c": 1, "s": 0, "w": 0}
 
@@ -61,11 +63,11 @@ def agree(rows, ci=False):
 
 def load():
     clips, jl = [], {}
-    for p in sorted((O / "clips").glob("*.json")):
+    for p in sorted((O / ("clips" + SUF)).glob("*.json")):
         clips += json.load(open(p))
     for run in ("g", "t1", "t2"):
         for c in clips:
-            f = O / "raw" / run / c["set"] / f"{c['id']}.json"
+            f = O / RAWD / run / c["set"] / f"{c['id']}.json"
             if f.exists():
                 jl[(run, c["set"], c["id"])] = json.load(open(f))["label"]
     return clips, jl
@@ -219,7 +221,7 @@ def main():
     res["arms"] = {k: {"n": v[0], "human_len": v[1], "judge_len": v[2]} for k, v in sorted(arms.items())}
     dh, dj = decisions(hum, clips), decisions({k: v for k, v in jud.items() if v}, clips)
     res["decisions"] = {"human": dh, "judge": dj, "flips": flips(dh, dj)}
-    json.dump(res, open(O / f"score_{RUN}.json", "w"), indent=1)
+    json.dump(res, open(O / f"score_{RAWD}_{RUN}.json", "w"), indent=1)
     print("missing", len(missing))
     for st, a in res["sets"].items():
         print(f"{st:5s} n {a['n']:4d} raw {a['raw']:.2f} k3 {a['k3']:.2f} klen {a['k_len']:.2f} kstr {a['k_str']:.2f} "
