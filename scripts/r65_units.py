@@ -103,7 +103,10 @@ def gen():
         frac = min(0.9, float(os.environ["VLLM_GB"]) / (torch.cuda.get_device_properties(0).total_memory / 1e9))
     llm = LLM(MODEL, max_model_len=32768, limit_mm_per_prompt={"image": V.NF, "video": 0}, gpu_memory_utilization=frac, seed=0)
     ids = sorted(p.stem for p in (O / "inputs").glob("*.json"))[shard::nsh]
-    jobs = [(s, i) for s in SEEDS for i in ids if not (O / "raw" / f"s{s}" / f"{i}.json").exists()]
+    def done(s, i):  # a finished output has a closed ```json block; truncated ones (hit max_tokens) are regenerated
+        f = O / "raw" / f"s{s}" / f"{i}.json"
+        return f.exists() and re.search(r"```json\s*\{.*?\}\s*```", json.load(open(f))["text"], re.S) is not None
+    jobs = [(s, i) for s in SEEDS for i in ids if not done(s, i)]
     print("jobs", len(jobs), flush=True)
     for b0 in range(0, len(jobs), 64):
         chunk = jobs[b0:b0 + 64]
@@ -117,7 +120,7 @@ def gen():
             content.append({"type": "text", "text": m["text"]})
             txt = proc.apply_chat_template([{"role": "user", "content": content}], tokenize=False, add_generation_prompt=True)
             reqs.append({"prompt": txt, "multi_modal_data": {"image": [Image.fromarray(im) for im in frames]}})
-            sps.append(SamplingParams(temperature=0.7, top_p=0.9, max_tokens=3000, seed=1000 * s + zlib.crc32(i.encode()) % 997))
+            sps.append(SamplingParams(temperature=0.7, top_p=0.9, max_tokens=8192, seed=1000 * s + zlib.crc32(i.encode()) % 997))
         outs = llm.generate(reqs, sps)
         for (s, i), o in zip(chunk, outs):
             d = O / "raw" / f"s{s}"
