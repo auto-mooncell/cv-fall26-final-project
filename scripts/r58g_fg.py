@@ -82,9 +82,8 @@ def seg():
     from transformers import AutoModel, AutoProcessor
     pred = SAM2ImagePredictor(build_sam2("configs/sam2.1/sam2.1_hiera_l.yaml",
                                          str(R / "weights/sam2.1/sam2.1_hiera_large.pt"), device="cuda"))
-    cd = os.path.expanduser("~/.cache/huggingface/hub")
-    sp = AutoProcessor.from_pretrained(SIGLIP, cache_dir=cd)
-    sm = AutoModel.from_pretrained(SIGLIP, cache_dir=cd, torch_dtype=torch.float16).cuda().eval()
+    sp = AutoProcessor.from_pretrained(SIGLIP)          # HF_HOME=/path/to/.huggingface
+    sm = AutoModel.from_pretrained(SIGLIP, torch_dtype=torch.float16).cuda().eval()
     texts = [f"a photo of {t}" for t in POS + NEG]
     (O / "fg").mkdir(parents=True, exist_ok=True)
     (O / "fg_verify").mkdir(parents=True, exist_ok=True)
