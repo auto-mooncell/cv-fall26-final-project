@@ -238,7 +238,7 @@ def genv():
     if os.environ.get("VLLM_GB"):  # pool guest: cap at a fixed number of GB on whatever GPU it lands on
         import torch
         frac = min(0.9, float(os.environ["VLLM_GB"]) / (torch.cuda.get_device_properties(0).total_memory / 1e9))
-    llm = LLM(MODEL, max_model_len=32768, limit_mm_per_prompt={"image": NF}, gpu_memory_utilization=frac, seed=0)
+    llm = LLM(MODEL, max_model_len=32768, limit_mm_per_prompt={"image": NF, "video": 0}, gpu_memory_utilization=frac, seed=0)
     jobs = []
     for arm in ARMS:
         ids = sorted(p.stem for p in (O / "inputs" / INP[arm]).glob("*.json"))
