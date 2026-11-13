@@ -71,6 +71,8 @@ def gt3d(case_dir):
             elif isinstance(v, list) and v and isinstance(v[0], dict) and "matrix_world" in v[0]:
                 grp = meta.get(k) if isinstance(meta.get(k), list) else None
                 for i, b in enumerate(v):
+                    if "matrix_world" not in b:  # removed body (DELETE edits)
+                        continue
                     n = (grp[i].get("object_name") if grp and i < len(grp) else None) or f"{k}_{i}"
                     bodies.append((n, b["matrix_world"], b.get("present", True) and b.get("active", True), size_of(None, k, i)))
                     names.setdefault(n, k)
@@ -111,9 +113,51 @@ def match(gt_uv, trk, t):
 
 
 # ---------------------------------------------------------------- oracle grounding
-def oracle_target(e, Psrc, Pedt, t_e):
-    """GT body(ies) the instruction names. object_id against body names / object names (colour words included);
-    group words (stones, pins) -> the group; otherwise the body whose GT edited track first leaves its source track."""
+# object_id -> GT body, read off the benchmark's own parameter diffs (mallet_masses.0 = blue, ...; removed bodies) and
+# names; curling stones by colour (no parameter names the colour). Verified 2026-11-13 against every non-ADD edit.
+ORACLE = {
+    "air_hockey_chain": {"blue_mallet": "mallet_0", "red_mallet": "mallet_1", "white_mallet": "mallet_2"},
+    "ramp_collision": {"red_ball": "falling_marble", "blue_marble": "stationary_marble_0", "yellow_marble": "stationary_marble_1"},
+    "domino_chain": {f"domino_{k}": f"domino_00{k - 1}" for k in range(1, 5)},
+    "table_drop_collision": {"rolling_ball": "ball_a", "target_ball": "ball_b"},
+    "table_marble_collision": {"big_marble": "ball_a", "small_marble": "ball_b"},
+    "toy_car_ball": {"toy_car": "car", "toy_ball": "ball"},
+    "twin_ramp_collision": {"purple_ball": "ball_a", "yellow_ball": "ball_b"},
+    "tennis_flight": {"ball": "tennis_ball"},
+    "bowling": {"pins": ["bowling_pin_0", "bowling_pin_1", "bowling_pin_2"]},
+    "curling_collision": {"stones": ["stone_0", "stone_1"]},
+}
+
+
+def curling_colour(e, Psrc, w2c, f, W, H):
+    """red_stone / yellow_stone -> stone_k by the source video's colour at the projected centre on frame 0."""
+    import av
+    with av.open(str(BM / e["source_video"])) as c:
+        img = next(c.decode(video=0)).to_ndarray(format="rgb24").astype(float)
+    col = {}
+    for b in ("stone_0", "stone_1"):
+        u = project(Psrc[b]["p"][:1], w2c[:1], f, W, H)[0][0]
+        x, y = int(u[0]), int(u[1])
+        px = img[max(y - 4, 0):y + 5, max(x - 4, 0):x + 5].reshape(-1, 3).mean(0)
+        col[b] = px
+    red = max(col, key=lambda b: col[b][0] - col[b][1])  # red: R >> G; yellow: R ~ G
+    return {"red_stone": red, "yellow_stone": [b for b in col if b != red][0]}
+
+
+def oracle_target(e, Psrc, Pedt, t_e, cam=None):
+    """GT body(ies) the instruction names: the ORACLE table, else the body name itself."""
+    oid = (e.get("object_id") or "").lower()
+    tab = dict(ORACLE.get(e["scene"], {}))
+    if e["scene"] == "curling_collision" and cam is not None:
+        tab.update(curling_colour(e, Psrc, *cam))
+    if oid in tab:
+        return tab[oid]
+    if oid in Psrc:
+        return oid
+    raise KeyError(f"no oracle body for {e['scene']} {oid} among {sorted(Psrc)}")
+
+
+def oracle_target_old(e, Psrc, Pedt, t_e):
     oid = (e.get("object_id") or "").lower()
     bodies = list(Psrc)
     hit = [b for b in bodies if oid and (oid == b.lower() or oid in b.lower() or b.lower() in oid)]
@@ -152,6 +196,27 @@ def oracle_factor(e):
 
 
 # ---------------------------------------------------------------- one item
+def dlt(src, pe, prr):
+    """Round 61b residual prediction: source + (simulation with the edit - the same simulation without it). The
+    simulator's own replay error cancels; only the change the edit makes is kept."""
+    out = {}
+    for k, s_ in src.items():
+        if k not in pe:
+            continue
+        d = np.nan_to_num(pe[k] - prr.get(k, pe[k]))
+        out[k] = np.where(np.isnan(pe[k][:, :1]), np.nan, s_ + d)
+    return out
+
+
+def set_pair(inp, t_e, T):
+    """(prediction with the edit, the same simulation with factor 1)."""
+    import track_physics2d as PH
+    import tracks as TR
+    rep = dict(inp)
+    rep[TR.INS] = dict(inp[TR.INS], factor=1.0)
+    return PH.predict(inp, t_e, T), PH.predict(rep, t_e, T)
+
+
 def score(pred, lab, t_e, T, W=1280):
     errs = []
     for k, g in lab.items():
@@ -181,7 +246,7 @@ def item(i, e):
     T = min(96, *(len(v["p"]) for v in Ps.values()))
     uvs = {b: project(v["p"][:T], w2c[:T], f, W, H) for b, v in Ps.items()}
     uve = {b: project(v["p"][:T], w2e[:T], f, W, H)[0] for b, v in Pe.items()}
-    tgt = oracle_target(e, Ps, Pe, t_e)
+    tgt = oracle_target(e, Ps, Pe, t_e, cam=(w2c, f, W, H))
     prop, fac = oracle_factor(e) if e["edit_kind"] == "SET" else (None, None)
     out.update(t_e=t_e, oracle_target=tgt, factor=fac)
     # vertical: a body's height changes by more than half its size after t_e in the GT edit
@@ -201,6 +266,7 @@ def item(i, e):
             lab.pop(b, None)
     # ---- tracker side (A0/A1)
     case, why = r60.load(e)
+    r60_set = case is not None and e["edit_kind"] == "SET"
     if case is None:  # round 60 skipped it (unresolved / unparsed): A0 = no edit; A1 needs the tracks anyway
         case, _ = load_tracks_only(e)
     trk = {n: TR.fill(v["uv"])[:T] for n, v in case["inputs"].items() if n != TR.INS} if case else {}
@@ -214,6 +280,12 @@ def item(i, e):
             out["A0"] = tpes({k: z[k] for k in z.files}, noedit_t, case["gt"], t_e, T)
         else:
             out["A0"] = tpes(noedit_t, noedit_t, case["gt"], t_e, T)
+        if e["edit_kind"] == "SET":  # 61b: residual version of the non-oracle method
+            if r60_set:
+                pe, prr = set_pair(case["inputs"], t_e, T)
+                out["A0d"] = tpes(dlt(noedit_t, pe, prr), noedit_t, case["gt"], t_e, T)
+            else:
+                out["A0d"] = out["A0"]
         # A1: oracle target / factor on tracker tracks
         tt = [inv[b] for b in tg_list if b in inv]
         if tt:
@@ -227,9 +299,14 @@ def item(i, e):
                 gt1[tt[0]] = gt1[tt[0]].copy()
                 gt1[tt[0]][t_e:] = np.nan
             out["A1"] = tpes(PH.predict(inp, t_e, T), noedit_t, gt1, t_e, T)
+            if e["edit_kind"] == "SET":
+                pe, prr = set_pair(inp, t_e, T)
+                out["A1d"] = tpes(dlt(noedit_t, pe, prr), noedit_t, gt1, t_e, T)
         else:
             out["A1"] = out["A0"] if False else tpes(noedit_t, noedit_t, case["gt"], t_e, T)
             out["A1_note"] = "target body has no tracker track: no edit"
+            if e["edit_kind"] == "SET":
+                out["A1d"] = out["A1"]
     # ---- A2: projected GT source centres, image plane
     rpx = {}
     for b, (u, z) in uvs.items():
@@ -255,24 +332,48 @@ def item(i, e):
     inp2 = {b: {"uv": u[0].astype(np.float32), "r": rpx[b]} for b, u in uvs.items()}
     inp2[TR.INS] = ins
     out["A2"] = tpes(PH.predict(inp2, t_e, T), noedit2, lab, t_e, T)
+    if e["edit_kind"] == "SET":  # post-hoc diagnostic: the same simulation with factor 1 (should replay the source)
+        rep = dict(inp2)
+        rep[TR.INS] = dict(ins, factor=1.0)
+        prr = PH.predict(rep, t_e, T)
+        srcl = {b: noedit2[b] for b in lab}
+        out["replay_err_px"] = round(score(prr, srcl, t_e, T) * 1280, 1)  # sim error with no edit, vs the source
+        out["edit_px"] = round(score(noedit2, lab, t_e, T) * 1280, 1)  # how far the GT edit moves things
+        out["A2_replay"] = tpes(prr, noedit2, lab, t_e, T)
+        out["A2d"] = tpes(dlt(noedit2, PH.predict(inp2, t_e, T), prr), noedit2, lab, t_e, T)
     # ---- A3: GT world ground plane (x, y) scaled to image-like units, height and camera from the source frame
     dep = np.nanmedian(np.concatenate([u[1][t_e:t_e + 5] for u in uvs.values()]))
     s = f / max(dep, 1e-6)
     inp3 = {}
     for b, v in Ps.items():
         xy = v["p"][:T, :2] * s
-        inp3[b] = {"uv": xy.astype(np.float32), "r": float((v["size"] or rpx[b] * dep / f) * s)}
+        rw = v["size"]
+        if not rw:  # no size in the GT metadata: half the closest centre distance to another body in the source
+            # (bodies that touch); the image-area radius is foreshortened along depth and misses contacts on the plane
+            ds = [np.nanmin(np.linalg.norm(v["p"][:T, :2] - o["p"][:T, :2], axis=1)) for c, o in Ps.items()
+                  if c != b and (~np.isnan(o["p"][:T, 0])).any() and (~np.isnan(v["p"][:T, 0])).any()]
+            ds = [x for x in ds if x == x]
+            rw = min(0.5 * min(ds), 3 * rpx[b] * dep / f) if ds else rpx[b] * dep / f
+        inp3[b] = {"uv": xy.astype(np.float32), "r": float(rw * s)}
     inp3[TR.INS] = ins
     pr3 = PH.predict(inp3, t_e, T)
-    proj3 = {}
-    for b, xy in pr3.items():
-        if b not in Ps:
-            continue
-        z = Ps[b]["p"][:T, 2].copy()
-        z = np.where(np.isnan(z), np.nanmedian(z) if (~np.isnan(z)).any() else 0.0, z)
-        p3 = np.concatenate([xy / s, z[:, None]], 1)
-        proj3[b] = np.where(np.isnan(xy[:, :1]), np.nan, project(p3, w2c[:T], f, W, H)[0])
-    out["A3"] = tpes(proj3, noedit2, lab, t_e, T)
+
+    def proj(pr):
+        o = {}
+        for b, xy in pr.items():
+            if b not in Ps:
+                continue
+            z = Ps[b]["p"][:T, 2].copy()
+            z = np.where(np.isnan(z), np.nanmedian(z) if (~np.isnan(z)).any() else 0.0, z)
+            p3 = np.concatenate([xy / s, z[:, None]], 1)
+            o[b] = np.where(np.isnan(xy[:, :1]), np.nan, project(np.nan_to_num(p3), w2c[:T], f, W, H)[0])
+        return o
+    out["A3"] = tpes(proj(pr3), noedit2, lab, t_e, T)
+    if e["edit_kind"] == "SET":
+        rep3 = dict(inp3)
+        rep3[TR.INS] = dict(ins, factor=1.0)
+        src3 = {b: v["uv"].astype(np.float64) for b, v in inp3.items() if b != TR.INS}
+        out["A3d"] = tpes(proj(dlt(src3, pr3, PH.predict(rep3, t_e, T))), noedit2, lab, t_e, T)
     out["mapped"] = m
     return out
 
@@ -364,6 +465,30 @@ def summary(rows=None):
             res[key]["n"] = len(ids)
             for a, b in (("A1", "A0"), ("A2", "A1"), ("A3", "A2"), ("A3", "A0")):
                 res[f"{key}_{a}-{b}"] = boot([rows[i][a] - rows[i][b] for i in ids], rng)
+    # round 61b: residual (delta) arms, SET only
+    dar = ("A0", "A0d", "A1d", "A2", "A2d", "A3d")
+    for sub, sel in (("all", lambda i, r: True), ("heldout", lambda i, r: not isdev(i)),
+                     ("planar", lambda i, r: not r.get("vertical")), ("vertical", lambda i, r: bool(r.get("vertical")))):
+        ids = [i for i, r in rows.items() if r.get("kind") == "SET" and sel(i, r) and all(r.get(a) is not None for a in dar)]
+        if not ids:
+            continue
+        key = f"61b_SET_{sub}"
+        res[key] = {a: round(float(np.mean([rows[i][a] for i in ids])), 3) for a in dar}
+        res[key]["n"] = len(ids)
+        for a, b in (("A2d", "A2"), ("A0d", "A0"), ("A1d", "A0d"), ("A2d", "A1d"), ("A3d", "A2d")):
+            res[f"{key}_{a}-{b}"] = boot([rows[i][a] - rows[i][b] for i in ids], rng)
+    # post-hoc: simulator fidelity. Replay = the same simulation with factor 1 (no edit); it should reproduce the source.
+    rp = [r for r in rows.values() if r.get("kind") == "SET" and r.get("replay_err_px") is not None and r.get("edit_px")]
+    if rp:
+        ratio = np.array([r["replay_err_px"] / max(r["edit_px"], 1e-6) for r in rp])
+        res["SET_replay"] = {"n": len(rp), "A2_replay_mean": round(float(np.mean([r["A2_replay"] for r in rp if r.get("A2_replay") is not None])), 3),
+                             "replay_err_px_median": float(np.median([r["replay_err_px"] for r in rp])),
+                             "edit_px_median": float(np.median([r["edit_px"] for r in rp])),
+                             "ratio_median": round(float(np.median(ratio)), 2), "ratio_ge_0.5": int((ratio >= 0.5).sum()),
+                             "A2_le_replay": int(sum(1 for r in rp if r.get("A2") is not None and r.get("A2_replay") is not None and r["A2"] <= r["A2_replay"]))}
+        good = [r for r, q in zip(rp, ratio) if q < 0.25]
+        res["SET_faithful_sim"] = {"n": len(good), "A2": round(float(np.mean([r["A2"] for r in good])), 3) if good else None,
+                                   "A3": round(float(np.mean([r["A3"] for r in good if r.get("A3") is not None])), 3) if good else None}
     sc = {}
     for i, r in rows.items():
         if r.get("kind") == "SET" and r.get("A3") is not None:
