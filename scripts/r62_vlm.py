@@ -143,13 +143,30 @@ def _pts(tr, K):
     return "[" + ", ".join("null" if np.isnan(tr[t, 0]) else f"[{int(round(tr[t, 0]))},{int(round(tr[t, 1]))}]" for t in K) + "]"
 
 
+_TCACHE = {}
+
+
+def _tracks_v0(j):
+    """meta, tracks, labels of a V0 input without decompressing its frames (cached)."""
+    if j not in _TCACHE:
+        z = np.load(O / "inputs" / "V0" / f"{j}.npz")
+        _TCACHE[j] = (json.load(open(O / "inputs" / "V0" / f"{j}.json")),
+                      {k[5:]: z[k].astype(np.float64) for k in z.files if k.startswith("trk__")},
+                      {k[5:]: z[k].astype(np.float64) for k in z.files if k.startswith("lab__")})
+    return _TCACHE[j]
+
+
+_MCACHE = []
+
+
 def examples_text(i, meta, k=3):
     """Round 63 F: 3 worked examples from OTHER scenes (leave-one-scene-out): same edit kind, same property first, nearest
     factor (log). Each gives the instruction, the source centres and the ground-truth edited centres (tracker tracks of the
     benchmark's edited video), text only. This calibrates the VLM to how the benchmark's simulator behaves."""
     cand = []
-    for p in sorted((O / "inputs" / "V0").glob("*.json")):
-        m = json.load(open(p))
+    if not _MCACHE:
+        _MCACHE.extend(json.load(open(p)) for p in sorted((O / "inputs" / "V0").glob("*.json")))
+    for m in _MCACHE:
         if m["scene"] == meta["scene"] or m["kind"] != meta["kind"]:
             continue
         same = m["prop"] == meta["prop"]
@@ -157,7 +174,7 @@ def examples_text(i, meta, k=3):
         cand.append((0 if same else 1, round(float(d), 3), zlib.crc32(m["id"].encode()), m["id"]))
     out = []
     for n, (_, _, _, j) in enumerate(sorted(cand)[:k]):
-        m, _, _, trk, lab = load_in("V0", j)
+        m, trk, lab = _tracks_v0(j)
         K = kf(m["T"])
         src = "\n".join(f"    {b}: {_pts(trk[b], K)}" for b in sorted(trk))
         edt = "\n".join(f"    {b}: {_pts(lab[b], K)}" for b in sorted(lab))
@@ -217,7 +234,11 @@ def genv():
     shard, nsh = int(sys.argv[2]), int(sys.argv[3])
     seeds = [int(s) for s in sys.argv[4].split(",")] if len(sys.argv) > 4 else list(SEEDS)
     proc = AutoProcessor.from_pretrained(MODEL)
-    llm = LLM(MODEL, max_model_len=32768, limit_mm_per_prompt={"image": NF}, gpu_memory_utilization=0.88, seed=0)
+    frac = 0.88
+    if os.environ.get("VLLM_GB"):  # pool guest: cap at a fixed number of GB on whatever GPU it lands on
+        import torch
+        frac = min(0.9, float(os.environ["VLLM_GB"]) / (torch.cuda.get_device_properties(0).total_memory / 1e9))
+    llm = LLM(MODEL, max_model_len=32768, limit_mm_per_prompt={"image": NF}, gpu_memory_utilization=frac, seed=0)
     jobs = []
     for arm in ARMS:
         ids = sorted(p.stem for p in (O / "inputs" / INP[arm]).glob("*.json"))

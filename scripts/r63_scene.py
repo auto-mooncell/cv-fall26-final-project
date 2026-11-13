@@ -157,7 +157,7 @@ def make_scene_cls():
 
         def x0(self):
             x = np.zeros(self.n)
-            x[:self.n0] = super().x0()
+            x[:self.n0] = super().x0()[:self.n0]
             x[self.n0] = 0.5
             for k, z in enumerate(self.zones):
                 x[self.n0 + 1 + k] = np.log(3.0) if z["friction"] == "higher" else np.log(1 / 3.0)
