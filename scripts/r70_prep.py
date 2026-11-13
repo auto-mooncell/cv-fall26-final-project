@@ -37,8 +37,17 @@ PHR = R / "third_party/PCVE-RigidBench/eval/metrics/text_prompts"
 PRE = 6  # frames before the measured contact that stay pinned
 
 
-def edits():
-    return {f"{e['scene']}__{e['case_id']}": e for e in json.load(open(ER / "benchmark_manifest.json"))["edits"]}
+def excluded():
+    """cases whose inserted object is not on screen in GT frame 0 (insert mask < 50 px): an edited first frame cannot
+    specify them, so every arm skips them (amendment 1). Written by base."""
+    f = O / "excluded.json"
+    return json.load(open(f)) if f.exists() else {}
+
+
+def edits(all_=False):
+    ex = {} if all_ else excluded()
+    return {f"{e['scene']}__{e['case_id']}": e for e in json.load(open(ER / "benchmark_manifest.json"))["edits"]
+            if all_ or e["global_id"] not in ex}
 
 
 def read(p, size=(W, H)):
@@ -55,14 +64,20 @@ def read(p, size=(W, H)):
 def base():
     import cv2
     import r30_inputs as R30
-    for i, e in edits().items():
+    ex = excluded()
+    for i, e in edits(all_=True).items():
         d = O / "base" / i
-        if (d / "none.mp4").exists():
+        if (d / "none.mp4").exists() or e["global_id"] in ex:
             continue
         d.mkdir(parents=True, exist_ok=True)
         s, g = read(ER / e["source_video"]), read(ER / e["edited_video"])
         m = (np.abs(g[0].astype(np.int16) - s[0].astype(np.int16)).max(-1) > 25).astype(np.uint8)
         m = cv2.dilate(cv2.morphologyEx(m, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8)), np.ones((5, 5), np.uint8)) > 0
+        if m.sum() < 50:
+            ex[e["global_id"]] = f"inserted object not on screen in GT frame 0 (insert mask {int(m.sum())} px)"
+            json.dump(ex, open(O / "excluded.json", "w"), indent=1)
+            print("EXCLUDED", i, ex[e["global_id"]], flush=True)
+            continue
         n = s.copy()
         n[:, m] = g[0][m]
         R30.write(d / "none.mp4", n)

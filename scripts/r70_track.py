@@ -29,8 +29,11 @@ def main():
     nets = {f"trk_d4g_s{k}": M.load(R / f"runs/track_model/d4g_s{k}/model.pt") for k in range(3)}
     man = json.load(open(E.EVAL / "benchmark_manifest.json"))
     out = json.load(open(O / "track.json")) if (O / "track.json").exists() else {}
+    ex = json.load(open(O / "excluded.json")) if (O / "excluded.json").exists() else {}
     for e in man["edits"]:
         gid = e["global_id"]
+        if gid in ex:
+            continue
         arms = ["C", "trk_phys", *nets]
         vids = {a: E.EVAL / "predictions" / a / "videos" / e["scene"] / f"{e['case_id']}.mp4" for a in arms}
         if gid in out and all(v.exists() for v in vids.values()):
