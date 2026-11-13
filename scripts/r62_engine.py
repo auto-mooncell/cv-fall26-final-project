@@ -35,7 +35,7 @@ def a3_inputs(i, e):
     uvs = {b: r61.project(v["p"][:T], w2c[:T], f, W, H) for b, v in Ps.items()}
     uve = {b: r61.project(v["p"][:T], w2e[:T], f, W, H)[0] for b, v in Pe.items()}
     tgt = r61.oracle_target(e, Ps, Pe, t_e, cam=(w2c, f, W, H))
-    prop, fac = r61.oracle_factor(e)
+    prop, fac = r61.oracle_factor(e) if e["edit_kind"] == "SET" else (None, None)
     lab = {b: uve[b].copy() for b in Ps if b in uve}
     case, _ = r60.load(e)
     if case is None:
