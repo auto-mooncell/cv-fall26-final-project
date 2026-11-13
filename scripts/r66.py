@@ -147,14 +147,24 @@ def zone_of(S, V, t_e, poly):
     # as faint remnants in C and S. Now one static zone for all frames >= t_e (as round 55c's box): everything that
     # moves in S or in V after t_e (blurred frame-to-frame change > 12), every V-vs-S difference (> 20), and the
     # edited object's polygons, dilated 12 px at 360p.
+    # amendment 2 (pilot v2): slow changes (soft shadows of the source's falling objects) stayed outside, left a
+    # zone-shaped shadow patch in C and a traced zone outline in S. Add cumulative change against the edit frame
+    # (> 8 after a sigma-3 blur) in S and V, and V-vs-S > 10 after the same blur.
     st = m.any(0)
     for X in (S, V):
         prev = cv2.GaussianBlur(X[t_e].astype(np.float32), (0, 0), 1.5)
+        ref = cv2.GaussianBlur(X[t_e].astype(np.float32), (0, 0), 3)
         for t in range(t_e + 1, T):
             cur = cv2.GaussianBlur(X[t].astype(np.float32), (0, 0), 1.5)
             d = (np.abs(cur - prev).max(-1) > 12).astype(np.uint8)
             st |= cv2.morphologyEx(d, cv2.MORPH_OPEN, k) > 0
+            c3 = cv2.GaussianBlur(X[t].astype(np.float32), (0, 0), 3)
+            st |= cv2.morphologyEx((np.abs(c3 - ref).max(-1) > 8).astype(np.uint8), cv2.MORPH_OPEN, k) > 0
             prev = cur
+    for t in range(t_e, T):
+        a3 = cv2.GaussianBlur(S[t].astype(np.float32), (0, 0), 3)
+        b3 = cv2.GaussianBlur(V[t].astype(np.float32), (0, 0), 3)
+        st |= cv2.morphologyEx((np.abs(a3 - b3).max(-1) > 10).astype(np.uint8), cv2.MORPH_OPEN, k) > 0
     for t in range(t_e, T):
         if poly[t] is not None:
             pm = np.zeros((360, 640), np.uint8)
@@ -179,13 +189,29 @@ def comp(S, V, z, sig):
     return out
 
 
-def load_pair(it):
+def load_pair(it, matched=False):
+    """matched (amendment 3): V tone-matched to S. After the edit frame VPE darkens the whole background (pilot
+    domino -8 levels, real-balls -4 to -5; r66_diag.py), so any composite with the source shows a zone-shaped seam.
+    Per frame and channel, V ~ a S + b is fitted at 640x360 on background pixels (blurred |S - V| < 40) and inverted."""
+    import cv2
     i, sc, kind, vp, t_e, obj = it
     S, fs = read(D / SRC[sc])
     V, fv = read(D / vp)
     assert len(S) == len(V), (i, len(S), len(V))
     assert abs(fs - fv) < 0.01, (i, fs, fv)
-    return S, V, fs
+    if not matched:
+        return S, V, fs
+    S3, V3 = rs(S, 640, 360).astype(np.float32), rs(V, 640, 360).astype(np.float32)
+    Vm = np.empty_like(V)
+    for t in range(len(V)):
+        bg = np.abs(cv2.GaussianBlur(S3[t], (0, 0), 3) - cv2.GaussianBlur(V3[t], (0, 0), 3)).max(-1) < 40
+        x = V[t].astype(np.float32)
+        for c in range(3):
+            a, b = np.polyfit(S3[t][bg][:, c], V3[t][bg][:, c], 1)
+            a = float(np.clip(a, 0.7, 1.4))
+            x[..., c] = (x[..., c] - b) / a
+        Vm[t] = x.round().clip(0, 255).astype(np.uint8)
+    return S, Vm, fs
 
 
 def prep(only=None):
@@ -197,11 +223,14 @@ def prep(only=None):
         _, sc, kind, vp, t_e, obj = it
         o = O / "inputs" / i
         S, V, fps = load_pair(it)
+        Vm = load_pair(it, True)[1]
         T = len(S)
-        S3, V3 = rs(S, 640, 360), rs(V, 640, 360)
+        S3, V3 = rs(S, 640, 360), rs(Vm, 640, 360)
         z = zone_of(S3, V3, t_e, polygons(sc, obj, T, 640, 360))
         z7 = np.stack([cv2.resize(f.astype(np.uint8), (W, Hh), interpolation=cv2.INTER_NEAREST) > 0 for f in z])
-        S7, V7 = rs(S, W, Hh), rs(V, W, Hh)
+        S7, V7 = rs(S, W, Hh), rs(Vm, W, Hh)
+        Vr3 = rs(V, 640, 360).astype(np.float32)
+        tone = [float((Vr3[t] - S3[t]).mean(-1)[~z[t]].mean()) for t in range(t_e, T) if (~z[t]).any()]
         C7 = comp(S7, V7, z7, 4.0)
         write(o / "none.mp4", C7, fps)
         write(o / "src.mp4", V7, fps)
@@ -216,7 +245,8 @@ def prep(only=None):
                 "src_hw": list(S.shape[1:3]), "vpe_hw": list(V.shape[1:3]), "caption": caption(it),
                 "zone_frac_mean": round(float(z[t_e:].mean()), 4), "zone_frac_max": round(float(z[t_e:].mean((1, 2)).max()), 4),
                 "psnr_V_vs_S_prefix": round(float(np.mean(pre)), 2) if pre else None,
-                "psnr_V_vs_S_after": round(float(np.mean(post)), 2)}
+                "psnr_V_vs_S_after": round(float(np.mean(post)), 2),
+                "V_minus_S_outside_zone_mean_level": round(float(np.mean(tone)), 2) if tone else None}
         json.dump(meta, open(o / "meta.json", "w"), indent=1)
         rep[i] = meta
         print(json.dumps(meta), flush=True)
@@ -271,7 +301,7 @@ def evalgrid(ids):
         np.savez_compressed(e / "zone_e.npz", zone=np.packbits(ze), shape=np.array(ze.shape))
         write(e / "S.mp4", Se, fps, "10")
         write(e / "V.mp4", V, fps, "10")
-        write(e / "C.mp4", comp(Se, V, ze, 4.0 * w / W), fps, "10")
+        write(e / "C.mp4", comp(Se, load_pair(ITEMS[i], True)[1], ze, 4.0 * w / W), fps, "10")
         for a in ("S85", "S95"):
             g, _ = read(O / f"h3_{a}" / f"{i}.mp4")
             write(e / f"{a}.mp4", rs(g[:m['T']], w, h), fps, "10")
