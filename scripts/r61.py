@@ -439,6 +439,29 @@ def ladder():
     summary(rows)
 
 
+def nulls():
+    """Post-hoc null arms in A2 space (projected GT), SET: freeze (every body held at t_e) and slow (source played at half
+    speed from t_e). A path predictor must beat these 'less motion' priors before its score means anything."""
+    out = {}
+    for i, e in r60.manifest().items():
+        if e["edit_kind"] != "SET":
+            continue
+        t_e = max(int(e.get("applies_from_frame") or 1) - 1, 0)
+        Ps, w2c, f, W, H = gt3d(Path("scenes") / e["scene"] / "cases" / e["source_case_id"])
+        Pe, w2e, _, _, _ = gt3d(Path("scenes") / e["scene"] / "cases" / e["case_id"])
+        T = min(96, *(len(v["p"]) for v in Ps.values()))
+        src = {b: project(v["p"][:T], w2c[:T], f, W, H)[0] for b, v in Ps.items()}
+        lab = {b: project(v["p"][:T], w2e[:T], f, W, H)[0] for b, v in Pe.items() if b in src}
+        fz = {b: np.repeat(u[t_e:t_e + 1], T, 0) for b, u in src.items()}
+        idx = np.clip(np.round(t_e + 0.5 * (np.arange(T) - t_e)).astype(int), 0, T - 1)
+        sl = {b: np.where(np.arange(T)[:, None] < t_e, u, u[idx]) for b, u in src.items()}
+        out[i] = {"freeze": tpes(fz, src, lab, t_e, T), "slow": tpes(sl, src, lab, t_e, T)}
+    json.dump(out, open(O / "nulls.json", "w"), indent=1)
+    for k in ("freeze", "slow"):
+        v = [r[k] for r in out.values() if r[k] is not None]
+        print(k, len(v), round(float(np.mean(v)), 3), flush=True)
+
+
 def boot(x, rng):
     x = np.asarray(x, float)
     bs = x[rng.integers(0, len(x), (10000, len(x)))].mean(1)
@@ -502,4 +525,4 @@ def summary(rows=None):
 
 
 if __name__ == "__main__":
-    {"check": check, "ladder": ladder, "summary": summary}[sys.argv[1]]()
+    {"check": check, "ladder": ladder, "summary": summary, "nulls": nulls}[sys.argv[1]]()
