@@ -80,15 +80,18 @@ def set_a():
     key = json.load(open(R / "runs/r69/add/blind69A/key.json"))
     vids = list(key)
     old = set(json.load(open(R / "runs/r58f/items.json")))
-    hum = {}
-    p = R / "runs/r69/add/labels69A.txt"
-    if p.exists():
-        for ln in open(p):
-            t = ln.split("#")[0].split()
-            if ln.startswith("#") or len(t) < 3:
-                continue
-            hum[(vids[int(t[0])], int(t[1]))] = t[2]
-    raters = {"human": hum,
+    def rd(p):
+        out = {}
+        if p.exists():
+            for ln in open(p):
+                t = ln.split("#")[0].split()
+                if ln.startswith("#") or len(t) < 3:
+                    continue
+                out[(vids[int(t[0])], int(t[1]))] = t[2]
+        return out
+    hum = rd(R / "runs/r69/add/labels69A.txt")
+    hum2 = rd(R / "runs/r69/add/labels69A_r2.txt")
+    raters = {"human": hum, "rater2": hum2,
               "judge_v1": {(v, r): judge("r69A", f"{v}__{r}", "raw") for v in vids for r in (1, 2, 3)},
               "judge_v2": {(v, r): judge("r69A", f"{v}__{r}", "raw_v2") for v in vids for r in (1, 2, 3)}}
     out = {"n": len(vids)}
@@ -105,20 +108,25 @@ def set_a():
         need = math.ceil(0.13 * len(vids))
         out[name] = {"counts": {g: dict(x) for g, x in cnt.items()},
                      "rule": f"CF {a['CF_len']} vs K {a['K_len']} (need +{need})", "pass": a["CF_len"] >= a["K_len"] + need}
-    for name in ("judge_v1", "judge_v2"):
+    for name in ("rater2", "judge_v1", "judge_v2"):
         ps = [(hum[k], raters[name][k]) for k in hum if raters[name].get(k)]
         out[f"agree_{name}"] = {"n": len(ps), "k3": kappa(ps), "k_len": kappa(ps, LEN), "k_str": kappa(ps, STR)}
+    for name in ("human", "rater2"):
+        lab = raters[name]
+        out[f"null_false_pass_{name}"] = sum(LEN[l] for (v, r), l in lab.items() if key[v][r - 1] == "N")
     # test-retest on the 30 old videos: CF vs the 58g labels, K vs the 58f labels
     g58 = json.load(open(R / "runs/r58g/labels58G_unblind.json"))
     f58 = json.load(open(R / "runs/r58f/labels58F_unblind.json"))["totals"]
     old_lab = {(v, "CF"): x["CF"] for v, x in g58["items"].items()}
     old_lab.update({(v, "K"): l for v, l in f58["K"]["labels"].items()})
-    ps = []
-    for (v, r), l in hum.items():
-        a = key[v][r - 1]
-        if (v, a) in old_lab:
-            ps.append((old_lab[(v, a)], l))
-    out["retest"] = {"n": len(ps), "k3": kappa(ps), "k_len": kappa(ps, LEN), "raw": round(sum(a == b for a, b in ps) / max(1, len(ps)), 3)}
+    for name in ("human", "rater2"):
+        ps = []
+        for (v, r), l in raters[name].items():
+            a = key[v][r - 1]
+            if (v, a) in old_lab:
+                ps.append((old_lab[(v, a)], l))
+        out[f"retest_{name}"] = {"n": len(ps), "k3": kappa(ps), "k_len": kappa(ps, LEN),
+                                 "raw": round(sum(a == b for a, b in ps) / max(1, len(ps)), 3)}
     return out
 
 
