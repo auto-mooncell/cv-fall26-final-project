@@ -23,6 +23,8 @@ sys.path.insert(0, str(R / "scripts"))
 sys.path.insert(0, str(R / "src"))
 BM = R / "data/benchmarks/PCVE-RigidBench-full"
 O = R / "runs/r80"
+PRED = Path(os.environ.get("R80_PRED", str(R / "runs/r60/pred")))  # round 81: identity-fixed predictions
+QZDIR = os.environ.get("R80_QZDIR", "inputs_QZw")
 H, W, NF = 480, 832, 97
 
 
@@ -145,7 +147,7 @@ def build():
     rep = {}
     for i, (e, tgt, sf) in cases().items():
         fc, fa = O / "rose" / f"{i}__cond.npz", O / "rose" / f"{i}__all.npz"
-        oq, og = O / "inputs_QZw" / i, O / "inputs_Gw" / i
+        oq, og = O / QZDIR / i, O / "inputs_Gw" / i
         if not fc.exists() or (oq / "src.mp4").exists():
             continue
         st = TR.dedupe(OS.tracks(sf))
@@ -162,7 +164,7 @@ def build():
         (O / "R0w").mkdir(parents=True, exist_ok=True)
         r66.write(O / "R0w" / f"{i}.mp4", cond, fps, "12")
         rep[i] = {"target": tgt, "cond_area": float(ac.mean())}
-        for od, srcdir in ((oq, None), (og, R / "runs/r55d/inputs_G" / i)):
+        for od, srcdir in ((oq, None),) + (((og, R / "runs/r55d/inputs_G" / i),) if QZDIR == "inputs_QZw" else ()):
             if srcdir is not None and not (srcdir / "src.mp4").exists():
                 continue
             od.mkdir(parents=True, exist_ok=True)
@@ -172,7 +174,7 @@ def build():
                 if not (od / g).exists():
                     os.symlink(os.path.realpath(base / g), od / g)
         # proxy v3 (QZ arm): r79's paste rule over a ROSE background with every body removed
-        pf = R / "runs/r60/pred" / f"{i}.npz"
+        pf = PRED / f"{i}.npz"
         if not fa.exists() or not pf.exists():
             rep[i]["proxy"] = "missing"
             continue
