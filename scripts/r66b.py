@@ -128,13 +128,37 @@ def canvas(m, c, half=200):
     return cv2.resize(out.astype(np.uint8), (half, half), interpolation=cv2.INTER_AREA) > 0
 
 
+def plate(S7, cov):
+    """masked temporal median of the source (row chunks); pixels uncovered in < 3 frames are inpainted"""
+    import cv2
+    T = len(S7)
+    B = np.zeros(S7.shape[1:], np.uint8)
+    for y0 in range(0, Hh, 90):
+        X = S7[:, y0:y0 + 90].astype(np.float32)
+        X[cov[:, y0:y0 + 90]] = np.nan
+        with np.errstate(all="ignore"):
+            med = np.nanmedian(X, axis=0)
+        B[y0:y0 + 90] = np.nan_to_num(med).round().clip(0, 255).astype(np.uint8)
+    few = (~cov).sum(0) < 3
+    if few.any():
+        B = cv2.inpaint(B, few.astype(np.uint8), 7, cv2.INPAINT_TELEA)
+    return B, few
+
+
 def build(ids):
+    """Pilot amendment (2026-11-13, before any main-sample build): (1) the plate excludes the objects' cast shadows
+    (two passes: pixels within 101 px of an object that differ from the first plate by > 12 after a blur count as
+    covered); (2) the edit region also replaces the source objects' shadows with the plate; (3) each pasted object
+    carries its donor frame's shadow as a darkening ratio S[u] / plate within 101 px of the donor mask, shifted with
+    it; (4) the pose match also searches in-plane rotations of the donor mask (-60..60 deg, step 5)."""
     import cv2
     m = r66()
     seeds = json.load(open(O / "seeds.json"))
     rep = json.load(open(O / "build.json")) if (O / "build.json").exists() else {}
     k25 = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (25, 25))
+    k101 = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (101, 101))
     k3 = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
+    ANG = list(range(-60, 61, 5))
     for i in ids:
         s = seeds[i]
         it = m.ITEMS[i]
@@ -143,22 +167,30 @@ def build(ids):
         S7 = m.rs(S, W, Hh)
         Vm7 = np.load(O / "frames" / i / "Vm7.npy")
         MS, MV = load_masks(i, "S"), load_masks(i, "V")
-        covS = np.zeros((T, Hh, W), bool)
+        objS = np.zeros((T, Hh, W), bool)
         for mm in MS.values():
-            covS |= mm
-        covS = np.stack([cv2.dilate(c.astype(np.uint8), k25) > 0 for c in covS])
-        # clean plate: masked temporal median of the source, in row chunks; never-uncovered pixels inpainted
-        B = np.zeros((Hh, W, 3), np.uint8)
-        never = covS.all(0)
-        for y0 in range(0, Hh, 90):
-            X = S7[:, y0:y0 + 90].astype(np.float32)
-            X[covS[:, y0:y0 + 90]] = np.nan
-            with np.errstate(all="ignore"):
-                med = np.nanmedian(X, axis=0)
-            B[y0:y0 + 90] = np.nan_to_num(med).round().clip(0, 255).astype(np.uint8)
-        if never.any():
-            B = cv2.inpaint(B, never.astype(np.uint8), 7, cv2.INPAINT_TELEA)
+            objS |= mm
+        near = np.stack([cv2.dilate(c.astype(np.uint8), k101) > 0 for c in objS])
+        cov = np.stack([cv2.dilate(c.astype(np.uint8), k25) > 0 for c in objS])
+        B0, _ = plate(S7, cov)
+        bB0 = cv2.GaussianBlur(B0.astype(np.float32), (0, 0), 2)
+        shad = np.stack([(np.abs(cv2.GaussianBlur(S7[t].astype(np.float32), (0, 0), 2) - bB0).max(-1) > 12) & near[t] for t in range(T)])
+        cov = cov | np.stack([cv2.dilate(c.astype(np.uint8), k3) > 0 for c in shad])
+        B, never = plate(S7, cov)
+        Bf = np.maximum(B.astype(np.float32), 1.0)
+        bB = cv2.GaussianBlur(B.astype(np.float32), (0, 0), 2)
         cS = {o: [np.array(np.nonzero(mm[t])[::-1]).mean(1) if mm[t].sum() > 30 else None for t in range(T)] for o, mm in MS.items()}
+        cache = {}
+
+        def cand_canvas(o, u, ang):
+            k = (o, u, ang)
+            if k not in cache:
+                c = canvas(MS[o][u], cS[o][u])
+                if ang:
+                    R2 = cv2.getRotationMatrix2D((c.shape[1] / 2, c.shape[0] / 2), ang, 1.0)
+                    c = cv2.warpAffine(c.astype(np.uint8), R2, c.shape[::-1], flags=cv2.INTER_NEAREST) > 0
+                cache[k] = c
+            return cache[k]
         out = S7.copy()
         zone = np.zeros((T, Hh, W), bool)
         donors = {}
@@ -166,10 +198,19 @@ def build(ids):
             covV = np.zeros((Hh, W), bool)
             for mm in MV.values():
                 covV |= mm[t]
-            reg = cv2.dilate((covS[t] | cv2.dilate(covV.astype(np.uint8), k25).astype(bool)).astype(np.uint8), k3) > 0
+            shad_t = (np.abs(cv2.GaussianBlur(S7[t].astype(np.float32), (0, 0), 2) - bB).max(-1) > 12) & near[t]
+            reg = (cv2.dilate(objS[t].astype(np.uint8), k25) > 0) | (cv2.dilate(shad_t.astype(np.uint8), k3) > 0) | \
+                  (cv2.dilate(covV.astype(np.uint8), k25) > 0)
             a = cv2.GaussianBlur(reg.astype(np.float32), (0, 0), 3)[..., None]
-            fr = (a * B + (1 - a) * S7[t]).astype(np.float32)
+            # (5) exposure: the plate is gain-matched per channel to this frame on a ring just outside the region
+            ring = (cv2.dilate(reg.astype(np.uint8), k25) > 0) & ~reg & ~near[t]
+            Bt = B.astype(np.float32)
+            if ring.sum() > 200:
+                g = (S7[t][ring].astype(np.float32).mean(0) + 1) / (Bt[ring].mean(0) + 1)
+                Bt = (Bt * g.clip(0.8, 1.25)).clip(0, 255)
+            fr = (a * Bt + (1 - a) * S7[t]).astype(np.float32)
             order = sorted(MV, key=lambda o: (np.nonzero(MV[o][t])[0].max() if MV[o][t].any() else -1))
+            sprites = []
             for o in order:
                 mv = MV[o][t]
                 if mv.sum() <= 30:
@@ -178,25 +219,46 @@ def build(ids):
                 if o in MS:
                     cand = [u for u in range(T) if cS[o][u] is not None]
                     cvv = canvas(mv, cv_)
-                    sc_ = []
+                    best, bu, ba = -1.0, None, 0
                     for u in cand:
-                        cu = canvas(MS[o][u], cS[o][u])
-                        sc_.append((cvv & cu).sum() / max(1, (cvv | cu).sum()))
-                    sc_ = np.array(sc_)
-                    best = float(sc_.max())
-                    u = t if (t in cand and sc_[cand.index(t)] >= best - 0.02) else cand[int(sc_.argmax())]
-                    dm, img, off = MS[o][u], S7[u], cv_ - cS[o][u]
-                    donors.setdefault(o, []).append((t, u, round(best, 3)))
+                        for ang in (ANG if True else [0]):
+                            cu = cand_canvas(o, u, ang)
+                            sc_ = (cvv & cu).sum() / max(1, (cvv | cu).sum())
+                            if sc_ > best + 1e-9:
+                                best, bu, ba = sc_, u, ang
+                    if t in cand:
+                        cu = cand_canvas(o, t, 0)
+                        s0 = (cvv & cu).sum() / max(1, (cvv | cu).sum())
+                        if s0 >= best - 0.02:
+                            bu, ba = t, 0
+                    u = bu
+                    # donor layers in the donor frame: object pixels, mask, shadow ratio near it
+                    dm = MS[o][u].astype(np.uint8)
+                    img = S7[u].astype(np.float32)
+                    nb = (cv2.dilate(dm, k101) > 0) & ~objS[u]
+                    ratio = np.ones((Hh, W), np.float32)
+                    rr = (cv2.GaussianBlur(S7[u].astype(np.float32), (0, 0), 1.5).mean(-1) / Bf.mean(-1)).clip(0.15, 1.0)
+                    rr = np.where(rr < 0.93, rr, 1.0)  # only real darkening counts as shadow
+                    ratio[nb] = rr[nb]
+                    ratio = cv2.GaussianBlur(ratio, (0, 0), 2)
+                    c0 = cS[o][u]
+                    # rotate about the donor centroid by ba, then translate to V's centroid
+                    Mr = cv2.getRotationMatrix2D((float(c0[0]), float(c0[1])), ba, 1.0)
+                    Mr[:, 2] += cv_ - c0
+                    donors.setdefault(o, []).append((t, u, round(float(best), 3), ba))
                 else:  # inserted object: VPE's pixels (tone-matched), no source exists
-                    dm, img, off = mv, Vm7[t], np.zeros(2)
-                dx, dy = int(round(off[0])), int(round(off[1]))
-                M = np.float32([[1, 0, dx], [0, 1, dy]])
-                dm2 = cv2.warpAffine(cv2.erode(dm.astype(np.uint8), k3), M, (W, Hh), flags=cv2.INTER_NEAREST)
-                im2 = cv2.warpAffine(img, M, (W, Hh), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
+                    dm, img, ratio = mv.astype(np.uint8), Vm7[t].astype(np.float32), np.ones((Hh, W), np.float32)
+                    Mr = np.float32([[1, 0, 0], [0, 1, 0]])
+                dm2 = cv2.warpAffine(cv2.erode(dm, k3), Mr, (W, Hh), flags=cv2.INTER_NEAREST)
+                im2 = cv2.warpAffine(img, Mr, (W, Hh), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
+                ra2 = cv2.warpAffine(ratio, Mr, (W, Hh), flags=cv2.INTER_LINEAR, borderValue=1.0)
+                sprites.append((dm2, im2))
+                fr = fr * ra2[..., None]  # shadows first, under every object
+            for dm2, im2 in sprites:
                 al = cv2.GaussianBlur(dm2.astype(np.float32), (0, 0), 1.2)[..., None]
                 fr = al * im2 + (1 - al) * fr
             out[t] = fr.round().clip(0, 255).astype(np.uint8)
-            zone[t] = reg
+            zone[t] = reg | (cv2.dilate((np.abs(fr - S7[t]).max(-1) > 6).astype(np.uint8), k3) > 0)
         o = O / "inputs" / i
         m.write(o / "none.mp4", out, fps)
         m.write(o / "src.mp4", out, fps)
