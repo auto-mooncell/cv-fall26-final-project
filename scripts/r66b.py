@@ -25,6 +25,8 @@ SO = R / "runs/r66b"  # shared: frames, masks, seeds, remover backgrounds
 BG = __import__("os").environ.get("R66_BG", "plate")  # 66c: remover
 KEEP_SAME = __import__("os").environ.get("R66_KEEP_SAME", "0") == "1"  # 66c pilot amendment
 FIX66D = __import__("os").environ.get("R66_FIX66D", "0") == "1"  # 66d: donor visibility, rotation gate, soft shadows
+FIX66E = __import__("os").environ.get("R66_FIX66E", "0") == "1"  # 66e: amodal fill of kept static bodies
+REMOVER = __import__("os").environ.get("R66_REMOVER", "minimax")  # 66e: rose
 W, Hh = 1280, 720
 ARMS = ("V", "P0", "P40")
 
@@ -228,6 +230,24 @@ def build(ids):
                 g = (S7[t][ring].astype(np.float32).mean(0) + 1) / (Bt[ring].mean(0) + 1)
                 Bt = (Bt * g.clip(0.8, 1.25)).clip(0, 255)
             fr = (a * Bt + (1 - a) * S7[t]).astype(np.float32)
+            if FIX66E:
+                # 66e: a kept body occluded at t by a body that changes (the ball resting on the box) has no pixels
+                # under the occluder, so the background showed through as a bite. Fill the hidden part from the frame
+                # where the body's mask contains its visible part at t (same pose) and is largest.
+                for o in same:
+                    vis = MS[o][t]
+                    if vis.sum() <= 30:
+                        continue
+                    us = [u for u in range(T) if MS[o][u].sum() > 30 and (MS[o][u] & vis).sum() / vis.sum() > 0.95]
+                    if not us:
+                        continue
+                    u = max(us, key=lambda q: MS[o][q].sum())
+                    hid = cv2.erode((MS[o][u] & ~vis).astype(np.uint8), k3) > 0
+                    if u == t or hid.sum() <= 30:
+                        continue
+                    al = cv2.GaussianBlur(hid.astype(np.float32), (0, 0), 1.2)[..., None]
+                    fr = al * S7[u].astype(np.float32) + (1 - al) * fr
+                    donors.setdefault(f"{o}_amodal", []).append((t, u, round(float(hid.sum()), 0), 0))
             order = sorted(MV, key=lambda o: (np.nonzero(MV[o][t])[0].max() if MV[o][t].any() else -1))
             sprites = []
             for o in order:
@@ -319,14 +339,20 @@ def remove(ids):
     m = r66()
     REPO = R / "third_party/MiniMax-Remover"
     WTS = R / "weights/minimax-remover"
-    sys.path.insert(0, str(REPO))
-    from diffusers.models import AutoencoderKLWan
-    from diffusers.schedulers import UniPCMultistepScheduler
-    from pipeline_minimax_remover import Minimax_Remover_Pipeline
-    from transformer_minimax_remover import Transformer3DModel
-    pipe = Minimax_Remover_Pipeline(transformer=Transformer3DModel.from_pretrained(str(WTS / "transformer"), torch_dtype=torch.float16),
-                                    vae=AutoencoderKLWan.from_pretrained(str(WTS / "vae"), torch_dtype=torch.float16),
-                                    scheduler=UniPCMultistepScheduler.from_pretrained(str(WTS / "scheduler"))).to("cuda")
+    if REMOVER != "rose":
+        sys.path.insert(0, str(REPO))
+        from diffusers.models import AutoencoderKLWan
+        from diffusers.schedulers import UniPCMultistepScheduler
+        from pipeline_minimax_remover import Minimax_Remover_Pipeline
+        from transformer_minimax_remover import Transformer3DModel
+    if REMOVER == "rose":  # 66e: ROSE (removes objects with their shadows), same mask, 16n+1 frames, 480x832, seed 42
+        import r67_rose as RO
+        pipe = RO.build()
+        from rose.utils.utils import get_video_and_mask
+    else:
+        pipe = Minimax_Remover_Pipeline(transformer=Transformer3DModel.from_pretrained(str(WTS / "transformer"), torch_dtype=torch.float16),
+                                        vae=AutoencoderKLWan.from_pretrained(str(WTS / "vae"), torch_dtype=torch.float16),
+                                        scheduler=UniPCMultistepScheduler.from_pretrained(str(WTS / "scheduler"))).to("cuda")
     k25 = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (25, 25))
     k101 = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (101, 101))
     k3 = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
@@ -346,6 +372,20 @@ def remove(ids):
         bB0 = cv2.GaussianBlur(B0.astype(np.float32), (0, 0), 2)
         msk = np.stack([cov[t] | ((cv2.dilate((((np.abs(cv2.GaussianBlur(S7[t].astype(np.float32), (0, 0), 2) - bB0).max(-1) > 12) | (FIX66D & ((bB0.mean(-1) - cv2.GaussianBlur(S7[t].astype(np.float32), (0, 0), 3).mean(-1)) > 6)))
                                                  & near[t]).astype(np.uint8), k3) > 0)) for t in range(T)])
+        if REMOVER == "rose":
+            NF = ((T - 1 + 15) // 16) * 16 + 1
+            idx = [min(t, T - 1) for t in range(NF)]
+            fr_ = [np.asarray(Image.fromarray(S7[k]).resize((832, 480), Image.BICUBIC)) for k in idx]
+            mk_ = [np.asarray(Image.fromarray(msk[k].astype(np.uint8) * 255).resize((832, 480), Image.NEAREST)) for k in idx]
+            vid_t, mask_t, _, _ = get_video_and_mask(input_video_path=fr_, video_length=NF, sample_size=[480, 832], input_mask_path=mk_)
+            with torch.no_grad():
+                res = pipe(prompt="", video=vid_t, mask_video=mask_t, num_frames=NF, num_inference_steps=50,
+                           generator=torch.Generator("cuda").manual_seed(42)).videos
+            vid = RO.to_thwc(res)[:T]
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            m.write(dst, vid, fps, "10")
+            print(i, "bg rose", vid.shape, "mask frac", round(float(msk.mean()), 3), flush=True)
+            continue
         NF = ((T - 1 + 3) // 4) * 4 + 1
         idx = [min(t, T - 1) for t in range(NF)]
         img = torch.from_numpy(np.stack([np.asarray(Image.fromarray(S7[k]).resize((832, 480), Image.BICUBIC)) for k in idx])).float() / 127.5 - 1.0
