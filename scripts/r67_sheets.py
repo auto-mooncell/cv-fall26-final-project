@@ -19,7 +19,8 @@ import r51_common as C  # noqa: E402
 import r40_strips as S  # noqa: E402  (row)
 import r50_stab as ST  # noqa: E402  (camera)
 
-OUT = C.R / "runs/r67"
+OUT = C.R / ("runs/r67b" if os.environ.get("R67B") else "runs/r67")
+B67 = bool(os.environ.get("R67B"))
 K0 = {"P141rm": 28, "P141null": 28, "P130rm": 22, "P40null": 20, "T3rm": 60, "D4rm": 30, "C6null": 50, "T3null": 50}
 
 
@@ -27,11 +28,13 @@ def clips_for(v):
     # round 67 (amendment 11-13): Bernini seed 42 + the round-51 Kiwi-Edit seed-42 clip (anchor) on all edits,
     # ROSE x3 (all seeds, already run) on removals
     c = [("bernini", 42), ("kiwi", 42)]
+    if B67:  # round 67b: our L clips labelled in the same session (L42 everywhere, all 3 seeds on removals)
+        c += [("L", s) for s in (C.SEEDS if v["kind"] == "remove" else [42])]
     return c + ([("rose", s) for s in C.SEEDS] if v["kind"] == "remove" else [])
 
 
 def key_all(its):
-    rng = random.Random(6767)
+    rng = random.Random(6768 if B67 else 6767)
     key = {}
     for i, v in its.items():
         c = clips_for(v)
@@ -40,8 +43,15 @@ def key_all(its):
     return key
 
 
+def path(i, m, s):
+    if m == "L":
+        v = C.items()[i]
+        return Path(v["rdir"]) / "h3_L" / f"{v['item']}__f3_s{s}.npz"
+    return C.O / m / f"{i}__s{s}.npz"
+
+
 def gen(i, m, s):
-    g = np.load(C.O / m / f"{i}__s{s}.npz")["gen"]
+    g = np.load(path(i, m, s))["gen"]
     return np.stack([np.asarray(Image.fromarray(f).resize((960, 544), Image.BILINEAR)) for f in g])
 
 
@@ -106,7 +116,7 @@ def main():
         if only and i not in only:
             continue
         need = [(m, s) for m, s in clips_for(v)]
-        if not all((C.O / m / f"{i}__s{s}.npz").exists() for m, s in need):
+        if not all(path(i, m, s).exists() for m, s in need):
             print("skip (clips missing)", i, flush=True)
             continue
         full(i, v, key[i])
