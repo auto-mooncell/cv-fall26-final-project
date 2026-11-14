@@ -19,7 +19,8 @@ import r51_common as C  # noqa: E402
 import r40_strips as S  # noqa: E402  (row)
 import r50_stab as ST  # noqa: E402  (camera)
 
-OUT = C.R / ("runs/r67b" if os.environ.get("R67B") else "runs/r67")
+B82 = bool(os.environ.get("R82"))
+OUT = C.R / ("runs/r82" if B82 else "runs/r67b" if os.environ.get("R67B") else "runs/r67")
 B67 = bool(os.environ.get("R67B"))
 K0 = {"P141rm": 28, "P141null": 28, "P130rm": 22, "P40null": 20, "T3rm": 60, "D4rm": 30, "C6null": 50, "T3null": 50}
 
@@ -28,13 +29,15 @@ def clips_for(v):
     # round 67 (amendment 11-13): Bernini seed 42 + the round-51 Kiwi-Edit seed-42 clip (anchor) on all edits,
     # ROSE x3 (all seeds, already run) on removals
     c = [("bernini", 42), ("kiwi", 42)]
-    if B67:  # round 67b: our L clips labelled in the same session (L42 everywhere, all 3 seeds on removals)
+    if B82:  # round 82: the routed workflow Z (s42 everywhere, all 3 seeds on removals) + the round-49 L s42 anchor
+        c += [("Z", s) for s in (C.SEEDS if v["kind"] == "remove" else [42])] + [("L", 42)]
+    elif B67:  # round 67b: our L clips labelled in the same session (L42 everywhere, all 3 seeds on removals)
         c += [("L", s) for s in (C.SEEDS if v["kind"] == "remove" else [42])]
     return c + ([("rose", s) for s in C.SEEDS] if v["kind"] == "remove" else [])
 
 
 def key_all(its):
-    rng = random.Random(6768 if B67 else 6767)
+    rng = random.Random(6782 if B82 else 6768 if B67 else 6767)
     key = {}
     for i, v in its.items():
         c = clips_for(v)
@@ -44,6 +47,8 @@ def key_all(its):
 
 
 def path(i, m, s):
+    if m == "Z":
+        return C.R / "runs/r82/Z" / f"{i}__s{s}.npz"
     if m == "L":
         v = C.items()[i]
         return Path(v["rdir"]) / "h3_L" / f"{v['item']}__f3_s{s}.npz"
