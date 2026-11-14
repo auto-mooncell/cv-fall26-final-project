@@ -458,16 +458,20 @@ def pilotstrip(ids):
         print("strip", i, flush=True)
 
 
-def unblind():
+def unblind(lfile="labels66.txt", ofile="labels66_unblind.json", only=None):
     from scipy.stats import binomtest
     key = json.load(open(O / "blind" / "key.json"))
+    if only:
+        key = {n: v for n, v in key.items() if v["id"] in only}
     met = json.load(open(O / "metrics.json"))
     lab = {}
-    for ln in open(O / "labels66.txt"):
+    for ln in open(O / lfile):
         ln = ln.split("#")[0].strip()
         if not ln:
             continue
         n, L, rank, mot, art = (ln.split() + ["none"])[:5]
+        if n not in key:
+            continue
         arm = key[n][L]
         lab.setdefault(key[n]["id"], {})[arm] = {"rank": float(rank), "mot": mot, "art": art.split(",")}
     out = {"per_clip": lab, "pairs": {}, "arms": {}}
@@ -497,7 +501,7 @@ def unblind():
                             "gain_from_rerender": verdict == "ours cleaner" and attr >= 4}
     P = out["pairs"]["C_vs_V"]
     out["rule_C"] = "C cleaner" if P["net"] >= 6 and P["sign_p"] < 0.05 else "VPE cleaner" if -P["net"] >= 6 and P["sign_p"] < 0.05 else "no clear difference"
-    json.dump(out, open(O / "labels66_unblind.json", "w"), indent=1)
+    json.dump(out, open(O / ofile, "w"), indent=1)
     print(json.dumps({k: v for k, v in out.items() if k != "per_clip"}, indent=1))
 
 
@@ -516,6 +520,14 @@ if __name__ == "__main__":
         sheets(args or [x[0] for x in MAIN])
     elif cmd == "unblind":
         unblind()
+    elif cmd == "unblind_extra":
+        # (1) corrected recount: rows whose only blind note was the small dark shapes on the ramp wall right of the
+        #     sofa, which are real scene content (present in S and V; checked after unblinding), set to the sheet's best
+        #     rank; (2) post-hoc split (not pre-registered): real-balls (VPE output 1280x720) vs synthetic (768x432)
+        unblind("labels66_corrected.txt", "labels66_unblind_corrected.json")
+        rb = {x[0] for x in MAIN if x[1] == "real-balls"}
+        unblind("labels66_corrected.txt", "labels66_split_real.json", rb)
+        unblind("labels66_corrected.txt", "labels66_split_synthetic.json", {x[0] for x in MAIN} - rb)
     elif cmd == "pilotstrip":
         pilotstrip(args or [x[0] for x in PILOT])
     elif cmd == "captions":
