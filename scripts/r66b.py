@@ -24,6 +24,7 @@ O = R / "runs" / __import__("os").environ.get("R66_OUT", "r66b")  # 66c: R66_OUT
 SO = R / "runs/r66b"  # shared: frames, masks, seeds, remover backgrounds
 BG = __import__("os").environ.get("R66_BG", "plate")  # 66c: remover
 KEEP_SAME = __import__("os").environ.get("R66_KEEP_SAME", "0") == "1"  # 66c pilot amendment
+FIX66D = __import__("os").environ.get("R66_FIX66D", "0") == "1"  # 66d: donor visibility, rotation gate, soft shadows
 W, Hh = 1280, 720
 ARMS = ("V", "P0", "P40")
 
@@ -177,12 +178,12 @@ def build(ids):
         cov = np.stack([cv2.dilate(c.astype(np.uint8), k25) > 0 for c in objS])
         B0, _ = plate(S7, cov)
         bB0 = cv2.GaussianBlur(B0.astype(np.float32), (0, 0), 2)
-        shad = np.stack([(np.abs(cv2.GaussianBlur(S7[t].astype(np.float32), (0, 0), 2) - bB0).max(-1) > 12) & near[t] for t in range(T)])
+        shad = np.stack([(((np.abs(cv2.GaussianBlur(S7[t].astype(np.float32), (0, 0), 2) - bB0).max(-1) > 12) | (FIX66D & ((bB0.mean(-1) - cv2.GaussianBlur(S7[t].astype(np.float32), (0, 0), 3).mean(-1)) > 6))) & near[t]) for t in range(T)])
         cov = cov | np.stack([cv2.dilate(c.astype(np.uint8), k3) > 0 for c in shad])
         B, never = plate(S7, cov)
         bB = cv2.GaussianBlur(B.astype(np.float32), (0, 0), 2)
         if BG == "remover":  # round 66c: MiniMax-Remover background of the source (all objects + shadows removed)
-            Bg = m.rs(m.read(SO / "bg" / f"{i}.mp4")[0][:T], W, Hh)
+            Bg = m.rs(m.read(SO / __import__("os").environ.get("R66_BGDIR", "bg") / f"{i}.mp4")[0][:T], W, Hh)
         else:
             Bg = np.broadcast_to(B, S7.shape)
         cS = {o: [np.array(np.nonzero(mm[t])[::-1]).mean(1) if mm[t].sum() > 30 else None for t in range(T)] for o, mm in MS.items()}
@@ -214,7 +215,7 @@ def build(ids):
                 if o not in same:
                     chS |= mm[t]
             near_ch = cv2.dilate(chS.astype(np.uint8), k101) > 0 if KEEP_SAME else near[t]
-            shad_t = (np.abs(cv2.GaussianBlur(S7[t].astype(np.float32), (0, 0), 2) - bB).max(-1) > 12) & near_ch
+            shad_t = ((np.abs(cv2.GaussianBlur(S7[t].astype(np.float32), (0, 0), 2) - bB).max(-1) > 12) | (FIX66D & ((bB.mean(-1) - cv2.GaussianBlur(S7[t].astype(np.float32), (0, 0), 3).mean(-1)) > 6))) & near_ch
             reg = (cv2.dilate(chS.astype(np.uint8), k25) > 0) | (cv2.dilate(shad_t.astype(np.uint8), k3) > 0) | \
                   (cv2.dilate(covV.astype(np.uint8), k25) > 0)
             for o in same:  # keep unchanged objects (and their own pixels) exactly as the source
@@ -238,13 +239,25 @@ def build(ids):
                     cand = [u for u in range(T) if cS[o][u] is not None]
                     cvv = canvas(mv, cv_)
                     best, bu, ba = -1.0, None, 0
+                    scores = []
                     for u in cand:
                         for ang in (ANG if True else [0]):
                             cu = cand_canvas(o, u, ang)
                             sc_ = (cvv & cu).sum() / max(1, (cvv | cu).sum())
+                            scores.append((sc_, u, ang))
                             if sc_ > best + 1e-9:
                                 best, bu, ba = sc_, u, ang
-                    if t in cand:
+                    if FIX66D:
+                        # 66d: (b) rotate only when it beats the best unrotated pose by > 0.05;
+                        # (a) among near-best poses (within 0.03) take the most visible donor (largest source mask),
+                        # so an object occluded in the current frame is not pasted with a bite missing
+                        b0 = max((s for s in scores if s[2] == 0), default=(-1.0, None, 0))
+                        if b0[1] is not None and best <= b0[0] + 0.05:
+                            pool_ = [s for s in scores if s[2] == 0 and s[0] >= b0[0] - 0.03]
+                        else:
+                            pool_ = [s for s in scores if s[2] == ba and s[0] >= best - 0.03]
+                        _, bu, ba = max(pool_, key=lambda s: (MS[o][s[1]].sum(), s[0]))
+                    elif t in cand:
                         cu = cand_canvas(o, t, 0)
                         s0 = (cvv & cu).sum() / max(1, (cvv | cu).sum())
                         if s0 >= best - 0.02:
@@ -318,7 +331,7 @@ def remove(ids):
     k101 = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (101, 101))
     k3 = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
     for i in ids:
-        dst = SO / "bg" / f"{i}.mp4"
+        dst = SO / __import__("os").environ.get("R66_BGDIR", "bg") / f"{i}.mp4"
         if dst.exists():
             continue
         S, _, fps = m.load_pair(m.ITEMS[i])
@@ -331,7 +344,7 @@ def remove(ids):
         cov = np.stack([cv2.dilate(c.astype(np.uint8), k25) > 0 for c in objS])
         B0, _ = plate(S7, cov)
         bB0 = cv2.GaussianBlur(B0.astype(np.float32), (0, 0), 2)
-        msk = np.stack([cov[t] | ((cv2.dilate(((np.abs(cv2.GaussianBlur(S7[t].astype(np.float32), (0, 0), 2) - bB0).max(-1) > 12)
+        msk = np.stack([cov[t] | ((cv2.dilate((((np.abs(cv2.GaussianBlur(S7[t].astype(np.float32), (0, 0), 2) - bB0).max(-1) > 12) | (FIX66D & ((bB0.mean(-1) - cv2.GaussianBlur(S7[t].astype(np.float32), (0, 0), 3).mean(-1)) > 6)))
                                                  & near[t]).astype(np.uint8), k3) > 0)) for t in range(T)])
         NF = ((T - 1 + 3) // 4) * 4 + 1
         idx = [min(t, T - 1) for t in range(NF)]
