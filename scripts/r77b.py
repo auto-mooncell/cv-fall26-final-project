@@ -40,7 +40,7 @@ def oracle():
             continue
         gt, st = TR.dedupe(OS.tracks(gts[0])), TR.dedupe(OS.tracks(srcs[0]))
         T = len(next(iter(st.values()))["uv"])
-        f = min(t_e + 4, T - 1)
+        f = min(t_e + int(__import__("os").environ.get("R77_F", "4")), T - 1)
         pair = OS.match(gt, st, f=f, max_px=25.0)
         used = {v for v in pair.values() if v is not None}
         cand = [n for n in st if n not in used and st[n]["area"][t_e] > 0]
