@@ -132,11 +132,17 @@ def root():
     for i, e in r60.manifest().items():
         if e["edit_kind"] != "DELETE":
             continue
-        p = O / "h3_QZ85v" / f"{i}__f1_s42.npz"
-        dst = R / "runs/r55/eval_root/predictions/s2_QZ85v/videos" / e["scene"] / f"{e['case_id']}.mp4"
-        if not p.exists() or dst.exists():
+        arm = os.environ.get("R79_ARM", "QZ85v")
+        p = O / f"h3_{arm}" / f"{i}__f1_s42.npz"
+        dst = R / f"runs/r55/eval_root/predictions/s2_{arm}/videos" / e["scene"] / f"{e['case_id']}.mp4"
+        if dst.exists():
             continue
         dst.parent.mkdir(parents=True, exist_ok=True)
+        if not p.exists():  # no v2 input for this case: same video as the arm it is compared with
+            old = R / f"runs/r55/eval_root/predictions/s2_{os.environ.get('R79_BASE', 'QZ85s')}/videos" / e["scene"] / f"{e['case_id']}.mp4"
+            if old.exists():
+                os.symlink(os.path.realpath(old), dst)
+            continue
         g = np.load(p)["gen"]
         with av.open(str(dst), "w") as c:
             s = c.add_stream("libx264", rate=24)
