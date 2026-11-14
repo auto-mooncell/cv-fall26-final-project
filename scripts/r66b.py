@@ -1,0 +1,366 @@
+"""Round 66b: our rendering against VideoPhysEdit (VPE), with VPE's motion and OUR appearance channel.
+Round 66 re-rendered VPE's own 432p frames; that is not our pipeline. Here the path comes from VPE (per-object masks
+tracked in its output), the appearance from the source at native resolution:
+  P0   no generation: source outside the edit region; inside it a clean plate of the source (masked temporal median)
+       plus every object pasted from the source frame whose mask best matches its pose in VPE (centre-aligned IoU),
+       moved to VPE's position. Inserted objects (no source) take VPE's pixels (tone-matched).
+  P40  P0 refined by H3 inside the object-sized region: round-55d mechanism, cond = inject = P0, sigma 0.40, 50 steps.
+  V    VPE as published, upsampled to the eval grid.
+Eval grid 1280x720 (what a viewer sees next to the source); V's own grid as a secondary metric.
+Subcommands:
+  frames  (cosmos25)  -> runs/r66b/frames/<id>/{S,V}/%05d.jpg (1280x720), seeds.json
+  seg     (void env)  -> runs/r66b/masks/<id>_{S,V}.npz  (SAM2.1 video predictor, box seeds; packed 720p per object)
+  build   (cosmos25)  -> runs/r66b/inputs/<id>/{none.mp4, src.mp4, prompt.txt, meta.json}, zones/<id>.npz, P0
+  evalgrid / metrics / sheets / unblind (cosmos25)"""
+import json
+import sys
+from pathlib import Path
+
+import numpy as np
+
+R = Path("/path/to/project")
+sys.path.insert(0, str(R / "scripts"))
+O = R / "runs/r66b"
+W, Hh = 1280, 720
+ARMS = ("V", "P0", "P40")
+
+
+def r66():
+    import r66 as m
+    return m
+
+
+def ids_all():
+    m = r66()
+    return [x[0] for x in m.MAIN], [x[0] for x in m.PILOT]
+
+
+def pack(m):
+    return np.packbits(m.astype(bool)), np.array(m.shape)
+
+
+def unpack(f, k):
+    return np.unpackbits(f[k])[: int(np.prod(f[k + "_shape"]))].reshape(f[k + "_shape"]).astype(bool)
+
+
+# ---------------------------------------------------------------- frames (CPU)
+def frames(ids):
+    import cv2
+    from PIL import Image
+    m = r66()
+    seeds = json.load(open(O / "seeds.json")) if (O / "seeds.json").exists() else {}
+    for i in ids:
+        it = m.ITEMS[i]
+        _, sc, kind, vp, t_e, obj = it
+        S, V, fps = m.load_pair(it)
+        Vm = m.load_pair(it, True)[1]
+        S7, V7, Vm7 = m.rs(S, W, Hh), m.rs(V, W, Hh), m.rs(Vm, W, Hh)
+        for nm, X in (("S", S7), ("V", V7)):
+            d = O / "frames" / i / nm
+            d.mkdir(parents=True, exist_ok=True)
+            for t, f in enumerate(X):
+                Image.fromarray(f).save(d / f"{t:05d}.jpg", quality=95)
+        np.save(O / "frames" / i / "Vm7.npy", Vm7)
+        objs = [o["id"] for o in m.demo()[sc]["objects"]]
+        boxes = {}
+        for o in objs:
+            p = m.polygons(sc, o, 1, W, Hh)[0]
+            boxes[o] = [int(p[:, 0].min()), int(p[:, 1].min()), int(p[:, 0].max()), int(p[:, 1].max())]
+        vseed = {o: b for o, b in boxes.items() if not (kind == "remove" and o == obj and t_e == 0)}
+        if kind == "insert":  # the inserted object: largest blob of |V - S| at frame 0 (tone-matched V)
+            d = np.abs(cv2.GaussianBlur(Vm7[0].astype(np.float32), (0, 0), 2) - cv2.GaussianBlur(S7[0].astype(np.float32), (0, 0), 2)).max(-1) > 30
+            n, lab, st, _ = cv2.connectedComponentsWithStats(d.astype(np.uint8))
+            k = 1 + int(np.argmax(st[1:, cv2.CC_STAT_AREA]))
+            x, y, w, h = st[k, :4]
+            vseed["inserted"] = [int(x), int(y), int(x + w), int(y + h)]
+        seeds[i] = {"S": boxes, "V": vseed, "t_e": t_e, "kind": kind, "obj": obj, "T": len(S), "fps": fps}
+        print(i, seeds[i], flush=True)
+    json.dump(seeds, open(O / "seeds.json", "w"), indent=1)
+
+
+# ---------------------------------------------------------------- seg (GPU, SAM2.1)
+def seg(ids):
+    import torch
+    from sam2.build_sam import build_sam2_video_predictor
+    pred = build_sam2_video_predictor("configs/sam2.1/sam2.1_hiera_l.yaml", str(R / "weights/sam2.1/sam2.1_hiera_large.pt"), device="cuda")
+    seeds = json.load(open(O / "seeds.json"))
+    for i in ids:
+        s = seeds[i]
+        for nm in ("S", "V"):
+            out = O / "masks" / f"{i}_{nm}.npz"
+            if out.exists():
+                continue
+            T = s["T"]
+            ms = {o: np.zeros((T, Hh, W), bool) for o in s[nm]}
+            with torch.inference_mode(), torch.autocast("cuda", dtype=torch.bfloat16):
+                st = pred.init_state(video_path=str(O / "frames" / i / nm), offload_video_to_cpu=True, offload_state_to_cpu=True)
+                names = sorted(s[nm])
+                for k, o in enumerate(names, 1):
+                    pred.add_new_points_or_box(inference_state=st, frame_idx=0, obj_id=k, box=np.array(s[nm][o], np.float32))
+                for fidx, oids, logits in pred.propagate_in_video(st):
+                    for j, oid in enumerate(oids):
+                        ms[names[int(oid) - 1]][fidx] = (logits[j] > 0).cpu().numpy().squeeze()
+                pred.reset_state(st)
+            if nm == "V" and s["kind"] == "remove" and s["obj"] in ms:  # the removed object does not exist after t_e
+                ms[s["obj"]][s["t_e"]:] = False
+            d = {}
+            for o, mm in ms.items():
+                d[o], d[o + "_shape"] = pack(mm)
+            out.parent.mkdir(parents=True, exist_ok=True)
+            np.savez_compressed(out, **d)
+            print(i, nm, {o: int(mm.sum() / max(1, T)) for o, mm in ms.items()}, flush=True)
+
+
+# ---------------------------------------------------------------- build (CPU)
+def load_masks(i, nm):
+    f = np.load(O / "masks" / f"{i}_{nm}.npz")
+    return {k: unpack(f, k) for k in f.files if not k.endswith("_shape")}
+
+
+def canvas(m, c, half=200):
+    """mask m (H x W) centred at c into a (2*half/2)^2 canvas at half resolution"""
+    import cv2
+    out = np.zeros((2 * half, 2 * half), bool)
+    ys, xs = np.nonzero(m)
+    y0, x0 = int(round(c[1])) - half, int(round(c[0])) - half
+    sel = (ys - y0 >= 0) & (ys - y0 < 2 * half) & (xs - x0 >= 0) & (xs - x0 < 2 * half)
+    out[ys[sel] - y0, xs[sel] - x0] = True
+    return cv2.resize(out.astype(np.uint8), (half, half), interpolation=cv2.INTER_AREA) > 0
+
+
+def build(ids):
+    import cv2
+    m = r66()
+    seeds = json.load(open(O / "seeds.json"))
+    rep = json.load(open(O / "build.json")) if (O / "build.json").exists() else {}
+    k25 = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (25, 25))
+    k3 = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
+    for i in ids:
+        s = seeds[i]
+        it = m.ITEMS[i]
+        T, t_e, fps = s["T"], s["t_e"], s["fps"]
+        S, _, _ = m.load_pair(it)
+        S7 = m.rs(S, W, Hh)
+        Vm7 = np.load(O / "frames" / i / "Vm7.npy")
+        MS, MV = load_masks(i, "S"), load_masks(i, "V")
+        covS = np.zeros((T, Hh, W), bool)
+        for mm in MS.values():
+            covS |= mm
+        covS = np.stack([cv2.dilate(c.astype(np.uint8), k25) > 0 for c in covS])
+        # clean plate: masked temporal median of the source, in row chunks; never-uncovered pixels inpainted
+        B = np.zeros((Hh, W, 3), np.uint8)
+        never = covS.all(0)
+        for y0 in range(0, Hh, 90):
+            X = S7[:, y0:y0 + 90].astype(np.float32)
+            X[covS[:, y0:y0 + 90]] = np.nan
+            with np.errstate(all="ignore"):
+                med = np.nanmedian(X, axis=0)
+            B[y0:y0 + 90] = np.nan_to_num(med).round().clip(0, 255).astype(np.uint8)
+        if never.any():
+            B = cv2.inpaint(B, never.astype(np.uint8), 7, cv2.INPAINT_TELEA)
+        cS = {o: [np.array(np.nonzero(mm[t])[::-1]).mean(1) if mm[t].sum() > 30 else None for t in range(T)] for o, mm in MS.items()}
+        out = S7.copy()
+        zone = np.zeros((T, Hh, W), bool)
+        donors = {}
+        for t in range(t_e, T):
+            covV = np.zeros((Hh, W), bool)
+            for mm in MV.values():
+                covV |= mm[t]
+            reg = cv2.dilate((covS[t] | cv2.dilate(covV.astype(np.uint8), k25).astype(bool)).astype(np.uint8), k3) > 0
+            a = cv2.GaussianBlur(reg.astype(np.float32), (0, 0), 3)[..., None]
+            fr = (a * B + (1 - a) * S7[t]).astype(np.float32)
+            order = sorted(MV, key=lambda o: (np.nonzero(MV[o][t])[0].max() if MV[o][t].any() else -1))
+            for o in order:
+                mv = MV[o][t]
+                if mv.sum() <= 30:
+                    continue
+                cv_ = np.array(np.nonzero(mv)[::-1]).mean(1)
+                if o in MS:
+                    cand = [u for u in range(T) if cS[o][u] is not None]
+                    cvv = canvas(mv, cv_)
+                    sc_ = []
+                    for u in cand:
+                        cu = canvas(MS[o][u], cS[o][u])
+                        sc_.append((cvv & cu).sum() / max(1, (cvv | cu).sum()))
+                    sc_ = np.array(sc_)
+                    best = float(sc_.max())
+                    u = t if (t in cand and sc_[cand.index(t)] >= best - 0.02) else cand[int(sc_.argmax())]
+                    dm, img, off = MS[o][u], S7[u], cv_ - cS[o][u]
+                    donors.setdefault(o, []).append((t, u, round(best, 3)))
+                else:  # inserted object: VPE's pixels (tone-matched), no source exists
+                    dm, img, off = mv, Vm7[t], np.zeros(2)
+                dx, dy = int(round(off[0])), int(round(off[1]))
+                M = np.float32([[1, 0, dx], [0, 1, dy]])
+                dm2 = cv2.warpAffine(cv2.erode(dm.astype(np.uint8), k3), M, (W, Hh), flags=cv2.INTER_NEAREST)
+                im2 = cv2.warpAffine(img, M, (W, Hh), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
+                al = cv2.GaussianBlur(dm2.astype(np.float32), (0, 0), 1.2)[..., None]
+                fr = al * im2 + (1 - al) * fr
+            out[t] = fr.round().clip(0, 255).astype(np.uint8)
+            zone[t] = reg
+        o = O / "inputs" / i
+        m.write(o / "none.mp4", out, fps)
+        m.write(o / "src.mp4", out, fps)
+        (o / "prompt.txt").write_text(m.caption(it) + "\n")
+        (O / "zones").mkdir(parents=True, exist_ok=True)
+        np.savez_compressed(O / "zones" / f"{i}.npz", zone=np.packbits(zone), shape=np.array(zone.shape))
+        (O / "h3_P0").mkdir(parents=True, exist_ok=True)
+        m.write(O / "h3_P0" / f"{i}.mp4", out, fps, "10")
+        meta = {"id": i, "scene": it[1], "kind": it[2], "t_e": t_e, "T": T, "fps": fps, "caption": m.caption(it),
+                "zone_frac_mean": round(float(zone[t_e:].mean()), 4), "never_uncovered_frac": round(float(never.mean()), 4),
+                "donor_iou_median": {k: float(np.median([x[2] for x in v])) for k, v in donors.items()},
+                "donor_same_frame": {k: round(float(np.mean([x[0] == x[1] for x in v])), 3) for k, v in donors.items()}}
+        json.dump(meta, open(o / "meta.json", "w"), indent=1)
+        rep[i] = meta
+        print(json.dumps(meta), flush=True)
+    json.dump(rep, open(O / "build.json", "w"), indent=1)
+
+
+def zone_load(i):
+    f = np.load(O / "zones" / f"{i}.npz")
+    return np.unpackbits(f["zone"])[: int(np.prod(f["shape"]))].reshape(f["shape"]).astype(bool)
+
+
+# ---------------------------------------------------------------- eval (CPU)
+def evalgrid(ids):
+    m = r66()
+    for i in ids:
+        e = O / "eval" / i
+        if (e / "P40.mp4").exists():
+            continue
+        meta = json.load(open(O / "inputs" / i / "meta.json"))
+        S, V, fps = m.load_pair(m.ITEMS[i])
+        e.mkdir(parents=True, exist_ok=True)
+        m.write(e / "S.mp4", m.rs(S, W, Hh), fps, "10")
+        m.write(e / "V.mp4", m.rs(V, W, Hh), fps, "10")
+        for a in ("P0", "P40"):
+            g, _ = m.read(O / f"h3_{a}" / f"{i}.mp4")
+            m.write(e / f"{a}.mp4", m.rs(g[:meta["T"]], W, Hh) if g.shape[1:3] != (Hh, W) else g[:meta["T"]], fps, "10")
+        print("evalgrid", i, flush=True)
+
+
+def eval_load(i):
+    m = r66()
+    e = O / "eval" / i
+    return {a: m.read(e / f"{a}.mp4")[0] for a in ("S",) + ARMS}
+
+
+def metrics(ids):
+    import cv2
+    m = r66()
+    res = {}
+    for i in ids:
+        meta = json.load(open(O / "inputs" / i / "meta.json"))
+        v = eval_load(i)
+        z = zone_load(i)
+        S, t_e, T = v["S"].astype(np.float32), meta["t_e"], len(v["S"])
+        vh, vw = m.load_pair(m.ITEMS[i])[1].shape[1:3]
+        r = {}
+        for a in ARMS:
+            X = v[a].astype(np.float32)
+            out = ~z[t_e:]
+            mse = float(((X[t_e:] - S[t_e:]) ** 2).mean(-1)[out].mean())
+            fr = [t for t in range(t_e, T) if z[t].sum() > 50]
+            lv = [float(cv2.Laplacian(cv2.cvtColor(X[t].astype(np.uint8), cv2.COLOR_RGB2GRAY), cv2.CV_32F, ksize=3)[z[t]].var()) for t in fr]
+            Xs = m.rs(X[fr].astype(np.uint8), vw, vh)  # secondary: V's own grid
+            lvs = [float(cv2.Laplacian(cv2.cvtColor(f, cv2.COLOR_RGB2GRAY), cv2.CV_32F, ksize=3).var()) for f in Xs]
+            fl = [float(np.abs(X[t + 1] - 2 * X[t] + X[t - 1]).mean(-1)[z[t]].mean()) for t in range(max(t_e, 1), T - 1) if z[t].sum() > 50]
+            r[a] = {"psnr_out": round(10 * np.log10(255 ** 2 / max(mse, 1e-6)), 2), "sharp_zone_720": round(float(np.mean(lv)), 1),
+                    "sharp_full_Vgrid": round(float(np.mean(lvs)), 1), "flicker_zone": round(float(np.mean(fl)), 3)}
+        # motion agreement with V: per object, centroid of P0/P40 change vs V change is not separable; use the V-object
+        # masks from seg: centroid distance between V's object mask and the same object's mask re-tracked is not run;
+        # P0 places each object at V's centroid by construction, so report P40-vs-P0 zone PSNR as the drift measure.
+        zz = z[t_e:]
+        d = float(((v["P40"][t_e:].astype(np.float32) - v["P0"][t_e:].astype(np.float32)) ** 2).mean(-1)[zz].mean())
+        r["P40_vs_P0_zone_psnr"] = round(10 * np.log10(255 ** 2 / max(d, 1e-6)), 2)
+        res[i] = r
+        print(i, json.dumps(r), flush=True)
+    json.dump(res, open(O / "metrics.json", "w"), indent=1)
+
+
+def sheets(ids):
+    import hashlib
+    from PIL import Image, ImageDraw
+    rng = np.random.default_rng(6667)
+    order = list(rng.permutation(len(ids)))
+    key = {}
+    (O / "blind").mkdir(parents=True, exist_ok=True)
+    for n, j in enumerate(order, 1):
+        i = ids[j]
+        meta = json.load(open(O / "inputs" / i / "meta.json"))
+        v = eval_load(i)
+        z = zone_load(i)
+        T, t_e = len(v["S"]), meta["t_e"]
+        h, w = v["S"].shape[1:3]
+        perm = rng.permutation(len(ARMS))
+        lab = {"ABC"[k]: ARMS[p] for k, p in enumerate(perm)}
+        key[f"{n:02d}"] = {"id": i, **lab}
+        ys, xs = np.nonzero(z[t_e:].any(0))
+        cw = max((xs.max() - xs.min()) * 1.3, (ys.max() - ys.min()) * 1.3 * 16 / 9, 0.3 * w)
+        cw = min(cw, w)
+        chh = min(cw * 9 / 16, h)
+        cx, cy = (xs.min() + xs.max()) / 2, (ys.min() + ys.max()) / 2
+        X0 = int(np.clip(cx - cw / 2, 0, w - cw))
+        Y0 = int(np.clip(cy - chh / 2, 0, h - chh))
+        box = (X0, Y0, X0 + int(cw), Y0 + int(chh))
+        for kind, tsel, tw in (("crop", np.linspace(t_e, T - 1, 6).round().astype(int), 320),
+                               ("full", np.linspace(t_e, T - 1, 4).round().astype(int)[1:], 640)):
+            th = tw * 9 // 16
+            im = Image.new("RGB", (24 + tw * len(tsel), 18 + 4 * (th + 4)), "black")
+            d = ImageDraw.Draw(im)
+            d.text((4, 3), f"sheet {n:02d} {kind}  frames {[int(t) for t in tsel]}  (T {T}, edit frame {t_e}); row R = source (reference)", fill="white")
+            rows = [("R", v["S"])] + [(L, v[lab[L]]) for L in "ABC"]
+            for r_, (L, X) in enumerate(rows):
+                y = 18 + r_ * (th + 4)
+                d.text((6, y + th // 2 - 6), L, fill="yellow")
+                for c_, t in enumerate(tsel):
+                    f = Image.fromarray(X[t])
+                    f = f.crop(box) if kind == "crop" else f
+                    im.paste(f.resize((tw, th), Image.LANCZOS), (24 + c_ * tw, y))
+            im.save(O / "blind" / f"{n:02d}_{kind}.jpg", quality=93)
+        print("sheet", n, flush=True)
+    kp = O / "blind" / "key.json"
+    json.dump(key, open(kp, "w"), indent=1)
+    hs = hashlib.sha256(kp.read_bytes()).hexdigest()
+    (O / "blind" / "key.sha256").write_text(hs + "  key.json\n")
+    print("key sha256", hs)
+
+
+def unblind(lfile, ofile, only=None):
+    from scipy.stats import binomtest
+    key = json.load(open(O / "blind" / "key.json"))
+    if only:
+        key = {n: v for n, v in key.items() if v["id"] in only}
+    lab = {}
+    for ln in open(O / lfile):
+        ln = ln.split("#")[0].strip()
+        if not ln:
+            continue
+        n, L, rank, mot, art = (ln.split() + ["none"])[:5]
+        if n not in key:
+            continue
+        lab.setdefault(key[n]["id"], {})[key[n][L]] = {"rank": float(rank), "mot": mot, "art": art.split(",")}
+    assert len(lab) == len(key) and all(len(x) == 3 for x in lab.values()), "incomplete labels"
+    out = {"per_clip": lab, "pairs": {}, "arms": {}}
+    for a in ARMS:
+        arts = {}
+        for x in lab.values():
+            for t in x[a]["art"]:
+                arts[t] = arts.get(t, 0) + 1
+        out["arms"][a] = {"mean_rank": round(float(np.mean([x[a]["rank"] for x in lab.values()])), 2), "artifacts": arts,
+                          "motion_dev": sum(x[a]["mot"] == "dev" for x in lab.values())}
+    for a, b in (("P0", "V"), ("P40", "V"), ("P40", "P0")):
+        wv = sum(x[a]["rank"] < x[b]["rank"] for x in lab.values())
+        lv = sum(x[a]["rank"] > x[b]["rank"] for x in lab.values())
+        p = binomtest(wv, wv + lv, 0.5).pvalue if wv + lv else 1.0
+        out["pairs"][f"{a}_vs_{b}"] = {"wins": wv, "losses": lv, "ties": len(lab) - wv - lv, "net": wv - lv, "sign_p": round(float(p), 4)}
+    json.dump(out, open(O / ofile, "w"), indent=1)
+    print(json.dumps({k: v for k, v in out.items() if k != "per_clip"}, indent=1))
+
+
+if __name__ == "__main__":
+    cmd, args = sys.argv[1], sys.argv[2:]
+    main_ids, pilot_ids = ids_all()
+    sel = args if args and args != ["main"] and args != ["pilot"] else (pilot_ids if args == ["pilot"] else main_ids)
+    {"frames": frames, "seg": seg, "build": build, "evalgrid": evalgrid, "metrics": metrics, "sheets": sheets}.get(cmd, lambda x: None)(sel)
+    if cmd == "unblind":
+        unblind(args[0], args[1])
