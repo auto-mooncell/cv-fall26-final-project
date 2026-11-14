@@ -28,7 +28,7 @@ FIX66D = __import__("os").environ.get("R66_FIX66D", "0") == "1"  # 66d: donor vi
 FIX66E = __import__("os").environ.get("R66_FIX66E", "0") == "1"  # 66e: amodal fill of kept static bodies
 REMOVER = __import__("os").environ.get("R66_REMOVER", "minimax")  # 66e: rose
 W, Hh = 1280, 720
-ARMS = ("V", "P0", "P40")
+ARMS = tuple(__import__("os").environ.get("R66_ARMS", "V,P0,P40").split(","))  # 66d/66e: V,P0
 
 
 def r66():
@@ -186,6 +186,10 @@ def build(ids):
         bB = cv2.GaussianBlur(B.astype(np.float32), (0, 0), 2)
         if BG == "remover":  # round 66c: MiniMax-Remover background of the source (all objects + shadows removed)
             Bg = m.rs(m.read(SO / __import__("os").environ.get("R66_BGDIR", "bg") / f"{i}.mp4")[0][:T], W, Hh)
+        elif BG == "hybrid":  # 66e amendment 2: real background (the plate) wherever it was ever seen; remover only where never
+            Br = m.rs(m.read(SO / __import__("os").environ.get("R66_BGDIR", "bg") / f"{i}.mp4")[0][:T], W, Hh).astype(np.float32)
+            wn = cv2.GaussianBlur(cv2.dilate(never.astype(np.uint8), k3).astype(np.float32), (0, 0), 3)[None, ..., None]
+            Bg = (wn * Br + (1 - wn) * B[None].astype(np.float32)).round().clip(0, 255).astype(np.uint8)
         else:
             Bg = np.broadcast_to(B, S7.shape)
         cS = {o: [np.array(np.nonzero(mm[t])[::-1]).mean(1) if mm[t].sum() > 30 else None for t in range(T)] for o, mm in MS.items()}
@@ -218,11 +222,15 @@ def build(ids):
                     chS |= mm[t]
             near_ch = cv2.dilate(chS.astype(np.uint8), k101) > 0 if KEEP_SAME else near[t]
             shad_t = ((np.abs(cv2.GaussianBlur(S7[t].astype(np.float32), (0, 0), 2) - bB).max(-1) > 12) | (FIX66D & ((bB.mean(-1) - cv2.GaussianBlur(S7[t].astype(np.float32), (0, 0), 3).mean(-1)) > 6))) & near_ch
-            reg = (cv2.dilate(chS.astype(np.uint8), k25) > 0) | (cv2.dilate(shad_t.astype(np.uint8), k3) > 0) | \
+            reg = (cv2.dilate(chS.astype(np.uint8), k25) > 0) | (cv2.dilate(shad_t.astype(np.uint8), k25 if FIX66E else k3) > 0) | \
                   (cv2.dilate(covV.astype(np.uint8), k25) > 0)
             for o in same:  # keep unchanged objects (and their own pixels) exactly as the source
                 reg &= ~(cv2.dilate(MS[o][t].astype(np.uint8), k3) > 0)
-            a = cv2.GaussianBlur(reg.astype(np.float32), (0, 0), 3)[..., None]
+            # 66e amendment 3: a real soft penumbra extends past the detected shadow; wider shadow region, wider feather
+            a = cv2.GaussianBlur(reg.astype(np.float32), (0, 0), 7 if FIX66E else 3)[..., None]
+            if FIX66E:
+                for o in same:
+                    a[cv2.dilate(MS[o][t].astype(np.uint8), k3) > 0] = 0.0
             # (5) exposure: the plate is gain-matched per channel to this frame on a ring just outside the region
             ring = (cv2.dilate(reg.astype(np.uint8), k25) > 0) & ~reg & ~near[t]
             Bt = Bg[t].astype(np.float32)
@@ -242,9 +250,10 @@ def build(ids):
                     if not us:
                         continue
                     u = max(us, key=lambda q: MS[o][q].sum())
-                    hid = cv2.erode((MS[o][u] & ~vis).astype(np.uint8), k3) > 0
-                    if u == t or hid.sum() <= 30:
+                    if u == t or (MS[o][u] & ~vis).sum() <= 30:
                         continue
+                    # amendment 2: the whole body from u, so a changed body's shadow on its visible part goes too
+                    hid = cv2.erode(MS[o][u].astype(np.uint8), k3) > 0
                     al = cv2.GaussianBlur(hid.astype(np.float32), (0, 0), 1.2)[..., None]
                     fr = al * S7[u].astype(np.float32) + (1 - al) * fr
                     donors.setdefault(f"{o}_amodal", []).append((t, u, round(float(hid.sum()), 0), 0))
@@ -290,7 +299,18 @@ def build(ids):
                     ratio = np.ones((Hh, W), np.float32)
                     Bu = np.maximum(Bg[u].astype(np.float32), 1.0)
                     rr = (cv2.GaussianBlur(S7[u].astype(np.float32), (0, 0), 1.5).mean(-1) / Bu.mean(-1)).clip(0.15, 1.0)
-                    rr = np.where(rr < 0.93, rr, 1.0)  # only real darkening counts as shadow
+                    if FIX66E:
+                        # amendment 3: divide out the donor frame's exposure (median ratio away from every object), and
+                        # fade the darkening to zero 50 px from the donor mask instead of cutting it at 101 px
+                        far = ~near[u]
+                        gu = float(np.median(rr[far])) if far.sum() > 500 else 1.0
+                        rr = (rr / max(gu, 0.5)).clip(0.15, 1.0)
+                        dist = cv2.distanceTransform((1 - dm).astype(np.uint8), cv2.DIST_L2, 5)
+                        dk = np.clip(1.0 - rr, 0, 1)
+                        dk[dk < 0.04] = 0
+                        rr = 1.0 - dk * np.clip(1.0 - dist / 50.0, 0, 1)
+                    else:
+                        rr = np.where(rr < 0.93, rr, 1.0)  # only real darkening counts as shadow
                     ratio[nb] = rr[nb]
                     ratio = cv2.GaussianBlur(ratio, (0, 0), 2)
                     c0 = cS[o][u]
@@ -408,14 +428,14 @@ def evalgrid(ids):
     m = r66()
     for i in ids:
         e = O / "eval" / i
-        if (e / "P40.mp4").exists():
+        if (e / f"{ARMS[-1]}.mp4").exists():
             continue
         meta = json.load(open(O / "inputs" / i / "meta.json"))
         S, V, fps = m.load_pair(m.ITEMS[i])
         e.mkdir(parents=True, exist_ok=True)
         m.write(e / "S.mp4", m.rs(S, W, Hh), fps, "10")
         m.write(e / "V.mp4", m.rs(V, W, Hh), fps, "10")
-        for a in ("P0", "P40"):
+        for a in [x for x in ARMS if x != "V"]:
             g, _ = m.read(O / f"h3_{a}" / f"{i}.mp4")
             m.write(e / f"{a}.mp4", m.rs(g[:meta["T"]], W, Hh) if g.shape[1:3] != (Hh, W) else g[:meta["T"]], fps, "10")
         print("evalgrid", i, flush=True)
@@ -453,6 +473,10 @@ def metrics(ids):
         # masks from seg: centroid distance between V's object mask and the same object's mask re-tracked is not run;
         # P0 places each object at V's centroid by construction, so report P40-vs-P0 zone PSNR as the drift measure.
         zz = z[t_e:]
+        if "P40" not in ARMS:
+            res[i] = r
+            print(i, json.dumps(r), flush=True)
+            continue
         d = float(((v["P40"][t_e:].astype(np.float32) - v["P0"][t_e:].astype(np.float32)) ** 2).mean(-1)[zz].mean())
         r["P40_vs_P0_zone_psnr"] = round(10 * np.log10(255 ** 2 / max(d, 1e-6)), 2)
         res[i] = r
@@ -476,6 +500,7 @@ def sheets(ids):
         h, w = v["S"].shape[1:3]
         perm = rng.permutation(len(ARMS))
         lab = {"ABC"[k]: ARMS[p] for k, p in enumerate(perm)}
+        LET = "ABC"[:len(ARMS)]
         key[f"{n:02d}"] = {"id": i, **lab}
         ys, xs = np.nonzero(z[t_e:].any(0))
         cw = max((xs.max() - xs.min()) * 1.3, (ys.max() - ys.min()) * 1.3 * 16 / 9, 0.3 * w)
@@ -488,10 +513,10 @@ def sheets(ids):
         for kind, tsel, tw in (("crop", np.linspace(t_e, T - 1, 6).round().astype(int), 320),
                                ("full", np.linspace(t_e, T - 1, 4).round().astype(int)[1:], 640)):
             th = tw * 9 // 16
-            im = Image.new("RGB", (24 + tw * len(tsel), 18 + 4 * (th + 4)), "black")
+            im = Image.new("RGB", (24 + tw * len(tsel), 18 + (1 + len(ARMS)) * (th + 4)), "black")
             d = ImageDraw.Draw(im)
             d.text((4, 3), f"sheet {n:02d} {kind}  frames {[int(t) for t in tsel]}  (T {T}, edit frame {t_e}); row R = source (reference)", fill="white")
-            rows = [("R", v["S"])] + [(L, v[lab[L]]) for L in "ABC"]
+            rows = [("R", v["S"])] + [(L, v[lab[L]]) for L in LET]
             for r_, (L, X) in enumerate(rows):
                 y = 18 + r_ * (th + 4)
                 d.text((6, y + th // 2 - 6), L, fill="yellow")
@@ -522,7 +547,7 @@ def unblind(lfile, ofile, only=None):
         if n not in key:
             continue
         lab.setdefault(key[n]["id"], {})[key[n][L]] = {"rank": float(rank), "mot": mot, "art": art.split(",")}
-    assert len(lab) == len(key) and all(len(x) == 3 for x in lab.values()), "incomplete labels"
+    assert len(lab) == len(key) and all(len(x) == len(ARMS) for x in lab.values()), "incomplete labels"
     out = {"per_clip": lab, "pairs": {}, "arms": {}}
     for a in ARMS:
         arts = {}
@@ -531,7 +556,7 @@ def unblind(lfile, ofile, only=None):
                 arts[t] = arts.get(t, 0) + 1
         out["arms"][a] = {"mean_rank": round(float(np.mean([x[a]["rank"] for x in lab.values()])), 2), "artifacts": arts,
                           "motion_dev": sum(x[a]["mot"] == "dev" for x in lab.values())}
-    for a, b in (("P0", "V"), ("P40", "V"), ("P40", "P0")):
+    for a, b in [p for p in (("P0", "V"), ("P40", "V"), ("P40", "P0")) if p[0] in ARMS and p[1] in ARMS]:
         wv = sum(x[a]["rank"] < x[b]["rank"] for x in lab.values())
         lv = sum(x[a]["rank"] > x[b]["rank"] for x in lab.values())
         p = binomtest(wv, wv + lv, 0.5).pvalue if wv + lv else 1.0
