@@ -23,6 +23,7 @@ sys.path.insert(0, str(R / "scripts"))
 O = R / "runs" / __import__("os").environ.get("R66_OUT", "r66b")  # 66c: R66_OUT=r66c
 SO = R / "runs/r66b"  # shared: frames, masks, seeds, remover backgrounds
 BG = __import__("os").environ.get("R66_BG", "plate")  # 66c: remover
+KEEP_SAME = __import__("os").environ.get("R66_KEEP_SAME", "0") == "1"  # 66c pilot amendment
 W, Hh = 1280, 720
 ARMS = ("V", "P0", "P40")
 
@@ -200,12 +201,24 @@ def build(ids):
         zone = np.zeros((T, Hh, W), bool)
         donors = {}
         for t in range(t_e, T):
+            # 66c pilot amendment: an object whose VPE mask matches its source mask at this frame (IoU > 0.9) is left as
+            # the source (not erased, not pasted); only changed / removed / inserted objects are composited
+            same = {o for o in MV if o in MS and MV[o][t].sum() > 30 and
+                    (MV[o][t] & MS[o][t]).sum() / max(1, (MV[o][t] | MS[o][t]).sum()) > 0.9} if KEEP_SAME else set()
             covV = np.zeros((Hh, W), bool)
-            for mm in MV.values():
-                covV |= mm[t]
-            shad_t = (np.abs(cv2.GaussianBlur(S7[t].astype(np.float32), (0, 0), 2) - bB).max(-1) > 12) & near[t]
-            reg = (cv2.dilate(objS[t].astype(np.uint8), k25) > 0) | (cv2.dilate(shad_t.astype(np.uint8), k3) > 0) | \
+            for o, mm in MV.items():
+                if o not in same:
+                    covV |= mm[t]
+            chS = np.zeros((Hh, W), bool)
+            for o, mm in MS.items():
+                if o not in same:
+                    chS |= mm[t]
+            near_ch = cv2.dilate(chS.astype(np.uint8), k101) > 0 if KEEP_SAME else near[t]
+            shad_t = (np.abs(cv2.GaussianBlur(S7[t].astype(np.float32), (0, 0), 2) - bB).max(-1) > 12) & near_ch
+            reg = (cv2.dilate(chS.astype(np.uint8), k25) > 0) | (cv2.dilate(shad_t.astype(np.uint8), k3) > 0) | \
                   (cv2.dilate(covV.astype(np.uint8), k25) > 0)
+            for o in same:  # keep unchanged objects (and their own pixels) exactly as the source
+                reg &= ~(cv2.dilate(MS[o][t].astype(np.uint8), k3) > 0)
             a = cv2.GaussianBlur(reg.astype(np.float32), (0, 0), 3)[..., None]
             # (5) exposure: the plate is gain-matched per channel to this frame on a ring just outside the region
             ring = (cv2.dilate(reg.astype(np.uint8), k25) > 0) & ~reg & ~near[t]
@@ -218,7 +231,7 @@ def build(ids):
             sprites = []
             for o in order:
                 mv = MV[o][t]
-                if mv.sum() <= 30:
+                if mv.sum() <= 30 or o in same:
                     continue
                 cv_ = np.array(np.nonzero(mv)[::-1]).mean(1)
                 if o in MS:
