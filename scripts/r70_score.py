@@ -15,6 +15,8 @@ ARMS = {"no_edit": ["no_edit"], "C": ["C"], "trk_phys": ["trk_phys"],
         "trk_d4g": ["trk_d4g_s0", "trk_d4g_s1", "trk_d4g_s2"],
         "B": ["B_s42", "B_s2", "B_s3"], "MT": ["MT_s42", "MT_s2", "MT_s3"], "M": ["M_s42", "M_s2", "M_s3"],
         "vace": ["wan_vace_14b"]}
+SELF = {"domino_chain/r70add_edit_remove_domino_1", "mahjong_dice/r70add_edit_remove_red_die",
+        "pool_collision/r70add_edit_remove_cue_ball"}  # amendment 2: self-launched inserts
 CONTRASTS = [("M", "C"), ("M", "no_edit"), ("M", "MT"), ("M", "B"), ("MT", "C"), ("B", "C"), ("trk_d4g", "M"),
              ("trk_phys", "M"), ("trk_d4g", "C"), ("trk_phys", "C")]
 
@@ -62,7 +64,8 @@ def main():
         per[a] = {i: float(np.mean([g[i] for g in got])) for i in ids}
         st = {"seeds": len(got), "n": len(ids)}
         for name, sel in (("all", lambda i: True), ("O7", lambda i: group[i] == "O7"), ("R22", lambda i: group[i] == "R22"),
-                          ("G16", lambda i: group[i] == "G"), ("O7+R22", lambda i: group[i] != "G")):
+                          ("G16", lambda i: group[i] == "G"), ("O7+R22", lambda i: group[i] != "G"),
+                          ("static", lambda i: i not in SELF)):
             xs = [per[a][i] for i in ids if sel(i)]
             if xs:
                 st[name] = {"n": len(xs), "pes": round(float(np.mean(xs)), 3),
@@ -78,7 +81,8 @@ def main():
         ids = sorted(set(per[a]) & set(per[b]))
         d = {i: per[a][i] - per[b][i] for i in ids}
         res["contrasts"][f"{a}-{b}"] = {"all": boot(d, ids, scene, rng),
-                                        "O7+R22": boot(d, [i for i in ids if group[i] != "G"], scene, rng)}
+                                        "O7+R22": boot(d, [i for i in ids if group[i] != "G"], scene, rng),
+                                        "static": boot(d, [i for i in ids if i not in SELF], scene, rng)}
         print(f"{a} - {b}", json.dumps(res["contrasts"][f"{a}-{b}"]), flush=True)
     res["per_case"] = {i: {a: round(per[a][i], 3) for a in per if i in per[a]} for i in sorted(elig)}
     json.dump(res, open(O / "s70.json", "w"), indent=1)
