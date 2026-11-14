@@ -5,7 +5,7 @@ Since then the workflow pins everything outside an edit region and routes edits 
           seed), L -> region render; inserts -> round-47 contact module (runs/<r>/contact.json): no contact -> the INPUT
           (none, the edit with the original motion), contact -> region render.
   region: per clip, in frame-11 coordinates (camera removed with the round-50 similarity homographies H[k]: 11 -> k;
-          identity for round 49): moving pixels |warped frame - median of warped frames| > 30 (mean RGB), components
+          identity for round 49): moving pixels |warped frame k - warped frame k-2| > 25 (mean RGB), components
           >= 60 px, from the edit frame t_e on, united over frames, plus the edited object's area (removal: items box;
           insert: |none - src| > 30 at frame 11), dilated 25 px; warped back to each frame k >= t_e; frames < t_e empty.
   render: the round-49/50/50b L inputs unchanged (same prompt with the layer's text, same none.mp4, f3 feeding) with
@@ -55,11 +55,11 @@ def zones():
                 warped.append(cv2.warpPerspective(src[k], Hi, (W, Hh), flags=cv2.INTER_LINEAR))
                 valid.append(cv2.warpPerspective(np.ones((Hh, W), np.uint8), Hi, (W, Hh), flags=cv2.INTER_NEAREST) > 0)
             warped, valid = np.stack(warped).astype(np.float32), np.stack(valid)
-            X = np.where(valid[..., None], warped, np.nan)
-            bg = np.nanmedian(X[::2], 0)
             U = np.zeros((Hh, W), bool)
-            for k in range(t_e, T):
-                mv = (np.abs(warped[k] - bg).mean(-1) > 30) & valid[k]
+            for k in range(max(t_e, 2), T):
+                # pilot amendment (before any render): two-frame difference in the stabilised frame, not the difference
+                # to the clip median (exposure drift and handheld parallax marked whole frames as moving)
+                mv = (np.abs(warped[k] - warped[k - 2]).mean(-1) > 25) & valid[k] & valid[k - 2]
                 lab, n = ndimage.label(mv)
                 if n:
                     sz = ndimage.sum(mv, lab, range(1, n + 1))
@@ -72,13 +72,33 @@ def zones():
                 none = np.load(ed / "none.npy", mmap_mode="r")
                 E = np.abs(none[11].astype(np.float32) - src[11].astype(np.float32)).mean(-1) > 30
                 E = cv2.morphologyEx(E.astype(np.uint8), cv2.MORPH_OPEN, np.ones((3, 3), np.uint8)) > 0
-            Zr = cv2.dilate((U | E).astype(np.uint8), k25)
-            z = np.zeros((T, 360, 640), bool)
-            for k in range(t_e, T):
-                zk = cv2.warpPerspective(Zr, H[k], (W, Hh), flags=cv2.INTER_NEAREST)
-                z[k] = cv2.resize(zk, (640, 360), interpolation=cv2.INTER_NEAREST) > 0
+            def back(Zr):
+                z = np.zeros((T, 360, 640), bool)
+                for k in range(t_e, T):
+                    zk = cv2.warpPerspective(Zr, H[k], (W, Hh), flags=cv2.INTER_NEAREST)
+                    z[k] = cv2.resize(zk, (640, 360), interpolation=cv2.INTER_NEAREST) > 0
+                return z
+            z = back(cv2.dilate((U | E).astype(np.uint8), k25))
+            how_z = "moving"
+            if z[t_e:].mean() > 0.6:
+                # pilot amendment 2 (before any render): where frame differencing marks most of the frame (shake,
+                # parallax), the region is the round-51 SAM 2.1 tracks of the mover (key) and the removed object, united
+                # over frames in frame-11 coordinates, plus the edited area, dilated 41 px
+                tz = np.load(R / f"runs/r51/tracks/orig/{key}__s0.npz")
+                Ut = np.zeros((Hh, W), bool)
+                for nm in ("key", "removed"):
+                    if f"{nm}__mask" not in tz.files:
+                        continue
+                    mk = np.unpackbits(tz[f"{nm}__mask"], axis=1)[:, :360 * 640].reshape(-1, 360, 640)
+                    for k in range(t_e, min(T, len(mk))):
+                        m = cv2.resize(mk[k].astype(np.uint8), (W, Hh), interpolation=cv2.INTER_NEAREST)
+                        Ut |= cv2.warpPerspective(m, np.linalg.inv(H[k]), (W, Hh), flags=cv2.INTER_NEAREST) > 0
+                k41 = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (41, 41))
+                z = back(cv2.dilate((Ut | E).astype(np.uint8), k41))
+                how_z = "tracks"
             np.savez_compressed(O / f"zones_{r}" / f"{it}.npz", zone=np.packbits(z.reshape(-1)))
             route[key]["zone_frac"] = round(float(z[t_e:].mean()), 3)
+            route[key]["zone_from"] = how_z
             for d in [O / f"inputs_{r}"] + ([O / f"inputs_{r}_rm"] if v["kind"] == "remove" else []):
                 d.mkdir(parents=True, exist_ok=True)
                 if not (d / it).exists():
