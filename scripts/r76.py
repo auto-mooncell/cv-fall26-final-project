@@ -102,6 +102,108 @@ def chain(case, tgt):
     return pred, sorted(changed), ev
 
 
+def chain2(case, tgt):
+    """Amendment (CH2): events from motion, not proximity. An event (t, cause a, body b) is a motion onset of b (smoothed
+    speed < 0.5 px/frame before, > 2 after) or a deflection of b (|v_after - v_before| > max(2, 0.3 |v_before|), 3-frame
+    windows), at t >= t_e, with the nearest other body a within 1.6 (r_a + r_b) + 10 px at t. Chain from the target as
+    CH. Extrapolation is clamped to the frame (a body that leaves it stays at the border)."""
+    import tracks as TR
+    T, t_e = case["T"], case["t_e"]
+    U = {n: TR.fill(v["uv"])[:T].astype(np.float64) for n, v in case["inputs"].items() if n != TR.INS}
+    rad = {n: float(case["inputs"][n]["r"]) for n in U}
+    names = sorted(U)
+    ev = []
+    for b in names:
+        p = U[b]
+        v = np.vstack([np.zeros((1, 2)), np.diff(p, axis=0)])
+        for t in range(max(t_e, 3), T - 3):
+            vb, va = v[t - 3:t].mean(0), v[t + 1:t + 4].mean(0)
+            sb, sa = np.linalg.norm(vb), np.linalg.norm(va)
+            onset = sb < 0.5 and sa > 2.0
+            defl = np.linalg.norm(va - vb) > max(2.0, 0.3 * sb) and sb >= 0.5
+            if not (onset or defl):
+                continue
+            best, bd = None, 1e9
+            for a in names:
+                if a == b:
+                    continue
+                d = float(np.linalg.norm(U[a][t] - p[t]))
+                if d < bd:
+                    best, bd = a, d
+            if best is not None and bd <= 1.6 * (rad[best] + rad[b]) + 10:
+                ev.append((t, best, b))
+    ev.sort()
+    affected, changed = {tgt}, {}
+    for t, a, b in ev:
+        if a in affected and b not in affected:
+            affected.add(b)
+            changed[b] = t
+    pred = {n: U[n].copy() for n in U}
+    pred[tgt][t_e:] = np.nan
+    for n, tc in changed.items():
+        p = U[n]
+        a0 = max(t_e, tc - 3)
+        v = (p[tc] - p[a0]) / (tc - a0) if tc - a0 >= 1 else np.zeros(2)
+        s0 = float(np.linalg.norm(v))
+        w0 = max(t_e, tc - 8)
+        sp = np.linalg.norm(np.diff(p[w0:tc + 1], axis=0), axis=1) if tc - w0 >= 2 else np.array([s0])
+        dec = max(0.0, -float(np.polyfit(np.arange(len(sp)), sp, 1)[0])) if len(sp) >= 3 else 0.0
+        dirv = v / s0 if s0 > 1e-6 else np.zeros(2)
+        q, s = p[tc].copy(), s0
+        for t in range(tc + 1, T):
+            s = max(0.0, s - dec)
+            q = np.clip(q + dirv * s, [0, 0], [1279, 719])
+            pred[n][t] = q
+    return pred, sorted(changed), ev
+
+
+def track2():
+    """CH2 with the benchmark's target name (round 60's resolver, labels only) to test the path rule alone, and CH2 with
+    the round-75 instruction-resolved target (end to end)."""
+    import r60
+    import tracks as TR
+    O.mkdir(parents=True, exist_ok=True)
+    (O / "pred2").mkdir(exist_ok=True)
+    tr60 = json.load(open(R / "runs/r60/track.json"))
+    rows = {}
+    for i, e in r60.manifest().items():
+        if e["edit_kind"] != "DELETE":
+            continue
+        _orig = r60.resolve
+        r60.resolve = lambda tgt, inputs, st, ee: (_orig(tgt, inputs, st, ee) or "__none__")
+        case, why = r60.load(e)
+        r60.resolve = _orig
+        if case is None or not case.get("gt"):
+            rows[i] = {"skip": why}
+            continue
+        name_tgt = case["inputs"].get(TR.INS, {}).get("target")
+        case["inputs"].pop(TR.INS, None)
+        gt_all = dict(case["gt"])
+        r = {"t_e": case["t_e"], "P60": tr60.get(i, {}).get("track_pes")}
+        noedit = {k: TR.fill(v["uv"]) for k, v in case["inputs"].items()}
+        for lab, tgt in (("oracle_name", name_tgt if name_tgt in case["inputs"] else None), ("r75", r75_target(i, case))):
+            if tgt is None:
+                r[lab] = None
+                continue
+            case["gt"] = {k: v for k, v in gt_all.items() if k != tgt and k != name_tgt}
+            pred, ch, ev = chain2(case, tgt)
+            ne = {k: v for k, v in noedit.items()}
+            te_p, te_0 = TR.track_error(pred, case), TR.track_error(ne, case)
+            r[lab] = round(max(-1.0, 1 - te_p / max(te_0, 1e-9)), 3) if te_0 == te_0 and te_p == te_p and te_0 > 1e-6 else None
+            r[lab + "_tgt"], r[lab + "_changed"] = tgt, ch
+            if lab == "oracle_name":
+                np.savez_compressed(O / "pred2" / f"{i}.npz", **pred)
+        rows[i] = r
+        print(i, r, flush=True)
+    json.dump(rows, open(O / "track2.json", "w"), indent=1)
+    for lab in ("oracle_name", "r75"):
+        ok = [r for r in rows.values() if r.get(lab) is not None]
+        both = [r for r in ok if r.get("P60") is not None]
+        print(lab, "n", len(ok), "CH2", round(float(np.mean([r[lab] for r in ok])), 3) if ok else None,
+              "| with P60 n", len(both), "CH2", round(float(np.mean([r[lab] for r in both])), 3) if both else None,
+              "P60", round(float(np.mean([r["P60"] for r in both])), 3) if both else None, flush=True)
+
+
 def track():
     import r60
     import tracks as TR
@@ -148,4 +250,4 @@ def track():
 
 
 if __name__ == "__main__":
-    {"track": track}[sys.argv[1]]()
+    {"track": track, "track2": track2}[sys.argv[1]]()
