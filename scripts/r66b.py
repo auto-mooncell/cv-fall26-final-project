@@ -20,7 +20,9 @@ import numpy as np
 
 R = Path("/path/to/project")
 sys.path.insert(0, str(R / "scripts"))
-O = R / "runs/r66b"
+O = R / "runs" / __import__("os").environ.get("R66_OUT", "r66b")  # 66c: R66_OUT=r66c
+SO = R / "runs/r66b"  # shared: frames, masks, seeds, remover backgrounds
+BG = __import__("os").environ.get("R66_BG", "plate")  # 66c: remover
 W, Hh = 1280, 720
 ARMS = ("V", "P0", "P40")
 
@@ -48,7 +50,7 @@ def frames(ids):
     import cv2
     from PIL import Image
     m = r66()
-    seeds = json.load(open(O / "seeds.json")) if (O / "seeds.json").exists() else {}
+    seeds = json.load(open(SO / "seeds.json")) if (SO / "seeds.json").exists() else {}
     for i in ids:
         it = m.ITEMS[i]
         _, sc, kind, vp, t_e, obj = it
@@ -56,11 +58,11 @@ def frames(ids):
         Vm = m.load_pair(it, True)[1]
         S7, V7, Vm7 = m.rs(S, W, Hh), m.rs(V, W, Hh), m.rs(Vm, W, Hh)
         for nm, X in (("S", S7), ("V", V7)):
-            d = O / "frames" / i / nm
+            d = SO / "frames" / i / nm
             d.mkdir(parents=True, exist_ok=True)
             for t, f in enumerate(X):
                 Image.fromarray(f).save(d / f"{t:05d}.jpg", quality=95)
-        np.save(O / "frames" / i / "Vm7.npy", Vm7)
+        np.save(SO / "frames" / i / "Vm7.npy", Vm7)
         objs = [o["id"] for o in m.demo()[sc]["objects"]]
         boxes = {}
         for o in objs:
@@ -75,7 +77,7 @@ def frames(ids):
             vseed["inserted"] = [int(x), int(y), int(x + w), int(y + h)]
         seeds[i] = {"S": boxes, "V": vseed, "t_e": t_e, "kind": kind, "obj": obj, "T": len(S), "fps": fps}
         print(i, seeds[i], flush=True)
-    json.dump(seeds, open(O / "seeds.json", "w"), indent=1)
+    json.dump(seeds, open(SO / "seeds.json", "w"), indent=1)
 
 
 # ---------------------------------------------------------------- seg (GPU, SAM2.1)
@@ -83,17 +85,17 @@ def seg(ids):
     import torch
     from sam2.build_sam import build_sam2_video_predictor
     pred = build_sam2_video_predictor("configs/sam2.1/sam2.1_hiera_l.yaml", str(R / "weights/sam2.1/sam2.1_hiera_large.pt"), device="cuda")
-    seeds = json.load(open(O / "seeds.json"))
+    seeds = json.load(open(SO / "seeds.json"))
     for i in ids:
         s = seeds[i]
         for nm in ("S", "V"):
-            out = O / "masks" / f"{i}_{nm}.npz"
+            out = SO / "masks" / f"{i}_{nm}.npz"
             if out.exists():
                 continue
             T = s["T"]
             ms = {o: np.zeros((T, Hh, W), bool) for o in s[nm]}
             with torch.inference_mode(), torch.autocast("cuda", dtype=torch.bfloat16):
-                st = pred.init_state(video_path=str(O / "frames" / i / nm), offload_video_to_cpu=True, offload_state_to_cpu=True)
+                st = pred.init_state(video_path=str(SO / "frames" / i / nm), offload_video_to_cpu=True, offload_state_to_cpu=True)
                 names = sorted(s[nm])
                 for k, o in enumerate(names, 1):
                     pred.add_new_points_or_box(inference_state=st, frame_idx=0, obj_id=k, box=np.array(s[nm][o], np.float32))
@@ -113,7 +115,7 @@ def seg(ids):
 
 # ---------------------------------------------------------------- build (CPU)
 def load_masks(i, nm):
-    f = np.load(O / "masks" / f"{i}_{nm}.npz")
+    f = np.load(SO / "masks" / f"{i}_{nm}.npz")
     return {k: unpack(f, k) for k in f.files if not k.endswith("_shape")}
 
 
@@ -153,7 +155,7 @@ def build(ids):
     it; (4) the pose match also searches in-plane rotations of the donor mask (-60..60 deg, step 5)."""
     import cv2
     m = r66()
-    seeds = json.load(open(O / "seeds.json"))
+    seeds = json.load(open(SO / "seeds.json"))
     rep = json.load(open(O / "build.json")) if (O / "build.json").exists() else {}
     k25 = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (25, 25))
     k101 = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (101, 101))
@@ -165,7 +167,7 @@ def build(ids):
         T, t_e, fps = s["T"], s["t_e"], s["fps"]
         S, _, _ = m.load_pair(it)
         S7 = m.rs(S, W, Hh)
-        Vm7 = np.load(O / "frames" / i / "Vm7.npy")
+        Vm7 = np.load(SO / "frames" / i / "Vm7.npy")
         MS, MV = load_masks(i, "S"), load_masks(i, "V")
         objS = np.zeros((T, Hh, W), bool)
         for mm in MS.values():
@@ -177,8 +179,11 @@ def build(ids):
         shad = np.stack([(np.abs(cv2.GaussianBlur(S7[t].astype(np.float32), (0, 0), 2) - bB0).max(-1) > 12) & near[t] for t in range(T)])
         cov = cov | np.stack([cv2.dilate(c.astype(np.uint8), k3) > 0 for c in shad])
         B, never = plate(S7, cov)
-        Bf = np.maximum(B.astype(np.float32), 1.0)
         bB = cv2.GaussianBlur(B.astype(np.float32), (0, 0), 2)
+        if BG == "remover":  # round 66c: MiniMax-Remover background of the source (all objects + shadows removed)
+            Bg = m.rs(m.read(SO / "bg" / f"{i}.mp4")[0][:T], W, Hh)
+        else:
+            Bg = np.broadcast_to(B, S7.shape)
         cS = {o: [np.array(np.nonzero(mm[t])[::-1]).mean(1) if mm[t].sum() > 30 else None for t in range(T)] for o, mm in MS.items()}
         cache = {}
 
@@ -204,7 +209,7 @@ def build(ids):
             a = cv2.GaussianBlur(reg.astype(np.float32), (0, 0), 3)[..., None]
             # (5) exposure: the plate is gain-matched per channel to this frame on a ring just outside the region
             ring = (cv2.dilate(reg.astype(np.uint8), k25) > 0) & ~reg & ~near[t]
-            Bt = B.astype(np.float32)
+            Bt = Bg[t].astype(np.float32)
             if ring.sum() > 200:
                 g = (S7[t][ring].astype(np.float32).mean(0) + 1) / (Bt[ring].mean(0) + 1)
                 Bt = (Bt * g.clip(0.8, 1.25)).clip(0, 255)
@@ -237,7 +242,8 @@ def build(ids):
                     img = S7[u].astype(np.float32)
                     nb = (cv2.dilate(dm, k101) > 0) & ~objS[u]
                     ratio = np.ones((Hh, W), np.float32)
-                    rr = (cv2.GaussianBlur(S7[u].astype(np.float32), (0, 0), 1.5).mean(-1) / Bf.mean(-1)).clip(0.15, 1.0)
+                    Bu = np.maximum(Bg[u].astype(np.float32), 1.0)
+                    rr = (cv2.GaussianBlur(S7[u].astype(np.float32), (0, 0), 1.5).mean(-1) / Bu.mean(-1)).clip(0.15, 1.0)
                     rr = np.where(rr < 0.93, rr, 1.0)  # only real darkening counts as shadow
                     ratio[nb] = rr[nb]
                     ratio = cv2.GaussianBlur(ratio, (0, 0), 2)
@@ -275,6 +281,55 @@ def build(ids):
         rep[i] = meta
         print(json.dumps(meta), flush=True)
     json.dump(rep, open(O / "build.json", "w"), indent=1)
+
+
+def remove(ids):
+    """Round 66c: MiniMax-Remover on the SOURCE with every object (and its shadow, as found against the median plate)
+    masked, round-57 settings (832x480, 12 steps, dilation iterations 6, seed 42); frames padded with the last frame to
+    4k+1. -> SO/bg/<id>.mp4 at 832x480 (upsampled to 1280x720 at build time)."""
+    import cv2
+    import torch
+    from PIL import Image
+    m = r66()
+    REPO = R / "third_party/MiniMax-Remover"
+    WTS = R / "weights/minimax-remover"
+    sys.path.insert(0, str(REPO))
+    from diffusers.models import AutoencoderKLWan
+    from diffusers.schedulers import UniPCMultistepScheduler
+    from pipeline_minimax_remover import Minimax_Remover_Pipeline
+    from transformer_minimax_remover import Transformer3DModel
+    pipe = Minimax_Remover_Pipeline(transformer=Transformer3DModel.from_pretrained(str(WTS / "transformer"), torch_dtype=torch.float16),
+                                    vae=AutoencoderKLWan.from_pretrained(str(WTS / "vae"), torch_dtype=torch.float16),
+                                    scheduler=UniPCMultistepScheduler.from_pretrained(str(WTS / "scheduler"))).to("cuda")
+    k25 = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (25, 25))
+    k101 = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (101, 101))
+    k3 = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
+    for i in ids:
+        dst = SO / "bg" / f"{i}.mp4"
+        if dst.exists():
+            continue
+        S, _, fps = m.load_pair(m.ITEMS[i])
+        S7 = m.rs(S, W, Hh)
+        T = len(S7)
+        objS = np.zeros((T, Hh, W), bool)
+        for mm in load_masks(i, "S").values():
+            objS |= mm
+        near = np.stack([cv2.dilate(c.astype(np.uint8), k101) > 0 for c in objS])
+        cov = np.stack([cv2.dilate(c.astype(np.uint8), k25) > 0 for c in objS])
+        B0, _ = plate(S7, cov)
+        bB0 = cv2.GaussianBlur(B0.astype(np.float32), (0, 0), 2)
+        msk = np.stack([cov[t] | ((cv2.dilate(((np.abs(cv2.GaussianBlur(S7[t].astype(np.float32), (0, 0), 2) - bB0).max(-1) > 12)
+                                                 & near[t]).astype(np.uint8), k3) > 0)) for t in range(T)])
+        NF = ((T - 1 + 3) // 4) * 4 + 1
+        idx = [min(t, T - 1) for t in range(NF)]
+        img = torch.from_numpy(np.stack([np.asarray(Image.fromarray(S7[k]).resize((832, 480), Image.BICUBIC)) for k in idx])).float() / 127.5 - 1.0
+        mk = torch.from_numpy(np.stack([np.asarray(Image.fromarray(msk[k].astype(np.uint8) * 255).resize((832, 480), Image.NEAREST)) > 127
+                                        for k in idx])[..., None].astype(np.float32))
+        out = pipe(images=img, masks=mk, num_frames=NF, height=480, width=832, num_inference_steps=12,
+                   generator=torch.Generator("cuda").manual_seed(42), iterations=6).frames[0]
+        vid = (np.asarray(out)[:T] * 255).round().clip(0, 255).astype(np.uint8)
+        m.write(dst, vid, fps, "10")
+        print(i, "bg", vid.shape, "mask frac", round(float(msk.mean()), 3), flush=True)
 
 
 def zone_load(i):
@@ -342,7 +397,7 @@ def metrics(ids):
 def sheets(ids):
     import hashlib
     from PIL import Image, ImageDraw
-    rng = np.random.default_rng(6667)
+    rng = np.random.default_rng(int(__import__("os").environ.get("R66_RNG", "6667")))  # 66c: 6668
     order = list(rng.permutation(len(ids)))
     key = {}
     (O / "blind").mkdir(parents=True, exist_ok=True)
@@ -423,6 +478,6 @@ if __name__ == "__main__":
     cmd, args = sys.argv[1], sys.argv[2:]
     main_ids, pilot_ids = ids_all()
     sel = args if args and args != ["main"] and args != ["pilot"] else (pilot_ids if args == ["pilot"] else main_ids)
-    {"frames": frames, "seg": seg, "build": build, "evalgrid": evalgrid, "metrics": metrics, "sheets": sheets}.get(cmd, lambda x: None)(sel)
+    {"frames": frames, "seg": seg, "remove": remove, "build": build, "evalgrid": evalgrid, "metrics": metrics, "sheets": sheets}.get(cmd, lambda x: None)(sel)
     if cmd == "unblind":
         unblind(args[0], args[1])
