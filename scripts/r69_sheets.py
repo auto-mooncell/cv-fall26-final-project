@@ -164,7 +164,7 @@ def add():
 def judge():
     import r69_judge as J
     st = sys.argv[2]
-    (J.O / "clips").mkdir(parents=True, exist_ok=True)
+    (J.O / ("clips" + J.SUF)).mkdir(parents=True, exist_ok=True)
     if st == "r69R":
         its = rm_items()
         key = json.load(open(RM / "blind_key.json"))
@@ -181,7 +181,7 @@ def judge():
                           desc=["full frames, first half of the clip", "zoom on the object's region, first half",
                                 "full frames, second half", "zoom on the object's region, second half"])
         out = [c for c in out if c["row"] != "NULL"]
-    json.dump(out, open(J.O / "clips" / f"{st}.json", "w"), indent=0)
+    json.dump(out, open(J.O / ("clips" + J.SUF) / f"{st}.json", "w"), indent=0)
     print(st, len(out))
 
 

@@ -36,14 +36,17 @@ def judge(st, cid, raw):
 def set_r():
     items = {k: v for k, v in json.load(open(R / "runs/r69/rm/items.json")).items() if not v.get("dropped")}
     key = json.load(open(R / "runs/r69/rm/blind_key.json"))
-    hum = {}
-    for f in sorted(glob.glob(str(R / "runs/r69/rm/labels69R_*.txt"))):
-        for ln in open(f):
-            t = ln.split("#")[0].split()
-            if ln.startswith("#") or len(t) < 3:
-                continue
-            hum[(t[0], t[1])] = t[2]
-    raters = {"human": hum,
+    def rd(pat):
+        out = {}
+        for f in sorted(glob.glob(str(R / "runs/r69/rm" / pat))):
+            for ln in open(f):
+                t = ln.split("#")[0].split()
+                if ln.startswith("#") or len(t) < 3:
+                    continue
+                out[(t[0], t[1])] = t[2]
+        return out
+    hum, hum2 = rd("labels69R_*.txt"), rd("labels69Rr2_*.txt")
+    raters = {"human": hum, "rater2": hum2,
               "judge_v1": {(it, L): judge("r69R", f"{it}__{L}", "raw") for it in key for L in key[it]},
               "judge_v2": {(it, L): judge("r69R", f"{it}__{L}", "raw_v2") for it in key for L in key[it]}}
     out = {"n_items": len(key)}
@@ -69,7 +72,7 @@ def set_r():
                                h["L_len"] >= h[x + "_len"] + math.ceil(0.11 * nh)}
         out[name] = {"counts": {g: dict(v) for g, v in cnt.items()}, "rule": rule,
                      "null_false_pass": f"{cnt['all']['N_len']}/{cnt['all']['N_n']}", "n_labels": sum(v is not None for v in lab.values())}
-    for name in ("judge_v1", "judge_v2"):
+    for name in ("rater2", "judge_v1", "judge_v2"):
         ps = [(hum[k], raters[name][k]) for k in hum if raters[name].get(k)]
         out[f"agree_{name}"] = {"n": len(ps), "k3": kappa(ps), "k_len": kappa(ps, LEN), "k_str": kappa(ps, STR),
                                 "raw": round(sum(a == b for a, b in ps) / max(1, len(ps)), 3)}
