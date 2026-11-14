@@ -25,6 +25,7 @@ def main():
     ap.add_argument("--instr", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--lines", type=int, default=3, help="expected label lines per sheet")
+    ap.add_argument("--regex", default=r" [A-Z] [cws]", help="label line after the id")
     a = ap.parse_args()
     key = Path(os.path.expanduser("~/.anthropic_api_key")).read_text().strip()
     client = anthropic.Anthropic(api_key=key, max_retries=5)
@@ -58,7 +59,7 @@ def main():
                 print(nn, "refusal", file=sys.stderr, flush=True)
                 break
             text = "".join(b.text for b in r.content if b.type == "text")
-            lines = [ln.strip() for ln in text.splitlines() if re.fullmatch(re.escape(nn) + r" [A-Z] [cws]", ln.strip())]
+            lines = [ln.strip() for ln in text.splitlines() if re.fullmatch(re.escape(nn) + a.regex, ln.strip())]
             if len(lines) >= a.lines:
                 with open(out, "a") as f:
                     f.write("\n".join(lines[: max(a.lines, len(lines))]) + "\n")
