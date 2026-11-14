@@ -27,6 +27,38 @@ KEEP_SAME = __import__("os").environ.get("R66_KEEP_SAME", "0") == "1"  # 66c pil
 FIX66D = __import__("os").environ.get("R66_FIX66D", "0") == "1"  # 66d: donor visibility, rotation gate, soft shadows
 FIX66E = __import__("os").environ.get("R66_FIX66E", "0") == "1"  # 66e: amodal fill of kept static bodies
 REMOVER = __import__("os").environ.get("R66_REMOVER", "minimax")  # 66e: rose
+FIX66F = __import__("os").environ.get("R66_FIX66F", "0") == "1"  # 66f: static-shadow removal, donor speed match
+
+
+def deshadow(Bt, ch, kept):
+    """66f: shadows baked into the background (a static body's own shadow is in the median plate, so the plate test
+    cannot see it). At 320x180: reference = morphological closing of the luminance (41 px ~ 164 px full res), blurred;
+    shadow candidates = 0.45 < L / ref < 0.9 with the chromaticity kept (|chroma - blurred chroma| < 0.05; a black
+    object is darker than 0.45 and is left alone); only components touching a changed body's source mask (dilated) and
+    not touching a kept body. Those pixels are relit by ref / L (smoothed). -> (gain 720p, mask 720p)"""
+    import cv2
+    sm = cv2.resize(Bt.astype(np.float32), (320, 180), interpolation=cv2.INTER_AREA)
+    L = sm.mean(-1) + 1.0
+    ref = cv2.GaussianBlur(cv2.morphologyEx(L, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (41, 41))), (0, 0), 5)
+    ref = np.maximum(ref, L)
+    r = L / ref
+    chrom = sm / (sm.sum(-1, keepdims=True) + 3.0)
+    chr_ref = cv2.GaussianBlur(chrom, (0, 0), 8)
+    cand = (r < 0.9) & (r > 0.45) & (np.abs(chrom - chr_ref).max(-1) < 0.05)
+    cand = cv2.morphologyEx(cand.astype(np.uint8), cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3)))
+    k5 = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
+    chs = cv2.dilate(cv2.resize(ch.astype(np.uint8), (320, 180), interpolation=cv2.INTER_NEAREST), k5) > 0
+    kps = cv2.dilate(cv2.resize(kept.astype(np.uint8), (320, 180), interpolation=cv2.INTER_NEAREST), k5) > 0
+    n, lab = cv2.connectedComponents(cand)
+    keep = np.zeros(cand.shape, bool)
+    for c in range(1, n):
+        cm = lab == c
+        if (cm & chs).any() and not (cm & kps).any():
+            keep |= cm
+    g = np.where(keep, ref / L, 1.0).astype(np.float32)
+    g = cv2.GaussianBlur(g, (0, 0), 1.5)
+    return (cv2.resize(g, (Bt.shape[1], Bt.shape[0]), interpolation=cv2.INTER_LINEAR),
+            cv2.resize(keep.astype(np.uint8), (Bt.shape[1], Bt.shape[0]), interpolation=cv2.INTER_NEAREST) > 0)
 W, Hh = 1280, 720
 ARMS = tuple(__import__("os").environ.get("R66_ARMS", "V,P0,P40").split(","))  # 66d/66e: V,P0
 
@@ -193,6 +225,11 @@ def build(ids):
         else:
             Bg = np.broadcast_to(B, S7.shape)
         cS = {o: [np.array(np.nonzero(mm[t])[::-1]).mean(1) if mm[t].sum() > 30 else None for t in range(T)] for o, mm in MS.items()}
+        cV = {o: [np.array(np.nonzero(mm[t])[::-1]).mean(1) if mm[t].sum() > 30 else None for t in range(T)] for o, mm in MV.items()}
+
+        def spd(c, u):
+            a_, b_ = c[max(u - 1, 0)], c[min(u + 1, len(c) - 1)]
+            return float(np.linalg.norm(b_ - a_) / 2) if a_ is not None and b_ is not None else 0.0
         cache = {}
 
         def cand_canvas(o, u, ang):
@@ -224,6 +261,13 @@ def build(ids):
             shad_t = ((np.abs(cv2.GaussianBlur(S7[t].astype(np.float32), (0, 0), 2) - bB).max(-1) > 12) | (FIX66D & ((bB.mean(-1) - cv2.GaussianBlur(S7[t].astype(np.float32), (0, 0), 3).mean(-1)) > 6))) & near_ch
             reg = (cv2.dilate(chS.astype(np.uint8), k25) > 0) | (cv2.dilate(shad_t.astype(np.uint8), k25 if FIX66E else k3) > 0) | \
                   (cv2.dilate(covV.astype(np.uint8), k25) > 0)
+            gain_t = None
+            if FIX66F:
+                kept = np.zeros((Hh, W), bool)
+                for o in same:
+                    kept |= MS[o][t]
+                gain_t, ds_t = deshadow(Bg[t], chS, kept)
+                reg |= cv2.dilate(ds_t.astype(np.uint8), k25) > 0
             for o in same:  # keep unchanged objects (and their own pixels) exactly as the source
                 reg &= ~(cv2.dilate(MS[o][t].astype(np.uint8), k3) > 0)
             # 66e amendment 3: a real soft penumbra extends past the detected shadow; wider shadow region, wider feather
@@ -234,6 +278,8 @@ def build(ids):
             # (5) exposure: the plate is gain-matched per channel to this frame on a ring just outside the region
             ring = (cv2.dilate(reg.astype(np.uint8), k25) > 0) & ~reg & ~near[t]
             Bt = Bg[t].astype(np.float32)
+            if gain_t is not None:
+                Bt = (Bt * gain_t[..., None]).clip(0, 255)
             if ring.sum() > 200:
                 g = (S7[t][ring].astype(np.float32).mean(0) + 1) / (Bt[ring].mean(0) + 1)
                 Bt = (Bt * g.clip(0.8, 1.25)).clip(0, 255)
@@ -286,6 +332,13 @@ def build(ids):
                         else:
                             pool_ = [s for s in scores if s[2] == ba and s[0] >= best - 0.03]
                         _, bu, ba = max(pool_, key=lambda s: (MS[o][s[1]].sum(), s[0]))
+                        if FIX66F:
+                            # 66f: among visible donors (>= 90 % of the most visible), match the object's speed in V,
+                            # so a fast-rolling donor's motion blur is not pasted onto a slow ball (and vice versa)
+                            amax = max(MS[o][s[1]].sum() for s in pool_)
+                            vis_ = [s for s in pool_ if MS[o][s[1]].sum() >= 0.9 * amax]
+                            spv = spd(cV[o], t)
+                            _, bu, ba = min(vis_, key=lambda s: (abs(spd(cS[o], s[1]) - spv), -s[0]))
                     elif t in cand:
                         cu = cand_canvas(o, t, 0)
                         s0 = (cvv & cu).sum() / max(1, (cvv | cu).sum())
