@@ -31,7 +31,8 @@ _DBG = __import__("os").environ.get("PHYS_DEBUG") == "1"
 DIRCHECK = __import__("os").environ.get("PHYS_DIRCHECK") == "1"  # round 87
 ACC = __import__("os").environ.get("PHYS_ACC") == "1"  # round 88: free bodies keep their measured source acceleration
 ACC2 = __import__("os").environ.get("PHYS_ACC2") == "1"  # round 88 amendment: without the braking component
-MOMENTUM = __import__("os").environ.get("PHYS_MOMENTUM") == "1"  # round 89: partner must exchange momentum
+MOMENTUM = __import__("os").environ.get("PHYS_MOMENTUM") in ("1", "2")  # round 89: partner must exchange momentum
+MOM2 = __import__("os").environ.get("PHYS_MOMENTUM") == "2"  # round 89 amendment
 FRAME = __import__("os").environ.get("PHYS_FRAME", "")  # round 88: "WxH": free bodies stop at the frame edge
 
 
@@ -89,11 +90,13 @@ def source_events(tracks: dict, radii: dict, thresh: float = 1.5, walls: list | 
                 if d < bd:
                     best, bd = m, d
             near = best is not None and bd < 0.6 * (radii[n] + radii[best])
+            rejected = False  # round 89 fix: only a jump whose in-reach partner was rejected becomes a wall
             if MOMENTUM:
                 # round 89: the partner is the nearest object within reach whose own velocity also jumps within +-3
                 # frames (momentum is exchanged); a jump with no such partner is a wall / static obstacle
                 cands = sorted((float(np.linalg.norm(tracks[n][t] - uv[t]) - radii[n] - radii[m]), m)
                                for m, uv in tracks.items() if m != n)
+                best0, bd0 = best, bd
                 best, near = None, False
                 for d_m, m in cands:
                     if d_m >= 0.6 * (radii[n] + radii[m]):
@@ -103,6 +106,16 @@ def source_events(tracks: dict, radii: dict, thresh: float = 1.5, walls: list | 
                     if len(dvm) and dvm.max() > thresh:
                         best, bd, near = m, d_m, True
                         break
+                if not near and MOM2 and best0 is not None and bd0 < 0.6 * (radii[n] + radii[best0]):
+                    # round 89 amendment: no partner exchanged momentum (a chain's middle body can pass a push on while
+                    # barely moving): keep the nearest one if the impulse direction is possible, else it is a wall
+                    vb_, va_ = v[max(t - 2, 0)], v[min(t + 3, len(v) - 1)]
+                    u, jmp = tracks[n][t] - tracks[best0][t], va_ - vb_
+                    if np.linalg.norm(u) > 1e-6 and np.linalg.norm(jmp) > 1e-6 and                             float(np.dot(jmp / np.linalg.norm(jmp), u / np.linalg.norm(u))) > 0.2:
+                        best, bd, near = best0, bd0, True
+                rejected = (not near) and best0 is not None and bd0 < 0.6 * (radii[n] + radii[best0])
+                if not near:
+                    best, bd = best0, bd0
             if near and DIRCHECK:
                 # round 87: a contact must push n away from its partner (the velocity change has a positive component
                 # along partner -> n); otherwise the jump is a wall / static obstacle (a crib seen next to a ball that
@@ -115,7 +128,7 @@ def source_events(tracks: dict, radii: dict, thresh: float = 1.5, walls: list | 
             if near:
                 if not ev[n] or t - ev[n][-1][0] > 3:
                     ev[n].append((int(t), best))
-            elif walls is not None and (best is None or DIRCHECK or MOMENTUM or bd > 2.0 * (radii[n] + radii[best])):
+            elif walls is not None and (best is None or DIRCHECK or rejected or bd > 2.0 * (radii[n] + radii[best])):
                 vb, va = v[max(t - 2, 0)], v[min(t + 3, len(v) - 1)]
                 jump = va - vb
                 if np.linalg.norm(jump) < 1e-6 or np.linalg.norm(vb) < 1.0:
