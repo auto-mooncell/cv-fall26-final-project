@@ -139,6 +139,8 @@ def ask():
                 content.append({"type": "image", "source": {"type": "base64", "media_type": "image/jpeg",
                                                             "data": base64.standard_b64encode((d / name).read_bytes()).decode()}})
         content.append({"type": "text", "text": (PROMPT_E if os.environ.get("R91_EVID") == "1" else PROMPT).format(instr=b["instruction"], te=b["t_e"], labels=", ".join(others))})
+        if os.environ.get("R91_KIN") == "1" and (d / "kin.txt").exists():  # round 96: measured source kinematics
+            content.insert(len(content) - 1, {"type": "text", "text": (d / "kin.txt").read_text()})
         answers = []
         for k in range(int(os.environ.get("R91_CALLS", "3"))):
             r = client.messages.create(model="claude-opus-5-5", max_tokens=16000, thinking={"type": "adaptive"},
@@ -223,7 +225,7 @@ def score():
     res = {}
     for i, (e, case, tgt) in cases().items():
         f = O / "vlm" / i / "answers.json"
-        if not f.exists() or not case.get("gt"):
+        if not f.exists():  # round 93: build the path even without a GT pairing (only the track metric needs it)
             continue
         b = json.load(open(O / "vlm" / i / "bodies.json"))
         inv = {v: k for k, v in b["labels"].items()}
@@ -245,6 +247,8 @@ def score():
         pred = plan_paths(case, tgt, plan, tcs)
         (O / "pred").mkdir(parents=True, exist_ok=True)
         np.savez_compressed(O / "pred" / f"{i}.npz", **pred)
+        if not case.get("gt"):
+            continue
         noedit = {k: TR.fill(v["uv"]) for k, v in case["inputs"].items() if k != TR.INS}
         tp, t0 = TR.track_error(pred, case), TR.track_error(noedit, case)
         if t0 == t0 and tp == tp:

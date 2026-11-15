@@ -122,6 +122,8 @@ def ask():
                                                 "data": base64.standard_b64encode((d / "keys.jpg").read_bytes()).decode()}},
                    {"type": "text", "text": PROMPT.format(instr=b["instruction"], te=b["t_e"], tl=" and ".join(b["targets"]) or "?",
                                                           labels=", ".join(b["labels"].values()))}]
+        if os.environ.get("R94_KIN") == "1" and (d / "kin.txt").exists():  # round 96: measured source kinematics
+            content.insert(1, {"type": "text", "text": (d / "kin.txt").read_text()})
         answers = []
         for _ in range(n_calls):
             try:
