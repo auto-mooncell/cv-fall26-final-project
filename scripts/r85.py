@@ -175,7 +175,7 @@ def static():
         if not c:
             continue
         st = TR.dedupe(OS.tracks(c[0]))
-        inputs = {n: {"uv": TR._nan_uv(st[n])} for n in st if (st[n]["area"] > 0).any()}
+        inputs = {n: {"uv": TR._nan_uv(st[n]), "r": TR._radius(st[n]["area"])} for n in st if (st[n]["area"] > 0).any()}
         t_e = max(int(e.get("applies_from_frame") or 1) - 1, 0)
         tgt = e.get("object_id")
         if tgt in inputs or resolve85(tgt, inputs, st, e, t_e) is not None:
