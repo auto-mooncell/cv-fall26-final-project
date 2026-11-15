@@ -23,13 +23,13 @@ COL = [(255, 0, 255), (0, 255, 255), (255, 255, 0), (255, 128, 0), (0, 255, 0), 
 
 
 def cases():
+    """one case at a time (all 92 with their masks do not fit in memory)"""
     import r85
-    out = {}
     for i, e in r85.sets().items():
         case, why = r85.load85(e)
         if case is not None:
-            out[i] = (e, case)
-    return out
+            case.pop("src_raw", None)
+            yield i, e, case
 
 
 def targets(case):
@@ -49,7 +49,7 @@ def frames():
             break
     if font is None:
         font = ImageFont.load_default(size=56)
-    for i, (e, case) in cases().items():
+    for i, e, case in cases():
         d = O / "vlm" / i
         if (d / "bodies.json").exists():
             continue
@@ -196,7 +196,7 @@ def score():
     pred85 = json.load(open(R / "runs/r85/track.json"))
     res = {}
     (O / "pred").mkdir(parents=True, exist_ok=True)
-    for i, (e, case) in cases().items():
+    for i, e, case in cases():
         f = O / "vlm" / i / "answers.json"
         if not f.exists():
             continue
@@ -228,5 +228,42 @@ def score():
         print(f"{v['tpes']:+.2f} (pred85 {v['pred85'] if v['pred85'] is None else round(v['pred85'], 2)}) {k} {v['plan']}", flush=True)
 
 
+def zones():
+    """(cosmos25) regions from the F3 paths, the round-85 rule (r60.zone_of) -> runs/r94/zones, zones.json"""
+    import r60
+    import r85
+    (O / "zones").mkdir(parents=True, exist_ok=True)
+    zinfo = {}
+    for i, e in r85.sets().items():
+        f = O / "pred" / f"{i}.npz"
+        if not f.exists():
+            continue
+        case, _ = r85.load85(e)
+        pz = np.load(f)
+        pred = {k: pz[k] for k in pz.files}
+        td, box, movers = r60.zone_of(case, pred)
+        z = np.zeros((96, 360, 640), bool)
+        if box:
+            z[:, box[1]:box[3], box[0]:box[2]] = True
+        np.savez_compressed(O / "zones" / f"{i}.npz", zone=np.packbits(z.reshape(-1)))
+        zinfo[i] = {"box": box, "t_e_pred": td if td is not None else case["t_e"], "movers": movers}
+    json.dump(zinfo, open(O / "zones.json", "w"), indent=1)
+    print("zones", len(zinfo), flush=True)
+
+
+def _as_r85():
+    """run round 85's proxy / root with runs/r94 as their output dir (pred, zones.json, inputs_QZ, h3_<arm>)"""
+    import r85
+    if not (O / "static.json").exists():
+        os.symlink(os.path.realpath(R / "runs/r85/static.json"), O / "static.json")
+    r85.O = O
+    return r85
+
+
 if __name__ == "__main__":
-    {"frames": frames, "ask": ask, "score": score}[sys.argv[1]]()
+    if sys.argv[1] == "proxy":
+        _as_r85().proxy()
+    elif sys.argv[1] == "root":
+        _as_r85().root(sys.argv[2], sys.argv[3])
+    else:
+        {"frames": frames, "ask": ask, "score": score, "zones": zones}[sys.argv[1]]()
