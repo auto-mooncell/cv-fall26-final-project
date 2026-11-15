@@ -31,6 +31,7 @@ _DBG = __import__("os").environ.get("PHYS_DEBUG") == "1"
 DIRCHECK = __import__("os").environ.get("PHYS_DIRCHECK") == "1"  # round 87
 ACC = __import__("os").environ.get("PHYS_ACC") == "1"  # round 88: free bodies keep their measured source acceleration
 ACC2 = __import__("os").environ.get("PHYS_ACC2") == "1"  # round 88 amendment: without the braking component
+MOMENTUM = __import__("os").environ.get("PHYS_MOMENTUM") == "1"  # round 89: partner must exchange momentum
 FRAME = __import__("os").environ.get("PHYS_FRAME", "")  # round 88: "WxH": free bodies stop at the frame edge
 
 
@@ -88,6 +89,20 @@ def source_events(tracks: dict, radii: dict, thresh: float = 1.5, walls: list | 
                 if d < bd:
                     best, bd = m, d
             near = best is not None and bd < 0.6 * (radii[n] + radii[best])
+            if MOMENTUM:
+                # round 89: the partner is the nearest object within reach whose own velocity also jumps within +-3
+                # frames (momentum is exchanged); a jump with no such partner is a wall / static obstacle
+                cands = sorted((float(np.linalg.norm(tracks[n][t] - uv[t]) - radii[n] - radii[m]), m)
+                               for m, uv in tracks.items() if m != n)
+                best, near = None, False
+                for d_m, m in cands:
+                    if d_m >= 0.6 * (radii[n] + radii[m]):
+                        break
+                    vm = vel[m]
+                    dvm = np.linalg.norm(np.diff(vm[max(t - 3, 0):min(t + 5, len(vm))], axis=0), axis=1)
+                    if len(dvm) and dvm.max() > thresh:
+                        best, bd, near = m, d_m, True
+                        break
             if near and DIRCHECK:
                 # round 87: a contact must push n away from its partner (the velocity change has a positive component
                 # along partner -> n); otherwise the jump is a wall / static obstacle (a crib seen next to a ball that
@@ -100,7 +115,7 @@ def source_events(tracks: dict, radii: dict, thresh: float = 1.5, walls: list | 
             if near:
                 if not ev[n] or t - ev[n][-1][0] > 3:
                     ev[n].append((int(t), best))
-            elif walls is not None and (best is None or DIRCHECK or bd > 2.0 * (radii[n] + radii[best])):
+            elif walls is not None and (best is None or DIRCHECK or MOMENTUM or bd > 2.0 * (radii[n] + radii[best])):
                 vb, va = v[max(t - 2, 0)], v[min(t + 3, len(v) - 1)]
                 jump = va - vb
                 if np.linalg.norm(jump) < 1e-6 or np.linalg.norm(vb) < 1.0:
