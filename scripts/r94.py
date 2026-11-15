@@ -212,6 +212,14 @@ def score():
             u = TR.fill(case["inputs"][n]["uv"]).astype(np.float64)
             p = plan.get(n, "unchanged")
             pred[n] = u if p == "unchanged" or np.isnan(u).any() else scaled(u, p[0], p[1], T)
+            if os.environ.get("R94_GEOM") == "G1" and isinstance(p, tuple):
+                # round 98: never past the end of the observed source path (V94 extrapolated in image pixels along
+                # the last heading: the volleyball flew up into the sofa by frame 9, curling stones off the sheet)
+                seg = np.linalg.norm(np.diff(u[p[0]:T], axis=0), axis=1)
+                cum = np.concatenate([[0.0], np.cumsum(seg)])
+                for t in range(p[0], T):
+                    if p[1] * cum[t - p[0]] > cum[-1]:
+                        pred[n][t] = u[T - 1]
         np.savez_compressed(O / "pred" / f"{i}.npz", **pred)
         if not case.get("gt"):
             continue
@@ -259,6 +267,8 @@ def _as_r85():
     if not (O / "static.json").exists():
         os.symlink(os.path.realpath(R / "runs/r85/static.json"), O / "static.json")
     r85.O = O
+    if os.environ.get("R94_GEOM") == "G1":  # round 98: depth-consistent sprites in the SET proxy
+        os.environ["TR_SPRITE"] = "nearest"
     return r85
 
 

@@ -193,11 +193,32 @@ def render(case: dict, pred: dict) -> np.ndarray:
         y0, y1, x0, x1 = ys.min(), ys.max() + 1, xs.min(), xs.max() + 1
         sprites[n] = (img[y0:y1, x0:x1].copy(), m[y0:y1, x0:x1], np.array([xs.mean() - x0, ys.mean() - y0]))
     out = src.copy()
+    near = __import__("os").environ.get("TR_SPRITE") == "nearest"
+    U = {n: fill(st[n]["uv"]) for n in sprites if n in st} if near else {}
+    cache = {}
+
+    def nearest(n, p, t):
+        """round 98: the sprite from the source frame where the body is nearest the target position (size and pose
+        match the depth there), as the round-79/80 delete proxy does; the first-frame sprite pasted a near-camera
+        bowling ball / volleyball at the far end of the lane / room"""
+        cand = [q for q in range(min(T, len(st[n]["mask"]))) if st[n]["area"][q] > 0 and not np.isnan(U[n][q, 0])]
+        if not cand:
+            return sprites[n]
+        q = cand[int(np.argmin([np.linalg.norm(U[n][q] - p) + (0.0 if q <= t else 0.5) for q in cand]))]
+        if (n, q) not in cache:
+            m = cv2.erode(O.full(st[n]["mask"][q], W, H).astype(np.uint8), np.ones((3, 3), np.uint8)).astype(bool)
+            ys, xs = np.nonzero(m)
+            if len(xs) == 0:
+                cache[(n, q)] = sprites[n]
+            else:
+                y0, y1, x0, x1 = ys.min(), ys.max() + 1, xs.min(), xs.max() + 1
+                cache[(n, q)] = (src[q][y0:y1, x0:x1].copy(), m[y0:y1, x0:x1], np.array([xs.mean() - x0, ys.mean() - y0]))
+        return cache[(n, q)]
     for t in range(t_e, min(T, case["T"])):
         fr = plate.copy()
         vis = [n for n in sprites if not np.isnan(pred[n][t, 0])]  # NaN = not visible (e.g. pocketed)
         for n in sorted(vis, key=lambda n: pred[n][t, 1]):
-            img, m, c = sprites[n]
+            img, m, c = nearest(n, pred[n][t], t) if near and n in U else sprites[n]
             x0, y0 = int(round(pred[n][t, 0] - c[0])), int(round(pred[n][t, 1] - c[1]))
             h, w = m.shape
             xa, ya, xb, yb = max(x0, 0), max(y0, 0), min(x0 + w, W), min(y0 + h, H)
