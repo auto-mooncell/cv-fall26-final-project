@@ -26,10 +26,12 @@ COL = [(255, 0, 255), (0, 255, 255), (255, 255, 0), (255, 128, 0), (0, 255, 0), 
 
 def cases():
     import r60
-    orc = json.load(open(R / "runs/r77/oracle.json"))
+    orc = json.load(open(os.environ.get("R77_ORACLE", str(R / "runs/r77/oracle.json"))))
     out = {}
     for i, e in r60.manifest().items():
         if e["edit_kind"] != "DELETE" or not orc.get(i, {}).get("oracle"):
+            continue
+        if os.environ.get("R91_ONLY") and i not in os.environ["R91_ONLY"].split(","):  # round 93: new cases only
             continue
         e2 = dict(e)
         e2["object_id"] = orc[i]["oracle"]
@@ -84,7 +86,7 @@ def frames():
             tiles.append(np.asarray(im.resize((640, 360))))
         grid = np.concatenate([np.concatenate(tiles[:3], 1), np.concatenate(tiles[3:], 1)], 0)
         Image.fromarray(grid).save(d / "keys.jpg", quality=88)
-        cond = next((p for p in (R / "runs/r84/inputs_QZ" / i / "none.mp4",) if p.exists()), None)
+        cond = next((p for p in (R / "runs/r84/inputs_QZ" / i / "none.mp4", R / "runs/r80/inputs_QZ93c" / i / "none.mp4") if p.exists()), None)
         if cond is not None:
             with av.open(str(cond)) as c:
                 cf = [f.to_ndarray(format="rgb24") for f in c.decode(video=0)]

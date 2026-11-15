@@ -32,7 +32,7 @@ def cases():
     import oracle_sprites as OS
     import r60
     import tracks as TR
-    orc = json.load(open(R / "runs/r77/oracle.json"))
+    orc = json.load(open(os.environ.get("R77_ORACLE", str(R / "runs/r77/oracle.json"))))
     out = {}
     only = os.environ.get("R80_ONLY")
     for i, e in r60.manifest().items():

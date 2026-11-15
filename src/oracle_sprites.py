@@ -36,6 +36,13 @@ def tracks(path: Path) -> dict:
         area = z[f"{n}__area"].astype(np.float64).copy()
         area[m.reshape(len(m), -1).mean(1) > MAX_FRAC] = 0  # a "track" covering >3% of the frame grabbed the table
         out[n] = {"uv": z[f"{n}__uv"].astype(np.float32), "area": area, "mask": m}
+    if __import__("os").environ.get("R93_EXTRA"):  # round 93: instruction-grounded target tracks (r75 resolver masks)
+        xf = E.ROOT / "runs/r93/extra" / Path(path).name
+        if xf.exists():
+            x = np.load(xf)
+            for n in sorted({k.split("__")[0] for k in x.files}):
+                m = np.unpackbits(x[f"{n}__mask"], axis=-1, count=MW * MH).reshape(-1, MH, MW).astype(bool)
+                out[n] = {"uv": x[f"{n}__uv"].astype(np.float32), "area": x[f"{n}__area"].astype(np.float64), "mask": m}
     return out
 
 

@@ -25,7 +25,7 @@ def predict():
     import r60
     import track_physics2d as PH
     import tracks as TR
-    orc = json.load(open(R / "runs/r77/oracle.json"))
+    orc = json.load(open(os.environ.get("R77_ORACLE", str(R / "runs/r77/oracle.json"))))
     (O / "pred").mkdir(parents=True, exist_ok=True)
     (O / "zones").mkdir(parents=True, exist_ok=True)
     man = r60.manifest()
