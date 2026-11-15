@@ -29,6 +29,26 @@ from tracks import INS, fill
 
 _DBG = __import__("os").environ.get("PHYS_DEBUG") == "1"
 DIRCHECK = __import__("os").environ.get("PHYS_DIRCHECK") == "1"  # round 87
+ACC = __import__("os").environ.get("PHYS_ACC") == "1"  # round 88: free bodies keep their measured source acceleration
+FRAME = __import__("os").environ.get("PHYS_FRAME", "")  # round 88: "WxH": free bodies stop at the frame edge
+
+
+def measured_acc(raw: np.ndarray, events_t: list, thresh: float = 1.5) -> np.ndarray:
+    """round 88: a body's own acceleration while it moves freely in the source (median second difference over frames
+    with speed > 1 px/frame, away (+-3 frames) from its contacts and from any velocity jump); |a| < 0.15 px/frame^2 -> 0.
+    A dropped ball measures image-plane gravity; a rolling ball measures ~0 (its braking is the decay)."""
+    v = np.gradient(smooth(raw), axis=0)
+    a = np.gradient(v, axis=0)
+    sp = np.linalg.norm(v, axis=1)
+    dv = np.linalg.norm(np.diff(v, axis=0), axis=1)
+    bad = np.zeros(len(raw), bool)
+    for t in list(events_t) + [int(x) for x in np.nonzero(dv > thresh)[0]]:
+        bad[max(t - 3, 0):t + 4] = True
+    ok = (sp > 1.0) & ~bad
+    if ok.sum() < 4:
+        return np.zeros(2)
+    m = np.median(a[ok], axis=0)
+    return m if np.linalg.norm(m) >= 0.15 else np.zeros(2)
 
 
 def smooth(x: np.ndarray, k: int = 5) -> np.ndarray:
@@ -274,6 +294,8 @@ def predict(inputs: dict, t_e: int, T: int, e_rest: float | None = None, substep
     if e_rest is None:
         e_rest = restitution(src, events)
     vsrc = {k: np.gradient(uv, axis=0) for k, uv in src.items()}
+    acc = {k: measured_acc(raw[k], [t for t, _ in events.get(k, [])]) for k in src} if ACC else {}
+    fw, fh = (float(x) for x in FRAME.split("x")) if FRAME else (None, None)
     contacts = {k: [] for k in src}  # per object: (other, frame) of every source contact it took part in
     for a_, evs in events.items():
         for te_, b_ in evs:
@@ -416,6 +438,11 @@ def predict(inputs: dict, t_e: int, T: int, e_rest: float | None = None, substep
                         vel[n] = vel[n] + np.array([0.0, 0.5 * radii.get(n, 10.0) / substeps])
                         continue
                     vel[n] = vel[n] * (dk.get(n, d) if n not in bounced else d) ** (1 / substeps)
+                    if ACC and n in acc:
+                        vel[n] = vel[n] + acc[n] / substeps
+                    if fw is not None and not (0 <= pos[n][0] <= fw and 0 <= pos[n][1] <= fh):
+                        pos[n] = np.clip(pos[n], [0, 0], [fw, fh])
+                        vel[n] = np.zeros(2)
                     for p_w, n_w, e_w in walls:  # bounce off cushions seen in the source
                         depth = float(np.dot(pos[n] - p_w, n_w))
                         if depth < 0 and float(np.dot(vel[n], n_w)) < 0:
