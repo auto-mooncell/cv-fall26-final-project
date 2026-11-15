@@ -113,6 +113,14 @@ Answer with a JSON object only, as the last line, for example:
 {{"A": "unchanged", "B": "still", "C": ["continue", 23]}}"""
 
 
+PROMPT_E = PROMPT.replace(
+    'Answer with a JSON object only, as the last line, for example:',
+    'Be conservative: removing X changes an object ONLY if, in the original video, X (or an object X set in motion) '
+    'visibly touches it. For every "still" or "continue" you must be able to name the frame where that contact is '
+    'visible in the keyframes; if you cannot point to such a frame, the answer is "unchanged". Also give the frame for '
+    '"still", as ["still", frame]. ' + chr(10) + 'Answer with a JSON object only, as the last line, for example:')
+
+
 def ask():
     import base64
     import anthropic
@@ -128,7 +136,7 @@ def ask():
             if (d / name).exists():
                 content.append({"type": "image", "source": {"type": "base64", "media_type": "image/jpeg",
                                                             "data": base64.standard_b64encode((d / name).read_bytes()).decode()}})
-        content.append({"type": "text", "text": PROMPT.format(instr=b["instruction"], te=b["t_e"], labels=", ".join(others))})
+        content.append({"type": "text", "text": (PROMPT_E if os.environ.get("R91_EVID") == "1" else PROMPT).format(instr=b["instruction"], te=b["t_e"], labels=", ".join(others))})
         answers = []
         for k in range(int(os.environ.get("R91_CALLS", "3"))):
             r = client.messages.create(model="claude-opus-5-5", max_tokens=16000, thinking={"type": "adaptive"},
@@ -175,10 +183,22 @@ def plan_paths(case, tgt, plan, tcs=None):
                     rr = rr[(sp[:-1] > 1.0) & (rr > 0.7) & (rr < 1.05)]
                     dd = float(np.clip(np.median(rr), 0.85, 1.0)) if len(rr) >= 3 else d
                 pos = raw[n][tc].copy()
+                acc = np.zeros(2)
+                if os.environ.get("R91_QUAD") == "1":  # F2f: constant acceleration fitted on the 8 pre-contact frames
+                    seg = raw[n][max(tc - 8, 0):tc + 1]
+                    if len(seg) >= 5:
+                        tt = np.arange(len(seg)) - (len(seg) - 1)
+                        cx, cy = np.polyfit(tt, seg[:, 0], 2), np.polyfit(tt, seg[:, 1], 2)
+                        v = np.array([cx[1], cy[1]])
+                        acc = 2 * np.array([cx[0], cy[0]])
+                        if np.linalg.norm(acc) < 0.15:
+                            acc = np.zeros(2)
                 for t in range(tc, T):
                     p[t] = pos
                     pos = np.clip(pos + v, [0, 0], [1280, 720])
-                    v = v * dd
+                    if pos[0] in (0, 1280) or pos[1] in (0, 720):
+                        v = np.zeros(2); acc = np.zeros(2)
+                    v = v * dd + acc
         out[n] = p
     return out
 
