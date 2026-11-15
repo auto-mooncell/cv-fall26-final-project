@@ -130,7 +130,7 @@ def ask():
                                                             "data": base64.standard_b64encode((d / name).read_bytes()).decode()}})
         content.append({"type": "text", "text": PROMPT.format(instr=b["instruction"], te=b["t_e"], labels=", ".join(others))})
         answers = []
-        for k in range(3):
+        for k in range(int(os.environ.get("R91_CALLS", "3"))):
             r = client.messages.create(model="claude-opus-5-5", max_tokens=16000, thinking={"type": "adaptive"},
                                        messages=[{"role": "user", "content": content}])
             text = "".join(x.text for x in r.content if x.type == "text")
@@ -168,11 +168,17 @@ def plan_paths(case, tgt, plan, tcs=None):
             if hit:
                 tc = hit[0]
                 v = np.median(np.gradient(raw[n], axis=0)[max(tc - 6, 0):max(tc - 1, 1)], axis=0)
+                dd = d
+                if os.environ.get("R91_OWNDECAY") == "1":  # F2c: the body's own braking before the contact
+                    sp = np.linalg.norm(np.gradient(raw[n], axis=0), axis=1)[max(tc - 12, 0):max(tc - 1, 1)]
+                    rr = sp[1:] / np.maximum(sp[:-1], 1e-6)
+                    rr = rr[(sp[:-1] > 1.0) & (rr > 0.7) & (rr < 1.05)]
+                    dd = float(np.clip(np.median(rr), 0.85, 1.0)) if len(rr) >= 3 else d
                 pos = raw[n][tc].copy()
                 for t in range(tc, T):
                     p[t] = pos
                     pos = np.clip(pos + v, [0, 0], [1280, 720])
-                    v = v * d
+                    v = v * dd
         out[n] = p
     return out
 
@@ -198,6 +204,9 @@ def score():
                     if how == "continue" and isinstance(fr, (int, float)):
                         frames_.setdefault(inv[L], []).append(int(fr))
         plan = {n: max(set(v), key=v.count) for n, v in votes.items()}
+        mv = int(os.environ.get("R91_MINVOTES", "0"))  # F2d: a change only if at least mv calls agree, else unchanged
+        if mv:
+            plan = {n: (h if h == "unchanged" or votes[n].count(h) >= mv else "unchanged") for n, h in plan.items()}
         tcs = {n: int(np.median(v)) for n, v in frames_.items()}
         pred = plan_paths(case, tgt, plan, tcs)
         (O / "pred").mkdir(parents=True, exist_ok=True)
@@ -217,5 +226,26 @@ def score():
         print(f"{v['tpes']:+.2f} (pred {base.get(k, {}).get('tpes', float('nan')):+.2f}) {k} {v['plan']}", flush=True)
 
 
+def zones():
+    """regions for the VLM paths (r60.zone_of, as round 60 / 81) + links to the round-81 zones for the other cases"""
+    import r60
+    (O / "zones").mkdir(parents=True, exist_ok=True)
+    for i, (e, case, tgt) in cases().items():
+        f = O / "pred" / f"{i}.npz"
+        if not f.exists():
+            continue
+        pz = np.load(f)
+        pred = {k: pz[k] for k in pz.files}
+        td, box, movers = r60.zone_of(case, pred)
+        z = np.zeros((96, 360, 640), bool)
+        if box:
+            z[:, box[1]:box[3], box[0]:box[2]] = True
+        np.savez_compressed(O / "zones" / f"{i}.npz", zone=np.packbits(z.reshape(-1)))
+        print(i, box, movers, flush=True)
+    for f in (R / "runs/r81/zones").glob("*.npz"):
+        if not (O / "zones" / f.name).exists():
+            os.symlink(os.path.realpath(f), O / "zones" / f.name)
+
+
 if __name__ == "__main__":
-    {"frames": frames, "ask": ask, "score": score}[sys.argv[1]]()
+    {"frames": frames, "ask": ask, "score": score, "zones": zones}[sys.argv[1]]()
