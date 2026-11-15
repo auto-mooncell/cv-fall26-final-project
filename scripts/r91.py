@@ -19,7 +19,7 @@ import numpy as np
 R = Path("/path/to/project")
 sys.path.insert(0, str(R / "scripts"))
 sys.path.insert(0, str(R / "src"))
-O = R / "runs/r91"
+O = R / os.environ.get("R91_OUT", "runs/r91")  # F2b writes runs/r91b (frames linked from r91)
 BM = R / "data/benchmarks/PCVE-RigidBench-full"
 COL = [(255, 0, 255), (0, 255, 255), (255, 255, 0), (255, 128, 0), (0, 255, 0), (255, 0, 0), (0, 128, 255), (255, 255, 255)]
 
@@ -43,10 +43,14 @@ def frames():
     import av
     from PIL import Image, ImageDraw, ImageFont
     import tracks as TR
-    try:
-        font = ImageFont.truetype("/usr/share/fonts/dejavu/DejaVuSans-Bold.ttf", 34)
-    except Exception:
-        font = ImageFont.load_default()
+    font = None
+    for fp in ("/usr/share/fonts/dejavu/DejaVuSans-Bold.ttf", "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans-Bold.ttf",
+               "/usr/share/fonts/liberation/LiberationSans-Bold.ttf"):
+        if os.path.exists(fp):
+            font = ImageFont.truetype(fp, 56)
+            break
+    if font is None:
+        font = ImageFont.load_default(size=56)
     for i, (e, case, tgt) in cases().items():
         d = O / "vlm" / i
         d.mkdir(parents=True, exist_ok=True)
@@ -72,8 +76,10 @@ def frames():
                 r = case["inputs"][n]["r"]
                 col = COL[j % len(COL)]
                 dr.ellipse([uv[0] - r, uv[1] - r, uv[0] + r, uv[1] + r], outline=col, width=4)
-                dr.text((uv[0] + r + 4, uv[1] - r - 4), lab[n], fill=col, font=font)
-            dr.rectangle([0, 0, 220, 44], fill=(0, 0, 0))
+                tx, ty = uv[0] + r + 6, uv[1] - r - 10
+                dr.rectangle([tx - 4, ty - 2, tx + 46, ty + 62], fill=(0, 0, 0))
+                dr.text((tx, ty), lab[n], fill=col, font=font)
+            dr.rectangle([0, 0, 330, 70], fill=(0, 0, 0))
             dr.text((8, 4), f"frame {t}", fill=(255, 255, 255), font=font)
             tiles.append(np.asarray(im.resize((640, 360))))
         grid = np.concatenate([np.concatenate(tiles[:3], 1), np.concatenate(tiles[3:], 1)], 0)
@@ -101,8 +107,10 @@ For every other labelled object ({labels}), decide what it does in the EDITED vi
 - "continue": it moves as in the original until the moment it would have touched X, then keeps going in the same
   direction and speed, because X is no longer there to stop or deflect it.
 Think about each contact in the original video: which object actually touched which (an object passing in front of
-another, nearer the camera, has not touched it). Then answer with a JSON object only, as the last line:
-{{"A": "unchanged", "B": "still", ...}}"""
+another, nearer the camera, has not touched it). For "continue", also give the frame number at which X first touched
+that object in the original video (read it off the frame labels; interpolate between keyframes).
+Answer with a JSON object only, as the last line, for example:
+{{"A": "unchanged", "B": "still", "C": ["continue", 23]}}"""
 
 
 def ask():
@@ -135,7 +143,7 @@ def ask():
         print(d.name, answers, flush=True)
 
 
-def plan_paths(case, tgt, plan):
+def plan_paths(case, tgt, plan, tcs=None):
     import track_physics2d as PH
     import tracks as TR
     T, t_e = case["T"], case["t_e"]
@@ -155,6 +163,8 @@ def plan_paths(case, tgt, plan):
         elif how == "continue":
             dist = np.linalg.norm(raw[n] - raw[tgt], axis=1)
             hit = [t for t in range(t_e, T) if dist[t] < 1.15 * (rad[n] + rad[tgt])]
+            if tcs and n in tcs:  # F2b: the VLM's contact frame
+                hit = [int(np.clip(tcs[n], t_e, T - 1))]
             if hit:
                 tc = hit[0]
                 v = np.median(np.gradient(raw[n], axis=0)[max(tc - 6, 0):max(tc - 1, 1)], axis=0)
@@ -177,13 +187,19 @@ def score():
             continue
         b = json.load(open(O / "vlm" / i / "bodies.json"))
         inv = {v: k for k, v in b["labels"].items()}
-        votes = {}
+        votes, frames_ = {}, {}
         for a in json.load(open(f)):
             for L, how in a.items():
+                fr = None
+                if isinstance(how, list) and how:
+                    how, fr = how[0], (how[1] if len(how) > 1 else None)
                 if L in inv and how in ("unchanged", "still", "continue"):
                     votes.setdefault(inv[L], []).append(how)
+                    if how == "continue" and isinstance(fr, (int, float)):
+                        frames_.setdefault(inv[L], []).append(int(fr))
         plan = {n: max(set(v), key=v.count) for n, v in votes.items()}
-        pred = plan_paths(case, tgt, plan)
+        tcs = {n: int(np.median(v)) for n, v in frames_.items()}
+        pred = plan_paths(case, tgt, plan, tcs)
         (O / "pred").mkdir(parents=True, exist_ok=True)
         np.savez_compressed(O / "pred" / f"{i}.npz", **pred)
         noedit = {k: TR.fill(v["uv"]) for k, v in case["inputs"].items() if k != TR.INS}
