@@ -30,6 +30,7 @@ from tracks import INS, fill
 _DBG = __import__("os").environ.get("PHYS_DEBUG") == "1"
 DIRCHECK = __import__("os").environ.get("PHYS_DIRCHECK") == "1"  # round 87
 ACC = __import__("os").environ.get("PHYS_ACC") == "1"  # round 88: free bodies keep their measured source acceleration
+ACC2 = __import__("os").environ.get("PHYS_ACC2") == "1"  # round 88 amendment: without the braking component
 FRAME = __import__("os").environ.get("PHYS_FRAME", "")  # round 88: "WxH": free bodies stop at the frame edge
 
 
@@ -47,6 +48,10 @@ def measured_acc(raw: np.ndarray, events_t: list, thresh: float = 1.5) -> np.nda
     ok = (sp > 1.0) & ~bad
     if ok.sum() < 4:
         return np.zeros(2)
+    if ACC2:  # round 88 amendment: braking (the component against the velocity) is the decay already; keep the rest
+        vh = v / np.maximum(sp[:, None], 1e-6)
+        par = np.sum(a * vh, axis=1, keepdims=True)
+        a = a - np.minimum(par, 0.0) * vh
     m = np.median(a[ok], axis=0)
     return m if np.linalg.norm(m) >= 0.15 else np.zeros(2)
 
