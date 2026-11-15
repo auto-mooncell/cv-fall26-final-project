@@ -1,0 +1,205 @@
+"""Round 91 (pre-registered in RESEARCH.md): the VLM drives the delete consequence; the harness turns its output into
+paths. Format F2: per object a discrete decision, from the source keyframes (objects labelled A, B, ...) and the
+edited frame (target removed):
+  unchanged -> its source track;  still -> stays at its frame-t_e position;
+  continue  -> its source track until it first comes within reach of the removed object (distance < 1.15 x radius sum),
+               then a straight line at its pre-contact velocity (median velocity of frames t_c-6..t_c-2), the scene's
+               decay (track_physics2d.decay_rate), stopping at the frame edge.
+  frames (cosmos25)     -> runs/r91/vlm/<id>/{keys.jpg, edited.jpg, bodies.json}
+  ask    (vllm_q3vl env, Claude API, 3 calls) -> runs/r91/vlm/<id>/answers.json
+  score  (cosmos25)     -> runs/r91/pred/<id>.npz, runs/r91/track.json (track-PES, dev / test halves)"""
+import json
+import os
+import re
+import sys
+from pathlib import Path
+
+import numpy as np
+
+R = Path("/path/to/project")
+sys.path.insert(0, str(R / "scripts"))
+sys.path.insert(0, str(R / "src"))
+O = R / "runs/r91"
+BM = R / "data/benchmarks/PCVE-RigidBench-full"
+COL = [(255, 0, 255), (0, 255, 255), (255, 255, 0), (255, 128, 0), (0, 255, 0), (255, 0, 0), (0, 128, 255), (255, 255, 255)]
+
+
+def cases():
+    import r60
+    orc = json.load(open(R / "runs/r77/oracle.json"))
+    out = {}
+    for i, e in r60.manifest().items():
+        if e["edit_kind"] != "DELETE" or not orc.get(i, {}).get("oracle"):
+            continue
+        e2 = dict(e)
+        e2["object_id"] = orc[i]["oracle"]
+        case, why = r60.load(e2)
+        if case is not None:
+            out[i] = (e, case, orc[i]["oracle"])
+    return out
+
+
+def frames():
+    import av
+    from PIL import Image, ImageDraw, ImageFont
+    import tracks as TR
+    try:
+        font = ImageFont.truetype("/usr/share/fonts/dejavu/DejaVuSans-Bold.ttf", 34)
+    except Exception:
+        font = ImageFont.load_default()
+    for i, (e, case, tgt) in cases().items():
+        d = O / "vlm" / i
+        d.mkdir(parents=True, exist_ok=True)
+        with av.open(str(BM / e["source_video"])) as c:
+            src = [f.to_ndarray(format="rgb24") for f in c.decode(video=0)]
+        T, t_e = case["T"], case["t_e"]
+        names = [n for n in case["inputs"] if n != TR.INS]
+        lab = {}
+        k = 0
+        for n in names:
+            if n == tgt:
+                lab[n] = "X"
+            else:
+                lab[n] = chr(65 + k)
+                k += 1
+        ks = np.round(np.linspace(max(t_e - 2, 0), T - 1, 6)).astype(int)
+        tiles = []
+        for t in ks:
+            im = Image.fromarray(src[min(t, len(src) - 1)]).convert("RGB")
+            dr = ImageDraw.Draw(im)
+            for j, n in enumerate(names):
+                uv = TR.fill(case["inputs"][n]["uv"])[t]
+                r = case["inputs"][n]["r"]
+                col = COL[j % len(COL)]
+                dr.ellipse([uv[0] - r, uv[1] - r, uv[0] + r, uv[1] + r], outline=col, width=4)
+                dr.text((uv[0] + r + 4, uv[1] - r - 4), lab[n], fill=col, font=font)
+            dr.rectangle([0, 0, 220, 44], fill=(0, 0, 0))
+            dr.text((8, 4), f"frame {t}", fill=(255, 255, 255), font=font)
+            tiles.append(np.asarray(im.resize((640, 360))))
+        grid = np.concatenate([np.concatenate(tiles[:3], 1), np.concatenate(tiles[3:], 1)], 0)
+        Image.fromarray(grid).save(d / "keys.jpg", quality=88)
+        cond = next((p for p in (R / "runs/r84/inputs_QZ" / i / "none.mp4",) if p.exists()), None)
+        if cond is not None:
+            with av.open(str(cond)) as c:
+                cf = [f.to_ndarray(format="rgb24") for f in c.decode(video=0)]
+            Image.fromarray(cf[min(t_e + 2, len(cf) - 1)]).resize((960, 540)).save(d / "edited.jpg", quality=88)
+        json.dump({"labels": lab, "target": tgt, "t_e": int(t_e), "keyframes": [int(x) for x in ks],
+                   "instruction": e["prompts"]["quantitative"]["en"]}, open(d / "bodies.json", "w"), indent=1)
+        print(i, lab, flush=True)
+
+
+PROMPT = """You are predicting the physical consequence of an edit to a simulated video.
+Image 1 (keys.jpg): six frames of the ORIGINAL video in time order (frame numbers at the top left). Every tracked object
+is circled and labelled with a letter; the object labelled X is the one the edit removes.
+Image 2 (edited.jpg, if present): a frame of the EDITED video just after the edit: X is gone.
+Edit instruction: "{instr}" (X is removed from frame {te} onwards and no longer exists.)
+
+For every other labelled object ({labels}), decide what it does in the EDITED video:
+- "unchanged": it moves exactly as in the original video (X never touched it, directly or through a chain of contacts).
+- "still": it stays where it is at frame {te} and never moves afterwards (in the original it was set in motion only because
+  X, or something X pushed, hit it).
+- "continue": it moves as in the original until the moment it would have touched X, then keeps going in the same
+  direction and speed, because X is no longer there to stop or deflect it.
+Think about each contact in the original video: which object actually touched which (an object passing in front of
+another, nearer the camera, has not touched it). Then answer with a JSON object only, as the last line:
+{{"A": "unchanged", "B": "still", ...}}"""
+
+
+def ask():
+    import base64
+    import anthropic
+    client = anthropic.Anthropic(api_key=Path(os.path.expanduser("~/.anthropic_api_key")).read_text().strip(), max_retries=5)
+    for d in sorted((O / "vlm").iterdir()):
+        out = d / "answers.json"
+        if out.exists():
+            continue
+        b = json.load(open(d / "bodies.json"))
+        others = [v for v in b["labels"].values() if v != "X"]
+        content = []
+        for name in ("keys.jpg", "edited.jpg"):
+            if (d / name).exists():
+                content.append({"type": "image", "source": {"type": "base64", "media_type": "image/jpeg",
+                                                            "data": base64.standard_b64encode((d / name).read_bytes()).decode()}})
+        content.append({"type": "text", "text": PROMPT.format(instr=b["instruction"], te=b["t_e"], labels=", ".join(others))})
+        answers = []
+        for k in range(3):
+            r = client.messages.create(model="claude-opus-5-5", max_tokens=16000, thinking={"type": "adaptive"},
+                                       messages=[{"role": "user", "content": content}])
+            text = "".join(x.text for x in r.content if x.type == "text")
+            m = re.findall(r"\{[^{}]*\}", text)
+            try:
+                answers.append(json.loads(m[-1]) if m else {})
+            except Exception:
+                answers.append({})
+        json.dump(answers, open(out, "w"), indent=1)
+        print(d.name, answers, flush=True)
+
+
+def plan_paths(case, tgt, plan):
+    import track_physics2d as PH
+    import tracks as TR
+    T, t_e = case["T"], case["t_e"]
+    names = [n for n in case["inputs"] if n != TR.INS]
+    raw = {n: TR.fill(case["inputs"][n]["uv"]).astype(np.float64) for n in names}
+    rad = {n: case["inputs"][n]["r"] for n in names}
+    d = PH.decay_rate({n: PH.smooth(raw[n]) for n in names})
+    out = {}
+    for n in names:
+        if n == tgt:
+            out[n] = np.full((T, 2), np.nan)
+            continue
+        p = raw[n].copy()
+        how = plan.get(n, "unchanged")
+        if how == "still":
+            p[t_e:] = raw[n][t_e]
+        elif how == "continue":
+            dist = np.linalg.norm(raw[n] - raw[tgt], axis=1)
+            hit = [t for t in range(t_e, T) if dist[t] < 1.15 * (rad[n] + rad[tgt])]
+            if hit:
+                tc = hit[0]
+                v = np.median(np.gradient(raw[n], axis=0)[max(tc - 6, 0):max(tc - 1, 1)], axis=0)
+                pos = raw[n][tc].copy()
+                for t in range(tc, T):
+                    p[t] = pos
+                    pos = np.clip(pos + v, [0, 0], [1280, 720])
+                    v = v * d
+        out[n] = p
+    return out
+
+
+def score():
+    import tracks as TR
+    split = json.load(open(R / "runs/split_r88.json"))
+    res = {}
+    for i, (e, case, tgt) in cases().items():
+        f = O / "vlm" / i / "answers.json"
+        if not f.exists() or not case.get("gt"):
+            continue
+        b = json.load(open(O / "vlm" / i / "bodies.json"))
+        inv = {v: k for k, v in b["labels"].items()}
+        votes = {}
+        for a in json.load(open(f)):
+            for L, how in a.items():
+                if L in inv and how in ("unchanged", "still", "continue"):
+                    votes.setdefault(inv[L], []).append(how)
+        plan = {n: max(set(v), key=v.count) for n, v in votes.items()}
+        pred = plan_paths(case, tgt, plan)
+        (O / "pred").mkdir(parents=True, exist_ok=True)
+        np.savez_compressed(O / "pred" / f"{i}.npz", **pred)
+        noedit = {k: TR.fill(v["uv"]) for k, v in case["inputs"].items() if k != TR.INS}
+        tp, t0 = TR.track_error(pred, case), TR.track_error(noedit, case)
+        if t0 == t0 and tp == tp:
+            res[i] = {"half": "dev" if e["scene"] in split["dev"] else "test", "tpes": max(-1.0, 1 - tp / max(t0, 1e-9)),
+                      "plan": {b["labels"][n]: h for n, h in plan.items()}}
+    json.dump(res, open(O / "track.json", "w"), indent=1)
+    base = json.load(open(R / "runs/r88/track_bound.json"))
+    for h in ("dev", "test"):
+        ks = [k for k, v in res.items() if v["half"] == h and k in base]
+        print(h, "n", len(ks), "VLM-F2", round(float(np.mean([res[k]["tpes"] for k in ks])), 3),
+              "predictor(BOUND)", round(float(np.mean([base[k]["tpes"] for k in ks])), 3), flush=True)
+    for k, v in sorted(res.items()):
+        print(f"{v['tpes']:+.2f} (pred {base.get(k, {}).get('tpes', float('nan')):+.2f}) {k} {v['plan']}", flush=True)
+
+
+if __name__ == "__main__":
+    {"frames": frames, "ask": ask, "score": score}[sys.argv[1]]()
