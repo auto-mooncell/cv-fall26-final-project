@@ -72,6 +72,8 @@ def kin_text(case, labels):
         tot = float(sp[t_e + 1:].sum())
         s += f" Distance covered after frame {t_e}: {tot:.0f} px; position at the last frame {T - 1}: ({u[-1][0]:.0f}, {u[-1][1]:.0f})."
         lines.append(s)
+    if os.environ.get("R96_V2") == "1":  # round 96b: speed timeline + mask-based contacts
+        return kin_text2(case, labels, names, U, lines)
     cont = []
     for x in range(len(names)):
         for y in range(x + 1, len(names)):
@@ -87,6 +89,53 @@ def kin_text(case, labels):
         lines.append("Close approaches (possible contacts; centres closer than their combined radius): "
                      + "; ".join(f"{p} and {q} from frame {t}" for t, p, q in sorted(cont)[:12]) + ".")
     return "\n".join(lines)
+
+
+def kin_text2(case, labels, names, U, lines):
+    """v2: per object the speed every 4 frames (so braking before a contact is visible), and contacts from the
+    tracked masks touching (1 px apart at 640 x 360) instead of a radius rule (tall dominoes all 'touched')."""
+    import cv2
+    T, t_e = case["T"], case["t_e"]
+    out = [lines[0]]
+    for n, line in zip(names, lines[1:]):
+        out.append(line)
+        u = U[n]
+        if np.isnan(u).any():
+            continue
+        sp = np.r_[0.0, np.linalg.norm(np.diff(u, axis=0), axis=1)]
+        sm = np.convolve(sp, np.ones(3) / 3, mode="same")
+        last = max([t for t in range(T) if sm[t] > 0.7] or [0])
+        ts = list(range(max(t_e - 8, 0), min(last + 5, T), 4))
+        if ts:
+            out.append(f"  speed of {labels[n]} by frame: " + ", ".join(f"f{t} {sm[t]:.1f}" for t in ts)
+                       + (f"; below 0.7 from frame {last + 1} on" if last + 1 < T else ""))
+    st = case.get("src_raw", {})
+    k3 = np.ones((3, 3), np.uint8)
+    ev = []
+    for x in range(len(names)):
+        for y in range(x + 1, len(names)):
+            a, b = names[x], names[y]
+            if a not in st or b not in st:
+                continue
+            ma, mb = st[a]["mask"], st[b]["mask"]
+            touch = np.array([bool((cv2.dilate(ma[t].astype(np.uint8), k3) & mb[t].astype(np.uint8)).any()) if ma[t].any() and mb[t].any() else False
+                              for t in range(min(T, len(ma), len(mb)))])
+            t = 0
+            while t < len(touch):
+                if touch[t]:
+                    e = t
+                    while e + 1 < len(touch) and touch[e + 1]:
+                        e += 1
+                    ev.append((t, labels[a], labels[b], e))
+                    t = e + 1
+                else:
+                    t += 1
+    if ev:
+        out.append("Contacts seen in the tracked object outlines (touching): "
+                   + "; ".join(f"{p} and {q} frames {t}-{e}" for t, p, q, e in sorted(ev)[:16]) + ".")
+    else:
+        out.append("No two tracked outlines ever touch.")
+    return chr(10).join(out)
 
 
 def kin(kind, vlm_src, out):
