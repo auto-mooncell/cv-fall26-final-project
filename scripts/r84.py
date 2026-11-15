@@ -15,7 +15,8 @@ from pathlib import Path
 import numpy as np
 
 R = Path("/path/to/project")
-O = R / "runs/r84"
+O = R / os.environ.get("R84_OUT", "runs/r84")  # round 85 reuses the captioner for SET edits
+KIND = os.environ.get("R84_KIND", "DELETE")
 BM = R / "data/benchmarks/PCVE-RigidBench-full"
 ASK = ("This is one frame of a video. Describe the scene for a video generator in 3 to 4 sentences: the setting and "
        "surface, then every visible object with its colour, size and position in the frame. Describe only what is "
@@ -24,11 +25,11 @@ ASK = ("This is one frame of a video. Describe the scene for a video generator i
 
 def deletes():
     return {f"{e['scene']}__{e['case_id']}": e for e in json.load(open(BM / "benchmark_manifest.json"))["edits"]
-            if e["edit_kind"] == "DELETE"}
+            if e["edit_kind"] == KIND}
 
 
 def cond_dir(i):
-    for d in (R / "runs/r80/inputs_QZx" / i, R / "runs/r80/inputs_QZw" / i, R / "runs/r80/inputs_Gw" / i):
+    for d in (R / "runs/r80/inputs_QZx" / i, R / "runs/r80/inputs_QZw" / i, R / "runs/r80/inputs_Gw" / i, R / "runs/r60/inputs_QZ" / i):
         if (d / "none.mp4").exists():
             return d
     return None

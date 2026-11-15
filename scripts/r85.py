@@ -67,6 +67,9 @@ def resolve85(tgt, inputs, st, e, t_e):
     names = [n for n in inputs if not n.startswith("__")]
     if not tgt:
         return None
+    old = r60.resolve(tgt, inputs, st, e)  # amendment: the round-60 rules first (size words); new rules only where it fails
+    if old is not None:
+        return old
     sub = [n for n in names if tgt in n or n in tgt]
     if len(sub) == 1:
         return sub[0]
@@ -143,7 +146,7 @@ def load85(e):
     if not m:
         return None, f"unparsed {e['edit_dsl']}"
     ins = {"op": "set", "target": tgt, "prop": m.group(1), "factor": float(m.group(3)) if m.group(2) == "TIMES" else 1.0,
-           "discs": [], "free_at_bounce": True}
+           "discs": []}  # amendment: restitution freeing withdrawn (no gravity)
     if m.group(2) == "TO":
         ins["to"] = float(m.group(3))
     inputs[TR.INS] = ins
