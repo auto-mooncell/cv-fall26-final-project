@@ -100,10 +100,16 @@ def cond(kind, src_inputs, pred_dirs, out):
         if kind == "DELETE" and fa.exists():
             rall = r66.rs(np.load(fa)["v"][:T], 1280, 720)
         new = old.copy()
+        # C2b: the renderer pins frames [0, hold) to this video and the evaluator starts tracking at frame 0, so bodies
+        # that only MOVE differently stay in until hold (C2 removed them from t_e = 0: domino_2 PES 0.94 -> -0.17)
+        hold = t_e
+        hd = os.environ.get("R95_HOLD_DIR")
+        if hd and (R / hd / f"{i}__f1_s42.npz").exists():
+            hold = int(np.load(R / hd / f"{i}__f1_s42.npz")["pinned_frames"])
         for t in range(t_e, T):
             m = np.zeros((720, 1280), np.uint8)
             for n in out_set:
-                if n in M:
+                if n in M and (n == tgt or t >= hold):
                     m |= M[n][t]
             if not m.any():
                 continue
