@@ -166,7 +166,10 @@ def inputs():
         r66.write(d / "none.mp4", r66.rs(v, 960, 544), 24.0, "10")
         if not (d / "src.mp4").exists():
             os.symlink(d / "none.mp4", d / "src.mp4")
-        (d / "prompt.txt").write_text((r56.O / "inputs_L" / c / "prompt.txt").read_text())
+        # amendment (before any H3 output; the round-56 caption still names the tower and the
+        # layer text prescribes motion): static round-84-style caption of the ROSE frame 8, no motion words
+        cap = O / "prompts" / f"{c}.txt"
+        (d / "prompt.txt").write_text(cap.read_text() if cap.exists() else (r56.O / "inputs_L" / c / "prompt.txt").read_text())
         json.dump({"pair": c, "t_e": 0, "frames": 96, "arm": "r97 Z render", "kind": "remove"}, open(d / "meta.json", "w"))
         print(c, route[c], flush=True)
     json.dump(route, open(O / "route.json", "w"), indent=1)
@@ -247,5 +250,16 @@ def fid():
     print(out["mean"], flush=True)
 
 
+def capframes():
+    from PIL import Image
+    (O / "frames").mkdir(parents=True, exist_ok=True)
+    route = json.load(open(O / "route.json"))
+    for c in clips():
+        if route[c]["route"] == "render":
+            v = np.load(O / "rose" / f"{c}__s42.npz")["v"]
+            Image.fromarray(v[8]).resize((960, 544)).save(O / "frames" / f"{c}.jpg", quality=95)
+    print("capframes", len(list((O / "frames").glob("*.jpg"))), flush=True)
+
+
 if __name__ == "__main__":
-    {"prep": prep, "remove": remove, "inputs": inputs, "assemble": assemble, "sheets": sheets, "fid": fid}[sys.argv[1]]()
+    {"capframes": capframes, "prep": prep, "remove": remove, "inputs": inputs, "assemble": assemble, "sheets": sheets, "fid": fid}[sys.argv[1]]()

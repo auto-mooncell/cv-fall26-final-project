@@ -60,7 +60,8 @@ def caption():
     proc = AutoProcessor.from_pretrained(MODEL)
     (O / "prompts").mkdir(parents=True, exist_ok=True)
     reqs, ids = [], []
-    for i, e in deletes().items():
+    keys = sorted(f.stem for f in (O / "frames").glob("*.jpg")) if os.environ.get("R84_ANYFRAMES") == "1" else deletes()
+    for i in keys:  # round 97: R84_ANYFRAMES=1 captions every frame in O/frames (VOID clips are not PCVE deletes)
         f = O / "frames" / f"{i}.jpg"
         if not f.exists():
             continue
