@@ -78,7 +78,7 @@ def qmask(a, b):
 def qedit():
     import torch
     from diffusers import QwenImage21Pipeline
-    import r37 as R37
+    import r37_run as R37
     d = C.O / "qedit"
     d.mkdir(parents=True, exist_ok=True)
     pipe = None
