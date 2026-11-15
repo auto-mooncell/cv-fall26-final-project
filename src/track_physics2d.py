@@ -299,11 +299,14 @@ def predict(inputs: dict, t_e: int, T: int, e_rest: float | None = None, substep
     mass = {k: 1.0 for k in names}
     # round 60: op "set" (PCVE parameter edits) -- mass / restitution / friction / initial_velocity of one target
     dk, e_obj, resim, launch, bounced = {}, {}, set(), {}, set()
+    free_at = {}  # round 85: an edited body freed just before its first source bounce (restitution edits)
     tg = inputs[INS].get("target") if op == "set" else None
     for k_ in ([tg] if isinstance(tg, str) else list(tg or [])):
         if k_ not in src:
             continue
         prop, fac = inputs[INS]["prop"], float(inputs[INS]["factor"])
+        if inputs[INS].get("to") is not None and prop == "restitution":  # round 85: "SET x.restitution TO v"
+            fac = float(inputs[INS]["to"]) / max(float(e_rest), 0.05)
         # the body's own launch speed and free-flight decay, from the raw track up to its first velocity jump
         # (a smoothed track under-reads the launch at the clip edge; decay measured after a bounce over-brakes)
         disp = np.diff(raw[k_], axis=0)
@@ -322,6 +325,8 @@ def predict(inputs: dict, t_e: int, T: int, e_rest: float | None = None, substep
             mass[k_] = fac
         elif prop == "restitution":
             e_obj[k_] = fac
+            if inputs[INS].get("free_at_bounce"):  # round 85: otherwise an anchored body replays its source bounce
+                free_at[k_] = max(t_e, t1 - 2)
         elif prop == "friction":
             dk[k_] = float(np.clip(1.0 - (1.0 - own) * fac, 0.3, 1.0))
         elif prop == "initial_velocity":
@@ -365,6 +370,12 @@ def predict(inputs: dict, t_e: int, T: int, e_rest: float | None = None, substep
                             vel[n] = np.median(vsrc[n][max(te_ - 8, 0):max(te_ - 2, 1)], axis=0).copy()
                             changed = True
                             break
+        for k_, tf in list(free_at.items()):  # round 85
+            if t == tf and not free[k_]:
+                free[k_] = True
+                pos[k_] = raw[k_][t].copy()
+                vel[k_] = vsrc[k_][t].copy()
+                free_at.pop(k_)
         for k_, (tl, vl) in list(launch.items()):  # round 60: the edited body is launched free
             if t == tl:
                 free[k_] = True
