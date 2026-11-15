@@ -34,15 +34,11 @@ def cond_dir(i):
     return None
 
 
-def caption():
+def frames():
+    """(cosmos25) the condition frame t_e + 8 of each delete -> runs/r84/frames/<id>.jpg (the vllm env has no av)"""
     import av
     from PIL import Image
-    from transformers import AutoProcessor
-    from vllm import LLM, SamplingParams
-    MODEL = "/path/to/.huggingface/hub/models--Qwen--Qwen3-VL-32B-Instruct/snapshots/0cfaf48183f594c314753d30a4c4974bc75f3ccb"
-    proc = AutoProcessor.from_pretrained(MODEL)
-    (O / "prompts").mkdir(parents=True, exist_ok=True)
-    reqs, ids = [], []
+    (O / "frames").mkdir(parents=True, exist_ok=True)
     for i, e in deletes().items():
         d = cond_dir(i)
         if d is None:
@@ -51,7 +47,23 @@ def caption():
         t_e = max(int(e.get("applies_from_frame") or 1) - 1, 0)
         with av.open(str(d / "none.mp4")) as c:
             fr = [f.to_ndarray(format="rgb24") for f in c.decode(video=0)]
-        img = Image.fromarray(fr[min(t_e + 8, len(fr) - 1)])
+        Image.fromarray(fr[min(t_e + 8, len(fr) - 1)]).save(O / "frames" / f"{i}.jpg", quality=95)
+    print("frames", len(list((O / "frames").glob("*.jpg"))), flush=True)
+
+
+def caption():
+    from PIL import Image
+    from transformers import AutoProcessor
+    from vllm import LLM, SamplingParams
+    MODEL = "/path/to/.huggingface/hub/models--Qwen--Qwen3-VL-32B-Instruct/snapshots/0cfaf48183f594c314753d30a4c4974bc75f3ccb"
+    proc = AutoProcessor.from_pretrained(MODEL)
+    (O / "prompts").mkdir(parents=True, exist_ok=True)
+    reqs, ids = [], []
+    for i, e in deletes().items():
+        f = O / "frames" / f"{i}.jpg"
+        if not f.exists():
+            continue
+        img = Image.open(f).convert("RGB")
         content = [{"type": "image"}, {"type": "text", "text": ASK}]
         prompt = proc.apply_chat_template([{"role": "user", "content": content}], tokenize=False, add_generation_prompt=True)
         reqs.append({"prompt": prompt, "multi_modal_data": {"image": [img]}})
@@ -120,4 +132,4 @@ if __name__ == "__main__":
     if sys.argv[1] == "root":
         root(sys.argv[2], sys.argv[3])
     else:
-        {"caption": caption, "prep": prep}[sys.argv[1]]()
+        {"frames": frames, "caption": caption, "prep": prep}[sys.argv[1]]()
