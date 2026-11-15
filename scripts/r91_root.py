@@ -18,7 +18,7 @@ O = R / "runs/r86"
 def root(arm, seed, base):
     import av
     from PIL import Image
-    src = R / "runs/r91c/h3_V91"
+    src = R / os.environ.get("R91_H3", "runs/r91c/h3_V91")
     for i, e in r84.deletes().items():
         p = src / f"{i}__f1_s{seed}.npz"
         dst = R / f"runs/r55/eval_root/predictions/s2_{arm}_s{seed}/videos" / e["scene"] / f"{e['case_id']}.mp4"

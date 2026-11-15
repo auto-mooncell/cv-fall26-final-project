@@ -173,6 +173,18 @@ def plan_paths(case, tgt, plan, tcs=None):
             hit = [t for t in range(t_e, T) if dist[t] < 1.15 * (rad[n] + rad[tgt])]
             if tcs and n in tcs:  # F2b: the VLM's contact frame
                 hit = [int(np.clip(tcs[n], t_e, T - 1))]
+            if hit and os.environ.get("R91_VERIFY") == "1":
+                # F2g: the harness checks the VLM's contact against the source track: if the body's source velocity
+                # does not change around that frame (speed within 25 %, direction within 15 deg), the contact had no
+                # effect and its source path stands
+                g = np.gradient(raw[n], axis=0)
+                tc0 = hit[0]
+                vb = np.median(g[max(tc0 - 6, 0):max(tc0 - 1, 1)], axis=0)
+                va = np.median(g[min(tc0 + 2, T - 1):min(tc0 + 9, T)], axis=0) if tc0 + 2 < T else vb
+                nb, na = np.linalg.norm(vb), np.linalg.norm(va)
+                cosang = float(np.dot(vb, va) / max(nb * na, 1e-6))
+                if nb > 0.5 and abs(na - nb) < 0.25 * nb and cosang > np.cos(np.radians(15)):
+                    hit = []
             if hit:
                 tc = hit[0]
                 v = np.median(np.gradient(raw[n], axis=0)[max(tc - 6, 0):max(tc - 1, 1)], axis=0)
