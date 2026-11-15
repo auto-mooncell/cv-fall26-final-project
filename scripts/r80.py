@@ -66,7 +66,7 @@ def remove():
     todo = []
     for i, (e, tgt, sf) in cases().items():
         for kind in ("cond", "all"):
-            if not (O / "rose" / f"{i}__{kind}.npz").exists():
+            if not (O / (os.environ.get("R80_ROSE_ALL", "rose") if kind == "all" else "rose") / f"{i}__{kind}.npz").exists():
                 todo.append((i, kind))
     print("todo", len(todo), flush=True)
     if not todo:
@@ -75,7 +75,7 @@ def remove():
     from rose.utils.utils import get_video_and_mask
     cs = cases()
     for i, kind in todo:
-        dst = O / "rose" / f"{i}__{kind}.npz"
+        dst = O / (os.environ.get("R80_ROSE_ALL", "rose") if kind == "all" else "rose") / f"{i}__{kind}.npz"
         claim = Path(str(dst) + ".claim")
         if dst.exists():
             continue
@@ -93,7 +93,8 @@ def remove():
         T = min(len(src), 96)
         src = src[:T]
         t_e = max(int(e.get("applies_from_frame") or 1) - 1, 0)
-        M = masks({n: st[n] for n in ([tgt] if kind == "cond" else list(st))}, T)
+        body = [n for n in st if n == tgt or (st[n]["area"] > 0).any() or not os.environ.get("R80_BODYONLY")]
+        M = masks({n: st[n] for n in ([tgt] if kind == "cond" else body)}, T)  # round 98: no table-sized non-body tracks
         m = np.zeros((T, 720, 1280), bool)
         for x in M.values():
             m |= x
@@ -146,7 +147,7 @@ def build():
     k3 = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
     rep = {}
     for i, (e, tgt, sf) in cases().items():
-        fc, fa = O / "rose" / f"{i}__cond.npz", O / "rose" / f"{i}__all.npz"
+        fc, fa = O / "rose" / f"{i}__cond.npz", O / os.environ.get("R80_ROSE_ALL", "rose") / f"{i}__all.npz"
         oq, og = O / QZDIR / i, O / "inputs_Gw" / i
         if not fc.exists() or (oq / "src.mp4").exists():
             continue
@@ -183,6 +184,8 @@ def build():
         ra = r66.rs(np.load(fa)["v"][:T], 1280, 720)
         allm = np.zeros((T, 720, 1280), bool)
         for n in st:
+            if os.environ.get("R80_BODYONLY") and n != tgt and not (st[n]["area"] > 0).any():
+                continue  # round 98: the air-hockey "mallet_3" track is the table; removing it erased the table
             allm |= M[n]
         aa = region(src, ra, allm, t_e)[..., None]
         prox = src.copy()
