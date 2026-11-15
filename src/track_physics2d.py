@@ -28,6 +28,7 @@ import numpy as np
 from tracks import INS, fill
 
 _DBG = __import__("os").environ.get("PHYS_DEBUG") == "1"
+DIRCHECK = __import__("os").environ.get("PHYS_DIRCHECK") == "1"  # round 87
 
 
 def smooth(x: np.ndarray, k: int = 5) -> np.ndarray:
@@ -61,10 +62,20 @@ def source_events(tracks: dict, radii: dict, thresh: float = 1.5, walls: list | 
                 d = np.linalg.norm(tracks[n][t] - uv[t]) - radii[n] - radii[m]
                 if d < bd:
                     best, bd = m, d
-            if best is not None and bd < 0.6 * (radii[n] + radii[best]):
+            near = best is not None and bd < 0.6 * (radii[n] + radii[best])
+            if near and DIRCHECK:
+                # round 87: a contact must push n away from its partner (the velocity change has a positive component
+                # along partner -> n); otherwise the jump is a wall / static obstacle (a crib seen next to a ball that
+                # is nearer the camera is not a contact with that ball)
+                vb_, va_ = v[max(t - 2, 0)], v[min(t + 3, len(v) - 1)]
+                u = tracks[n][t] - tracks[best][t]
+                jmp = va_ - vb_
+                if np.linalg.norm(u) > 1e-6 and np.linalg.norm(jmp) > 1e-6:
+                    near = float(np.dot(jmp / np.linalg.norm(jmp), u / np.linalg.norm(u))) > 0.2
+            if near:
                 if not ev[n] or t - ev[n][-1][0] > 3:
                     ev[n].append((int(t), best))
-            elif walls is not None and (best is None or bd > 2.0 * (radii[n] + radii[best])):
+            elif walls is not None and (best is None or DIRCHECK or bd > 2.0 * (radii[n] + radii[best])):
                 vb, va = v[max(t - 2, 0)], v[min(t + 3, len(v) - 1)]
                 jump = va - vb
                 if np.linalg.norm(jump) < 1e-6 or np.linalg.norm(vb) < 1.0:
