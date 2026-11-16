@@ -229,6 +229,8 @@ def build_one(i, kind):
     # erases and fills (deleted object + shadow, movers' source footprints + shadows) joins the generator's region,
     # so a fill imperfection is regenerated instead of pinned into the output
     erased = np.zeros((T, 720, 1280), bool)
+    agree = np.zeros((T, 720, 1280), bool)  # round 110 (R104_GATE): ROSE and the plate agree here
+    GATE = os.environ.get("R104_GATE") == "1"
     pasted = np.zeros((T, 720, 1280), bool)
     for t in range(t_e, T):
         fr = E[t]
@@ -246,6 +248,9 @@ def build_one(i, kind):
                     a_, b_ = np.polyfit(clean[..., ch][bg][::7], src[t][..., ch][bg][::7].astype(np.float32), 1)
                     clean[..., ch] = a_ * clean[..., ch] + b_
             clean = clean.clip(0, 255).astype(np.uint8)
+            if GATE:
+                dd = cv2.GaussianBlur(np.abs(clean.astype(np.float32) - plate.astype(np.float32)).max(-1), (0, 0), 2.0)
+                agree[t] = (dd < 12) & reliable
         keep = np.zeros((720, 1280), bool)  # unchanged bodies are never painted over
         for n in bodies:
             if n != tgt and n not in act:
@@ -369,6 +374,8 @@ def build_one(i, kind):
         if erased[t].any():
             f = cv2.dilate(erased[t].astype(np.uint8), k(17)) > 0
             f &= ~(cv2.dilate(pasted[t].astype(np.uint8), k(41)) > 0)
+            if GATE and agree[t].any():  # round 110: trust the fill where both background estimates agree
+                f &= ~(cv2.erode(agree[t].astype(np.uint8), k(9)) > 0)
             for o in bodies:  # unchanged bodies stay injected / pinned
                 if o != tgt and o not in movers:
                     f &= ~(cv2.dilate(M[o][t], k(25)) > 0)
