@@ -182,5 +182,119 @@ def apply_score():
     print("cases using a path answer:", np_, "of", len(res))
 
 
+
+
+# ---------------- deletes (F4-D) ----------------
+SRC_D = R / "runs/r96d2/vlm"
+PROMPT4D = """You are predicting the physical consequence of an edit to a simulated video.
+The image shows six frames of the ORIGINAL video in time order (frame numbers at the top left), with a coordinate grid
+in image pixels (the full frame is 1280 x 720; x to the right, y downwards; grid lines every 100 px, labelled).
+Every tracked object is circled and labelled with a letter; the object labelled X is the one the edit removes.
+Edit instruction: "{instr}" (X is removed from frame {te} onwards and no longer exists.)
+
+For every other labelled object ({labels}), predict where it is in the EDITED video. Choose for each object one of:
+- "unchanged": it moves exactly as in the original video (X never touched it, directly or through a chain of contacts).
+- ["still", f]: it stays where it is at frame {te} and never moves (in the original it was set in motion only by X, or
+  by something X pushed); f = the frame where that contact happens in the original.
+- ["continue", f]: as in the original until frame f, where X would have touched it, then it keeps going in the same
+  direction and speed because X is not there to stop or deflect it.
+- ["path", [[f1, x1, y1], [f2, x2, y2], ...]]: as in the original until frame f1, then through these image positions
+  (object centre, pixels) at these frames, moving in straight lines between them, and staying at the last one. Use this
+  whenever the new motion is neither of the above (it rolls on and stops somewhere else, bounces off something else,
+  leaves the frame: then give a last waypoint outside 0..1280 x 0..720). A resting object must rest on a surface.
+Think about each contact in the original video: which object actually touched which (an object passing in front of
+another, nearer the camera, has not touched it). Frames are integers from {te} to 95.
+Answer with a JSON object only, as the last line, for example:
+{{"A": "unchanged", "B": ["still", 14], "C": ["path", [[20, 640, 300], [40, 700, 420]]]}}"""
+
+
+def dump_del():
+    import random
+    import r95
+    out = O / "ask_del"
+    if out.exists():
+        shutil.rmtree(out)
+    cases_ = sorted(d for d in SRC_D.iterdir() if (d / "bodies.json").exists())
+    random.Random(1061).shuffle(cases_)
+    mp = {}
+    for k, d in enumerate(cases_):
+        b = json.load(open(d / "bodies.json"))
+        case, _ = r95.load_case(d.name, "DELETE")
+        cid = f"d{k:03d}"
+        mp[cid] = d.name
+        bd = out / f"batch{k // 8:02d}" / cid
+        bd.mkdir(parents=True)
+        grid(d / "keys.jpg", bd / "keys_grid.jpg")
+        others = [v for v in b["labels"].values() if v != "X"]
+        q = PROMPT4D.format(instr=b["instruction"], te=b["t_e"], labels=", ".join(others))
+        kin = (d / "kin.txt").read_text() if (d / "kin.txt").exists() else ""
+        (bd / "prompt.txt").write_text(positions(case, b) + "\n\n" + kin + "\n\n" + q)
+    json.dump(mp, open(O / "ask_del_map.json", "w"), indent=1)  # kept outside the folders the planners read
+    print(len(mp), "delete cases", (len(mp) + 7) // 8, "batches")
+
+
+def score_del():
+    import r91
+    import r95
+    import r104
+    import tracks as TR
+    split = json.load(open(R / "runs/split_r88.json"))
+    (O / "pred_del").mkdir(parents=True, exist_ok=True)
+    res = {}
+    for f in sorted((O / "answers_del").glob("*.json")):
+        i = f.stem
+        b = json.load(open(SRC_D / i / "bodies.json"))
+        case, tgt = r95.load_case(i, "DELETE")
+        T = case["T"]
+        ans = json.load(open(f))
+        inv = {v: k for k, v in b["labels"].items()}
+        plan, tcs, paths = {}, {}, {}
+        for L, a in ans.items():
+            n = inv.get(L)
+            if n is None or n == tgt:
+                continue
+            if isinstance(a, list) and a and a[0] == "path" and len(a) > 1 and a[1]:
+                paths[n] = a[1]
+            elif isinstance(a, list) and a and a[0] in ("still", "continue"):
+                plan[n] = a[0]
+                if a[0] == "continue" and len(a) > 1:
+                    tcs[n] = int(a[1])
+            elif a in ("still", "continue"):
+                plan[n] = a
+        pred = r91.plan_paths(case, tgt, plan, tcs)
+        for n, wp in paths.items():
+            u = TR.fill(case["inputs"][n]["uv"]).astype(np.float64)[:T]
+            wp = sorted([w for w in wp if isinstance(w, (list, tuple)) and len(w) == 3], key=lambda w: w[0])
+            fs, xs, ys = (np.array([w[j] for w in wp], float) for j in range(3))
+            out = u.copy()
+            for t in range(int(max(0, min(T - 1, fs[0]))), T):
+                out[t] = (np.interp(t, fs, xs), np.interp(t, fs, ys))
+            if xs[-1] < 0 or xs[-1] > 1280 or ys[-1] < 0 or ys[-1] > 720:
+                out[min(int(fs[-1]), T):] = np.nan
+            pred[n] = out
+        np.savez_compressed(O / "pred_del" / f"{i}.npz", **pred)
+        if not case.get("gt"):
+            continue
+        noedit = {k: TR.fill(v["uv"]) for k, v in case["inputs"].items() if k != TR.INS}
+        if tgt in noedit:
+            noedit[tgt] = np.full_like(noedit[tgt], np.nan)
+        t0 = TR.track_error(noedit, case)
+        tp = TR.track_error(pred, case)
+        po = next((R / p / f"{i}.npz" for p in r104.PRED["DELETE"] if (R / p / f"{i}.npz").exists()), None)
+        to = TR.track_error(dict(np.load(po)), case) if po else float("nan")
+        if t0 == t0 and tp == tp:
+            e = r95.r60.manifest()[i] if hasattr(r95, "r60") else None
+            import r60
+            e = r60.manifest()[i]
+            res[i] = {"half": "dev" if e["scene"] in split["dev"] else "test", "tpes": max(-1.0, 1 - tp / max(t0, 1e-9)),
+                      "tpes_old": max(-1.0, 1 - to / max(t0, 1e-9)) if to == to else None}
+    json.dump(res, open(O / "track_del.json", "w"), indent=1)
+    for h in ("dev", "test", None):
+        kk = [k for k, v in res.items() if (h is None or v["half"] == h) and v["tpes_old"] is not None]
+        if kk:
+            print(h or "all", "n", len(kk), "F4-D", round(float(np.mean([res[k]["tpes"] for k in kk])), 3),
+                  "D104 preds (F2e/r93)", round(float(np.mean([res[k]["tpes_old"] for k in kk])), 3), flush=True)
+
+
 if __name__ == "__main__":
-    {"dump": dump, "score": apply_score}[sys.argv[1]]()
+    {"dump": dump, "score": apply_score, "dump_del": dump_del, "score_del": score_del}[sys.argv[1]]()
