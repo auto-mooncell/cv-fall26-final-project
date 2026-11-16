@@ -35,7 +35,7 @@ sys.path.insert(0, str(R / "src"))
 O = R / "runs/r104"
 BM = R / "data/benchmarks/PCVE-RigidBench-full"
 PRED = {"DELETE": ("runs/r92/pred", "runs/r93v/pred", "runs/r93s/pred"), "SET": ("runs/r98s/pred",)}
-PROMPT = {"DELETE": ("runs/r95b/inputs_D95",), "SET": ("runs/r98s/inputs_QZ",)}
+PROMPT = {"DELETE": ("runs/r95b/inputs_D95",), "SET": ("runs/r98s/inputs_QZp",)}  # round 105 prompt audit: all 92 QZ prompts prescribed motion; QZp = static captions
 GROUND = json.load(open(R / "runs/r105/ground.json")) if (R / "runs/r105/ground.json").exists() else {}
 
 
