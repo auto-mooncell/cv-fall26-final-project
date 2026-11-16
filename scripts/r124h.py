@@ -3,7 +3,7 @@ MAIN-TABLE arms on round-69 set R, independent of the round-120 key (the ablatio
 study checks the main claim). Pages chosen as round 124 (rng 12424, stratified by item prefix): 12 render items + 6
 MiniMax-routed items. Candidates per page, shuffled per page (rng 12425), letters A..: render items Z (round-120 region
 render, s42), MiniMax-Remover, EffectErase, Kiwi-Edit, ROSE, N (the unedited source = control); MiniMax items: Z (= the
-MiniMax output), EffectErase, Kiwi-Edit, ROSE, N.
+MiniMax output), G (every item rendered: the round-120 region render), EffectErase, Kiwi-Edit, ROSE, N.
 -> runs/r124h/package/<page>/{orig,input,A..}.mp4 (640x360, 24 fps, H.264), runs/r124h/package/items.json (no arms),
    runs/r124h/key.json (letters -> arms; never published)."""
 import json, random, subprocess
@@ -58,6 +58,8 @@ def main():
                 "ROSE": R / "runs/r120/rose" / f"r69_{it}__s42.npz", "N": "__source__"}
         if how == "render":
             arms["MM"] = S69 / "minimax" / f"r69_{it}__s42.npz"
+        else:  # amendment b (before any label): the render-everything arm G (round-120 ablation) on MiniMax-routed items
+            arms["G"] = R / "runs/r120/h3_Z" / f"{it}__f3_s42.npz"
         names = sorted(arms)
         rng2.shuffle(names)
         page = f"p{k + 1:02d}"
