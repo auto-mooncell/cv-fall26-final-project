@@ -375,7 +375,19 @@ def build_one(i, kind):
             free[t] = cv2.resize(f.astype(np.uint8), (640, 360), interpolation=cv2.INTER_NEAREST) > 0
     free &= z
     qa["free_frac"] = round(float(free[t_e:].mean()), 4)
-    return E, (z, free), qa, t_e
+    # round 108: every body pixel E shows (pasted movers, unchanged bodies), for the token-level rule in r24_h3 (a
+    # token is free if ANY frame of its latent group has a free pixel, so a mover pasted next to the area it just left
+    # was replaced by pure noise: picnic apple dropped, air-hockey mallet drifted, table_drop extra ball)
+    obj = np.zeros((96, 360, 640), bool)
+    for t in range(t_e, T):
+        b_ = pasted[t].copy()
+        for o in bodies:
+            if o != tgt and o not in movers:
+                b_ |= M[o][t] > 0
+        obj[t] = cv2.resize(cv2.dilate(b_.astype(np.uint8), k(5)), (640, 360), interpolation=cv2.INTER_NEAREST) > 0
+    obj &= z
+    qa["obj_frac"] = round(float(obj[t_e:].mean()), 4)
+    return E, (z, free, obj), qa, t_e
 
 
 def build(kind, which):
@@ -392,7 +404,9 @@ def build(kind, which):
         if out is None:
             print("skip", i, flush=True)
             continue
-        E, (z, free), qa, t_e = out
+        E, (z, free, obj), qa, t_e = out
+        (O / f"obj_{kind}{SUF}").mkdir(parents=True, exist_ok=True)
+        np.savez_compressed(O / f"obj_{kind}{SUF}" / f"{i}.npz", obj=np.packbits(obj.reshape(-1)))
         np.savez_compressed(O / f"zones_{kind}{SUF}" / f"{i}.npz", zone=np.packbits(z.reshape(-1)))
         (O / f"free_{kind}{SUF}").mkdir(parents=True, exist_ok=True)
         np.savez_compressed(O / f"free_{kind}{SUF}" / f"{i}.npz", free=np.packbits(free.reshape(-1)))

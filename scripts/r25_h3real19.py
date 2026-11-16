@@ -190,6 +190,8 @@ def main():
                     "zone, tokens here start from pure noise (no injected pixels) and H3 draws them (r24_h3.run free)")
     ap.add_argument("--free-sigma", type=float, default=0.0, help="round 99h: free tokens start from <pair>/free_src.mp4 "
                     "noised to this sigma (a weak layout hint) instead of pure noise")
+    ap.add_argument("--obj", default="", help="round 108: dir of <pair>.npz (obj: packed bool T x 360 x 640, body pixels "
+                    "of the edited video): tokens touching a body in any frame of their latent group are never free")
     ap.add_argument("--clock", type=float, default=0.0, help="round 58d: with --zone, soft dual clock: tokens outside "
                     "the zone follow none.mp4 (re-noised each step) while sigma > this, then run free (r24_h3.run clock)")
     ap.add_argument("--ifv2v", type=float, default=0.0, help="round 58d: as --flowedit with one fixed noise draw (IF-V2V "
@@ -263,6 +265,8 @@ def main():
                 kw["free"] = np.unpackbits(np.load(ROOT / a.free / f"{p}.npz")["free"])[: T * 360 * 640].reshape(T, 360, 640).astype(bool)
                 if a.free_sigma > 0 and (INP / p / "free_src.mp4").exists():
                     kw["free_src"], kw["free_sigma"] = read(INP / p / "free_src.mp4"), a.free_sigma
+                if a.obj and (ROOT / a.obj / f"{p}.npz").exists():
+                    kw["obj"] = np.unpackbits(np.load(ROOT / a.obj / f"{p}.npz")["obj"])[: T * 360 * 640].reshape(T, 360, 640).astype(bool)
         t0 = time.time()
         if a.flowedit > 0 or a.ifv2v > 0:
             src = read(INP / p / "src.mp4")

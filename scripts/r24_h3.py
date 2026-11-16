@@ -42,7 +42,8 @@ SKIP_HOLD = os.environ.get("H3_SKIPHOLD") == "1"  # opt-in until checked against
 
 @torch.no_grad()
 def run(tr, vae, emb, tags, cond, n_pin_frames, steps, seed, dev, video_shift=12.0, audio_shift=3.0,
-        inject=None, inject_sigma=None, zone=None, clock=None, free=None, free_src=None, free_sigma=None):
+        inject=None, inject_sigma=None, zone=None, clock=None, free=None, free_src=None, free_sigma=None,
+        obj=None):
     """cond: T x 720 x 1280 x 3. Latent rows whose pixel frames all lie in [0, n_pin_frames) are pinned to cond.
     inject (round 55b, soft source injection): T frames of the SOURCE video. Every unpinned row starts from the
     source latents noised to inject_sigma (t = 1 - sigma) instead of pure noise, and is held there (timestep
@@ -77,6 +78,12 @@ def run(tr, vae, emb, tags, cond, n_pin_frames, steps, seed, dev, video_shift=12
         fz = torch.from_numpy(np.asarray(free)[idx].astype(np.float32))[:, None]
         fz = F.adaptive_max_pool2d(F.interpolate(fz, size=(H.CH, H.CW), mode="nearest"), (H.FH, H.FW))[:, 0] > 0
         free_tok = torch.stack([fz[gr].any(0) for gr in groups]).reshape(-1)
+        if obj is not None:  # round 108: a token showing a body in any frame of its group is never free
+            oz = torch.from_numpy(np.asarray(obj)[idx].astype(np.float32))[:, None]
+            oz = F.adaptive_max_pool2d(F.interpolate(oz, size=(H.CH, H.CW), mode="nearest"), (H.FH, H.FW))[:, 0] > 0
+            obj_tok = torch.stack([oz[gr].any(0) for gr in groups]).reshape(-1)
+            print("  round 108: free tokens", int(free_tok.sum()), "of which show a body", int((free_tok & obj_tok).sum()), flush=True)
+            free_tok = free_tok & ~obj_tok
         anc = (gen_tok & ~inside) if clock is not None else None
         gen_tok = gen_tok if clock is not None else gen_tok & inside
     cond_lat = encode_vae_condition(vae, canvas(cond[idx]).to(dev), H.PIXEL_MEAN, H.PIXEL_STD).to(dev)
