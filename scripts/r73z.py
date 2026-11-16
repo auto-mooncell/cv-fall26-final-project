@@ -34,6 +34,12 @@ def zones():
         T, Hh, W = src.shape[:3]
         t_e = int(json.load(open(O / "inputs_L" / it / "meta.json"))["t_e"])
         H = np.load(ed / "H.npy") if (ed / "H.npy").exists() else np.repeat(np.eye(3)[None], T, 0)
+        # 11-16: singular homographies (all-zero frames in the stored H) take the nearest valid frame (rule of r74_router)
+        H = np.array(H, dtype=np.float64)
+        bad = [k for k in range(len(H)) if not np.isfinite(H[k]).all() or abs(np.linalg.det(H[k])) < 1e-9]
+        good = [k for k in range(len(H)) if k not in bad]
+        for k in bad:
+            H[k] = H[min(good, key=lambda j: abs(j - k))] if good else np.eye(3)
         warped, valid = [], []
         for k in range(T):
             Hi = np.linalg.inv(H[k])
