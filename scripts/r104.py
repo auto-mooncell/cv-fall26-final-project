@@ -188,6 +188,8 @@ def build(kind, which):
         d.mkdir(parents=True, exist_ok=True)
         R30.write(d / "none.mp4", v)
         R30.write(d / "src.mp4", v)
+        ef = np.concatenate([E, np.repeat(E[-1:], 96 - len(E), 0)]) if len(E) < 96 else E[:96]
+        R30.write(d / "e_full.mp4", ef)  # 1280x720: the final video keeps these pixels outside the region
         (d / "prompt.txt").write_text((R / PROMPT[kind][0] / i / "prompt.txt").read_text())
         json.dump({"pair": i, "t_e": int(t_e), "frames": 96, "arm": f"r104 {kind} single edited video", "kind": kind}, open(d / "meta.json", "w"))
         json.dump(qa, open(O / f"qa_{kind}" / f"{i}.json", "w"), indent=1)
@@ -236,8 +238,51 @@ def fill(kind):
         print(pf.stem, "filled", int(never.sum()), flush=True)
 
 
+def compose(kind, h3dir, seed, arm):
+    """final video at full resolution: the edited video E (1280x720, e_full.mp4) everywhere, H3's output (upscaled
+    from 360x640) only inside the region from the pinned prefix on, feathered 6 px; written to the PCVE prediction
+    root predictions/s2_<arm>/videos/<scene>/<case>.mp4"""
+    import av
+    import cv2
+    import r60
+    man = r60.manifest()
+    n = 0
+    for d in sorted((O / f"inputs_{kind}").iterdir()):
+        i = d.name
+        e = man[i]
+        dst = R / f"runs/r55/eval_root/predictions/s2_{arm}/videos" / e["scene"] / f"{e['case_id']}.mp4"
+        g = R / h3dir / f"{i}__f1_s{seed}.npz"
+        if dst.exists() or not g.exists() or not (d / "e_full.mp4").exists():
+            continue
+        z = np.load(g)
+        gen, hold = z["gen"][:96], int(z["pinned_frames"])
+        with av.open(str(d / "e_full.mp4")) as c:
+            E = np.stack([f.to_ndarray(format="rgb24") for f in c.decode(video=0)])[:96]
+        zone = np.unpackbits(np.load(O / f"zones_{kind}" / f"{i}.npz")["zone"])[: 96 * 360 * 640].reshape(96, 360, 640)
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        with av.open(str(dst), "w") as c:
+            st = c.add_stream("libx264", rate=24)
+            st.width, st.height, st.pix_fmt = 1280, 720, "yuv420p"
+            st.options = {"crf": "18"}
+            for t in range(len(E)):
+                f = E[t]
+                if t >= hold and zone[min(t, 95)].any():
+                    a = cv2.resize(zone[min(t, 95)].astype(np.float32), (1280, 720), interpolation=cv2.INTER_LINEAR)
+                    a = cv2.GaussianBlur(cv2.dilate(a, np.ones((9, 9), np.uint8)), (0, 0), 3)[..., None]
+                    up = cv2.resize(gen[min(t, len(gen) - 1)], (1280, 720), interpolation=cv2.INTER_CUBIC)
+                    f = (a * up + (1 - a) * f).round().clip(0, 255).astype(np.uint8)
+                for pk in st.encode(av.VideoFrame.from_ndarray(np.ascontiguousarray(f), format="rgb24")):
+                    c.mux(pk)
+            for pk in st.encode():
+                c.mux(pk)
+        n += 1
+    print("composed", arm, n, flush=True)
+
+
 if __name__ == "__main__":
-    if sys.argv[1] == "fill":
+    if sys.argv[1] == "compose":
+        compose(sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5])
+    elif sys.argv[1] == "fill":
         fill(sys.argv[2])
     else:
         build(sys.argv[2], sys.argv[3])
