@@ -121,8 +121,11 @@ def build_one(i, kind):
     # pixels near the target that ROSE changed (blurred luma diff > 12) are its shadow, filled from the plate where the
     # plate agrees with ROSE there, else from ROSE.
     rose = None
+    # ROSE removals made for the round-93 target of picnic remove_apple (a static blanket item, not the rolling apple):
+    # their "clean" frames still show the apple, so neither ROSE reference is valid for that case (round 106 check)
+    rose_bad = i in {"picnic_apple_ball__edit_remove_apple"}
     rp = R / "runs/r80/rose" / f"{i}__cond.npz"
-    if foot is not None and rp.exists() and json.load(open(R / "runs/r93/oracle.json")).get(i, {}).get("oracle") == tgt:
+    if foot is not None and not rose_bad and rp.exists() and json.load(open(R / "runs/r93/oracle.json")).get(i, {}).get("oracle") == tgt:
         rv = np.load(rp)["v"]
         rose = lambda t: cv2.resize(rv[min(t, len(rv) - 1)], (1280, 720), interpolation=cv2.INTER_CUBIC)
     blur = lambda x: cv2.GaussianBlur(x, (0, 0), 2.0)
@@ -134,7 +137,7 @@ def build_one(i, kind):
     rap = R / "runs/r80/rose_body" / f"{i}__all.npz"  # the old rose/ removal erased the air-hockey table
     if not rap.exists():  # (a non-body table track, mallet_3, was in its mask); rose_body = real bodies only (round 98d)
         rap = R / "runs/r80/rose" / f"{i}__all.npz"
-    if kind == "DELETE" and rap.exists():
+    if kind == "DELETE" and rap.exists() and not rose_bad:
         rav = np.load(rap)["v"]
         rose_all = lambda t: cv2.resize(rav[min(t, len(rav) - 1)], (1280, 720), interpolation=cv2.INTER_CUBIC)
 
@@ -274,11 +277,11 @@ def build_one(i, kind):
             shadow_px += int(sh.sum())
             a = ((cv2.dilate(M[tgt][t], k(25)) > 0) | sh) & ~keep
             fr[a] = blend(clean if clean is not None else fill, fr, a, allb)[a]
-            erased[t] |= a
+            erased[t] |= a | ((cv2.dilate(M[tgt][t], k(61)) > 0) & ~keep)  # round 106: its shadow, wherever it falls, is free
         for n in act:  # erase at the source position, with its own shadow (audit 3)
             a = ((cv2.dilate(M[n][t], k(25)) > 0) | shadow_of(M[n][t], plate_l, src_l)) & ~keep
             fr[a] = blend(clean if clean is not None else plate, fr, a, allb)[a]
-            erased[t] |= a
+            erased[t] |= a | ((cv2.dilate(M[n][t], k(61)) > 0) & ~keep)  # round 106: picnic soccer-ball shadow left behind
         for n in sorted(act, key=lambda n: np.nan_to_num(pz[n][t, 1])):
             p = pz[n][t]
             if np.isnan(p[0]):
