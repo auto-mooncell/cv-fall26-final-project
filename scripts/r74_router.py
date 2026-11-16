@@ -43,6 +43,16 @@ def route(src, masks, Hm=None):
     ok = np.ones((T, H, W), bool)
     if Hm is not None:
         import r50_stab as ST
+        # 11-16 (round 73 Z crash): a frame whose stored homography is singular (all-zero rows) would crash
+        # stabilize(); give it the nearest valid frame's homography (identity if none). Items without such
+        # frames are unchanged.
+        Hm = np.array(Hm[:T], dtype=np.float64)
+        bad = [k for k in range(len(Hm)) if not np.isfinite(Hm[k]).all() or abs(np.linalg.det(Hm[k])) < 1e-9]
+        good = [k for k in range(len(Hm)) if k not in bad]
+        for k in bad:
+            Hm[k] = Hm[min(good, key=lambda j: abs(j - k))] if good else np.eye(3)
+        if bad:
+            print("singular homographies replaced:", len(bad), "frames", bad[:5], flush=True)
         st, okb = ST.stabilize(src[:T], Hm[:T])
         mk = np.stack([cv2.resize(m.astype(np.uint8) * 255, (960, 544), interpolation=cv2.INTER_NEAREST) for m in masks[:T]])
         mst, _ = ST.stabilize(np.repeat(mk[..., None], 3, -1), Hm[:T])

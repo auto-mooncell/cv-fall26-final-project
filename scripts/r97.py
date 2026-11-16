@@ -99,6 +99,7 @@ def remove():
     from PIL import Image
     import r56
     import r67_rose as RO
+    sys.path.insert(0, str(RO.REPO))  # 11-16 fix: the ROSE package lives in the ROSE checkout (round 120's runner adds it the same way)
     from rose.utils.utils import get_video_and_mask
     H, W, NF = 480, 832, 97
     (O / "rose").mkdir(parents=True, exist_ok=True)

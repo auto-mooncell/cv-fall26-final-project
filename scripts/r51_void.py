@@ -10,6 +10,7 @@ the removal). Seeds 42 / 2 / 3.
 import json
 import os
 import sys
+import time
 from pathlib import Path
 
 ROOT = Path("/path/to/project")
@@ -40,7 +41,8 @@ def prep():
         idx = np.round(np.linspace(0, 95, NF)).astype(int)
         frames, masks = [], []
         k15, k25 = np.ones((31, 31), np.uint8), np.ones((51, 51), np.uint8)
-        H = np.load(Path(v["rdir"]) / "edit" / v["item"] / "H.npy") if v["round"] != "r49" else None
+        Hp = Path(v["rdir"]) / "edit" / v["item"] / "H.npy"  # 11-16: fixed-camera sets (round 69) have no H.npy
+        H = np.load(Hp) if v["round"] != "r49" and Hp.exists() else None
         for k in idx:
             r = cv2.resize(rem[k].astype(np.uint8), (960, 544), interpolation=cv2.INTER_NEAREST)
             r = cv2.dilate(r, k15) > 0
@@ -88,13 +90,18 @@ def infer(seed):
     cfg.video_model.model_name = str(ROOT / "weights/CogVideoX-Fun-V1.5-5b-InP")
     cfg.video_model.transformer_path = str(ROOT / "weights/VOID/void_pass1.safetensors")
     cfg.data.data_rootdir = str(WI)
-    out = WO / f"s{seed}"
+    prof = os.environ.get("R51_PROFILE_IDS")
+    out = (ROOT / "runs/r51/profile/void") if prof else WO / f"s{seed}"
     out.mkdir(parents=True, exist_ok=True)
     cfg.experiment.save_path = str(out)
     cfg.experiment.skip_if_exists = True
     cfg.system.seed = seed
     pipe = vae = gen = None
-    for n in sorted(p.name for p in WI.iterdir() if (p / "quadmask_0.mp4").exists()):
+    names = sorted(p.name for p in WI.iterdir() if (p / "quadmask_0.mp4").exists())
+    if prof:
+        names = [n for n in names if n in prof.split()]
+    for n in names:
+        t0 = time.time()
         claim = out / f"{n}.claim"
         if any(out.glob(f"{n}-fg=*.mp4")):
             continue
@@ -105,7 +112,7 @@ def infer(seed):
         if pipe is None:
             pipe, vae, gen = native.load_pipeline(cfg)
         native.run_inference(cfg, pipe, vae, gen, n, [-1])
-        print("done", n, seed, flush=True)
+        print("done", n, seed, f"{time.time() - t0:.1f} s", flush=True)
 
 
 def collect():
