@@ -233,6 +233,7 @@ def build_one(i, kind):
     erased = np.zeros((T, 720, 1280), bool)
     agree = np.zeros((T, 720, 1280), bool)  # round 110 (R104_GATE): ROSE and the plate agree here
     GATE = os.environ.get("R104_GATE") == "1"
+    PLATE1 = os.environ.get("R104_PLATE1") == "1"  # round 112: plate first in erased areas
     pasted = np.zeros((T, 720, 1280), bool)
     for t in range(t_e, T):
         fr = E[t]
@@ -292,11 +293,18 @@ def build_one(i, kind):
                 if bad_r.any():
                     src_fill = clean.copy()
                     src_fill[bad_r] = fill[bad_r]
+            if PLATE1:  # round 112: the plate saw the real background where reliable; ROSE only where it never did
+                src_fill = src_fill.copy()
+                src_fill[reliable] = fill[reliable]
             fr[a] = blend(src_fill, fr, a, allb)[a]
             erased[t] |= a | ((cv2.dilate(M[tgt][t], k(61)) > 0) & ~keep)  # round 106: its shadow, wherever it falls, is free
         for n in act:  # erase at the source position, with its own shadow (audit 3)
             a = ((cv2.dilate(M[n][t], k(25)) > 0) | shadow_of(M[n][t], plate_l, src_l)) & ~keep
-            fr[a] = blend(clean if clean is not None else plate, fr, a, allb)[a]
+            mf = clean if clean is not None else plate
+            if PLATE1 and clean is not None:
+                mf = clean.copy()
+                mf[reliable] = plate[reliable]
+            fr[a] = blend(mf, fr, a, allb)[a]
             erased[t] |= a | ((cv2.dilate(M[n][t], k(61)) > 0) & ~keep)  # round 106: picnic soccer-ball shadow left behind
         for n in sorted(act, key=lambda n: np.nan_to_num(pz[n][t, 1])):
             p = pz[n][t]
