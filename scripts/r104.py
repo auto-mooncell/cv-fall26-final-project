@@ -391,7 +391,8 @@ def build(kind, which):
         R30.write(d / "src.mp4", v)
         ef = np.concatenate([E, np.repeat(E[-1:], 96 - len(E), 0)]) if len(E) < 96 else E[:96]
         R30.write(d / "e_full.mp4", ef)  # 1280x720: the final video keeps these pixels outside the region
-        (d / "prompt.txt").write_text((R / PROMPT[kind][0] / i / "prompt.txt").read_text())
+        dc = R / "runs/r105/delcap/prompts" / f"{i}.txt"  # round 105: delete prompts = captions of E after the edit
+        (d / "prompt.txt").write_text(dc.read_text() if kind == "DELETE" and dc.exists() else (R / PROMPT[kind][0] / i / "prompt.txt").read_text())
         json.dump({"pair": i, "t_e": int(t_e), "frames": 96, "arm": f"r104 {kind} single edited video", "kind": kind}, open(d / "meta.json", "w"))
         json.dump(qa, open(O / f"qa_{kind}" / f"{i}.json", "w"), indent=1)
         print(i, qa, flush=True)
