@@ -84,6 +84,9 @@ PAL = {"red": (0.80, 0.15, 0.15), "blue": (0.15, 0.30, 0.85), "white": (0.90, 0.
        "green": (0.20, 0.65, 0.25), "purple": (0.50, 0.20, 0.65), "orange": (0.90, 0.50, 0.10)}
 
 
+ORD = {"first": 1, "second": 2, "third": 3, "fourth": 4, "fifth": 5, "sixth": 6, "last": -1}
+
+
 def resolve(tgt, inputs, st, e):
     """Generic tracker names (mallet_0, stone_1, bowling_pin_3): a stand-in for grounding the named object on the source
     video. Plural -> every track of that kind (group edit); '<colour>_<kind>' -> the track of that kind whose mean
@@ -92,6 +95,16 @@ def resolve(tgt, inputs, st, e):
     names = [n for n in inputs if not n.startswith("__")]
     if not tgt:
         return None
+    # design audit 11-15: '<kind>_<k>' (domino_2) matched the tracker name containing the digit (domino_002 = the THIRD
+    # domino; tracker names are 0-based). The instruction's ordinal word decides: k-th body of that kind in tracker order.
+    mo = _re.fullmatch(r"([a-z]+)_(\d+)", tgt)
+    ins = ((e.get("prompts") or {}).get("quantitative") or {}).get("en", "").lower()
+    ordw = [w for w in ORD if _re.search(r"\b" + w + r"\b", ins)]
+    if mo and ordw:
+        same = sorted(n for n in names if _re.fullmatch(mo.group(1) + r"_\d+", n))
+        k = ORD[ordw[0]]
+        if same and (k == -1 or k <= len(same)):
+            return same[k - 1] if k > 0 else same[-1]
     sub = [n for n in names if tgt in n or n in tgt]
     if len(sub) == 1:
         return sub[0]

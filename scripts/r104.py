@@ -15,7 +15,13 @@ E(t) for t >= t_e (frames before t_e = the source):
   region = box around the movers' source and predicted paths (r60.zone_of rule) from t_e; none -> output = E.
   Bodies with no valid area anywhere (the air-hockey table track) are not bodies.
   build KIND IDS|all (cosmos25) -> runs/r104/inputs_<KIND>/<id>/{none.mp4 = src.mp4 = E, prompt.txt, meta.json},
-                                  runs/r104/zones_<KIND>/<id>.npz, runs/r104/qa_<KIND>.json (residue in the footprint)"""
+                                  runs/r104/zones_<KIND>/<id>.npz, runs/r104/qa_<KIND>.json (residue in the footprint)
+Design audit 11-15 (independent reviewer, each finding checked against the code): 2 a still target's cast shadow is in the
+median plate -> ROSE removal of the same target as a second reference; 3 movers' own shadows erased with them; 4 masks in
+tracker-invalid frames emptied; 5 no silent no-op deletes, static-detector SET targets get a box body, predicted-to-vanish
+bodies are movers; 6 delete target from Qwen3-VL grounding of the instruction (r105), not the GT-derived oracle.json;
+11 compose writes every benchmark case (unedited source when there is no output, counted); 13 movers edited only from 2
+frames before they leave their source path."""
 import json
 import os
 import sys
@@ -30,6 +36,7 @@ O = R / "runs/r104"
 BM = R / "data/benchmarks/PCVE-RigidBench-full"
 PRED = {"DELETE": ("runs/r92/pred", "runs/r93v/pred", "runs/r93s/pred"), "SET": ("runs/r98s/pred",)}
 PROMPT = {"DELETE": ("runs/r95b/inputs_D95",), "SET": ("runs/r98s/inputs_QZ",)}
+GROUND = json.load(open(R / "runs/r105/ground.json")) if (R / "runs/r105/ground.json").exists() else {}
 
 
 def ids(kind):
@@ -47,6 +54,11 @@ def build_one(i, kind):
     case, tgt = r95.load_case(i, kind)
     if case is None:
         return None
+    if kind == "DELETE" and GROUND:  # audit 6: the target named by the VLM from the instruction, not oracle.json
+        g = GROUND.get(i, {}).get("target")
+        if g != tgt:
+            print("  ground differs from oracle:", i, g, "vs", tgt, "-> skipped until re-predicted", flush=True)
+            return None
     pf = next((R / p / f"{i}.npz" for p in PRED[kind] if (R / p / f"{i}.npz").exists()), None)
     if pf is None:
         return None
@@ -59,6 +71,20 @@ def build_one(i, kind):
     bodies = [n for n in st if n == tgt or (st[n]["area"] > 0).any()]
     M = {n: np.stack([cv2.resize(st[n]["mask"][t].astype(np.uint8), (1280, 720), interpolation=cv2.INTER_NEAREST) for t in range(T)])
          for n in bodies}
+    for n in bodies:  # audit 4: frames the tracker marked invalid (area 0, e.g. a mask that grabbed the table) are empty
+        bad = np.asarray(st[n]["area"][:T]) <= 0
+        M[n][bad] = 0
+    if kind == "DELETE" and (tgt not in M or not M[tgt][t_e:].any()):  # audit 5: never a silent no-op delete
+        print("  delete target has no mask:", i, tgt, flush=True)
+        return None
+    tset = case["inputs"].get(TR.INS, {}).get("target") if kind == "SET" else None
+    if isinstance(tset, str) and tset not in M and tset in case["inputs"]:  # audit 5: a static-detector SET target
+        stat = json.load(open(R / "runs/r85/static.json"))
+        if stat.get(i, {}).get("box"):
+            x0, y0, x1, y1 = (int(round(v)) for v in stat[i]["box"])
+            M[tset] = np.zeros((T, 720, 1280), np.uint8)
+            M[tset][:, y0:y1, x0:x1] = 1
+            bodies.append(tset)
     U = {n: TR.fill(case["inputs"][n]["uv"])[:T] if n in case["inputs"] else TR.fill(st[n]["uv"])[:T] for n in bodies}
     k = lambda s: cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (s, s))
     # background plate
@@ -81,14 +107,41 @@ def build_one(i, kind):
     foot = tgt if (kind == "DELETE" and tgt in M) else None
     plate_l = plate.astype(np.float32).mean(-1)
     shadow_px = 0
-    # movers (predicted path leaves the source path), excluding the deleted object
-    movers = []
+    # audit 2: a target that sits still has its cast shadow in the median plate, so "darker than the plate" never
+    # finds it. Second reference: ROSE's removal of the same target (runs/r80/rose, trained to remove side effects);
+    # pixels near the target that ROSE changed (blurred luma diff > 12) are its shadow, filled from the plate where the
+    # plate agrees with ROSE there, else from ROSE.
+    rose = None
+    rp = R / "runs/r80/rose" / f"{i}__cond.npz"
+    if foot is not None and rp.exists() and json.load(open(R / "runs/r93/oracle.json")).get(i, {}).get("oracle") == tgt:
+        rv = np.load(rp)["v"]
+        rose = lambda t: cv2.resize(rv[min(t, len(rv) - 1)], (1280, 720), interpolation=cv2.INTER_CUBIC)
+    blur = lambda x: cv2.GaussianBlur(x, (0, 0), 2.0)
+
+    def shadow_of(mask_t, ref_l, src_l):
+        """pixels within 40 px of the mask darker than the reference by > 12, in components touching the mask"""
+        near = cv2.dilate(mask_t, k(81)) > 0
+        dark = (near & (ref_l - src_l > 12)).astype(np.uint8)
+        dark = cv2.morphologyEx(dark, cv2.MORPH_OPEN, k(3))
+        _, lab = cv2.connectedComponents(dark)
+        touch = cv2.dilate(mask_t, k(9)) > 0
+        sh = np.zeros((720, 1280), bool)
+        for c in np.unique(lab[touch & (dark > 0)]):
+            if c:
+                sh |= lab == c
+        return sh
+    # movers (predicted path leaves the source path), excluding the deleted object; audit 5: a body predicted to
+    # vanish (NaN) while its source track is valid deviates (r60.zone_of rule) -> erased, nothing pasted
+    movers, t0 = [], {}
     for n in bodies:
         if n == tgt or n not in pz.files:
             continue
-        d = np.linalg.norm(np.nan_to_num(pz[n][:T][t_e:] - U[n][t_e:]), axis=1)
+        p, u = pz[n][:T][t_e:], U[n][t_e:]
+        gone = np.isnan(p[:, 0]) & ~np.isnan(u[:, 0])
+        d = np.where(gone, 1e9, np.linalg.norm(np.nan_to_num(p - u), axis=1))
         if len(d) and d.max() > 8.0:
             movers.append(n)
+            t0[n] = t_e + max(int(np.argmax(d > 8.0)) - 2, 0)  # audit 13: edited only from where it leaves its path
     E = src.copy()
     sprite_cache = {}
 
@@ -105,29 +158,33 @@ def build_one(i, kind):
                 y0, y1, x0, x1 = ys.min(), ys.max() + 1, xs.min(), xs.max() + 1
                 sprite_cache[(n, q)] = (src[q][y0:y1, x0:x1].copy(), m[y0:y1, x0:x1] > 0, U[n][q] - np.array([x0, y0]))
         return sprite_cache[(n, q)]
+    rose_px = 0
     for t in range(t_e, T):
         fr = E[t]
+        src_l = src[t].astype(np.float32).mean(-1)
+        act = [n for n in movers if t >= t0[n]]
         keep = np.zeros((720, 1280), bool)  # unchanged bodies are never painted over
         for n in bodies:
-            if n != tgt and n not in movers:
+            if n != tgt and n not in act:
                 keep |= M[n][t] > 0
         if foot is not None:
-            near = cv2.dilate(M[tgt][t], k(81)) > 0
-            dark = (near & (plate_l - src[t].astype(np.float32).mean(-1) > 12)).astype(np.uint8)
-            dark = cv2.morphologyEx(dark, cv2.MORPH_OPEN, k(3))
-            n_, lab = cv2.connectedComponents(dark)
-            touch = cv2.dilate(M[tgt][t], k(9)) > 0
-            sh = np.zeros((720, 1280), bool)
-            for c in np.unique(lab[touch & (dark > 0)]):
-                if c:
-                    sh |= lab == c
+            sh = shadow_of(M[tgt][t], plate_l, src_l)
+            fill = plate.copy()
+            if rose is not None:
+                rt = rose(t)
+                rt_l = blur(rt.astype(np.float32).mean(-1))
+                shr = shadow_of(M[tgt][t], rt_l, blur(src_l))
+                rose_px += int((shr & ~sh).sum())
+                sh |= shr
+                off = np.abs(blur(plate_l) - rt_l) > 12  # the plate itself is shadowed / wrong here: take ROSE
+                fill[off] = rt[off]
             shadow_px += int(sh.sum())
             a = ((cv2.dilate(M[tgt][t], k(15)) > 0) | sh) & ~keep
+            fr[a] = fill[a]
+        for n in act:  # erase at the source position, with its own shadow (audit 3)
+            a = ((cv2.dilate(M[n][t], k(15)) > 0) | shadow_of(M[n][t], plate_l, src_l)) & ~keep
             fr[a] = plate[a]
-        for n in movers:  # erase at the source position
-            a = (cv2.dilate(M[n][t], k(15)) > 0) & ~keep
-            fr[a] = plate[a]
-        for n in sorted(movers, key=lambda n: np.nan_to_num(pz[n][t, 1])):
+        for n in sorted(act, key=lambda n: np.nan_to_num(pz[n][t, 1])):
             p = pz[n][t]
             if np.isnan(p[0]):
                 continue
@@ -154,7 +211,7 @@ def build_one(i, kind):
     z = np.zeros((96, 360, 640), bool)
     if box:
         z[t_e:, box[1]:box[3], box[0]:box[2]] = True
-    qa = {"target": tgt, "movers": movers, "box": box}
+    qa = {"target": tgt, "movers": movers, "t0": t0, "box": box, "rose_ref": rose is not None}
     if foot is not None:
         res = []
         for t in range(t_e, T):
@@ -163,6 +220,7 @@ def build_one(i, kind):
                 res.append(np.abs(E[t][fp].astype(np.float32) - plate[fp].astype(np.float32)).mean())
         qa["residue_vs_plate"] = round(float(np.mean(res)), 2) if res else 0.0
         qa["shadow_px_per_frame"] = round(shadow_px / max(1, T - t_e))
+        qa["rose_only_shadow_px_per_frame"] = round(rose_px / max(1, T - t_e))
     return E, z, qa, t_e
 
 
@@ -247,10 +305,23 @@ def compose(kind, h3dir, seed, arm):
     import r60
     man = r60.manifest()
     n = 0
-    for d in sorted((O / f"inputs_{kind}").iterdir()):
-        i = d.name
+    # audit 11: every benchmark case of this kind gets a video; a case with no r104 output is the unedited source
+    # (counted), never a silently missing file (the scorer would drop it from the mean) or another arm's output
+    import shutil
+    allc = sorted(k for k, e in man.items() if e["edit_kind"] == kind)
+    fb = 0
+    for i in allc:
         e = man[i]
+        d = O / f"inputs_{kind}" / i
         dst = R / f"runs/r55/eval_root/predictions/s2_{arm}/videos" / e["scene"] / f"{e['case_id']}.mp4"
+        if dst.is_symlink():
+            dst.unlink()
+        if not (d / "e_full.mp4").exists():
+            if not dst.exists():
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(BM / e["source_video"], dst)
+            fb += 1
+            continue
         g = R / h3dir / f"{i}__f1_s{seed}.npz"
         if dst.exists() or not g.exists() or not (d / "e_full.mp4").exists():
             continue
@@ -276,7 +347,7 @@ def compose(kind, h3dir, seed, arm):
             for pk in st.encode():
                 c.mux(pk)
         n += 1
-    print("composed", arm, n, flush=True)
+    print("composed", arm, n, "unedited-source fallback", fb, "of", len(allc), flush=True)
 
 
 if __name__ == "__main__":

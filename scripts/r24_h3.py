@@ -9,6 +9,7 @@ Out: runs/r24/gen/{key}__{arm}_s{seed}.npz (gen: T x 360 x 640 x 3 uint8, t24, p
 Usage (venv sgr_vdn_h3): r24_h3.py [--shard i/n] [--seed 42] [--steps 50] [--only key,key]"""
 import argparse
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -36,6 +37,8 @@ def canvas(v):
     x = F.interpolate(x, size=(H.CH, H.CW), mode="bicubic", align_corners=False).clamp(0, 255).round()
     return x.permute(1, 0, 2, 3)[None].to(torch.uint8)
 
+
+SKIP_HOLD = os.environ.get("H3_SKIPHOLD") == "1"  # opt-in until checked against the full loop
 
 @torch.no_grad()
 def run(tr, vae, emb, tags, cond, n_pin_frames, steps, seed, dev, video_shift=12.0, audio_shift=3.0,
@@ -96,9 +99,13 @@ def run(tr, vae, emb, tags, cond, n_pin_frames, steps, seed, dev, video_shift=12
         hold_v = t_inj is not None and float(t) < t_inj  # injected rows wait at their noise level
         if clock is not None and 1.0 - float(t) > clock:
             rows[anc] = (float(t) * cpat + (1.0 - float(t)) * eps0)[anc]
+        if hold_v and SKIP_HOLD:  # audit 7: while the injected rows wait, the 33B pass changes only the audio
+            sch.step(torch.zeros_like(rows), t, rows, return_dict=False)  # schedule index advances, rows unchanged
+            asch.step(torch.zeros_like(audio), at, audio, return_dict=False)
+            continue
         rt = torch.full((seq,), t_inj if hold_v else float(t), dtype=torch.float32, device=dev)
         rt[vid_idx[pin]] = max(float(t), H.PIN_T)
-        rt[aud_idx] = float(at)
+        rt[aud_idx] = float(asch.timesteps[0]) if (SKIP_HOLD and t_inj is not None) else float(at)  # audio stays noise
         ts, ti = torch.unique(rt, sorted=True, return_inverse=True)
         v, a = tr(hidden_states=rows[None], audio_hidden_states=audio[None], encoder_hidden_states=emb[None],
                   timestep=ts, timestep_indices=ti, token_tags=ttags, position_ids=pos, video_indices=vid_idx,
@@ -107,7 +114,8 @@ def run(tr, vae, emb, tags, cond, n_pin_frames, steps, seed, dev, video_shift=12
         if not hold_v:
             rows = nxt
         rows[pin] = pinned[pin]
-        audio = asch.step(a[0].float(), at, audio, return_dict=False)[0]
+        if not (SKIP_HOLD and t_inj is not None):
+            audio = asch.step(a[0].float(), at, audio, return_dict=False)[0]
     x = rows.reshape(1, L, H.FH, H.FW, 24, *H.PATCH).permute(0, 4, 1, 5, 2, 6, 3, 7).reshape(1, 24, L, H.LH, H.LW)
     mean = torch.tensor(vae.config.latents_mean, device=dev).view(1, -1, 1, 1, 1)
     std = torch.tensor(vae.config.latents_std, device=dev).view(1, -1, 1, 1, 1)
