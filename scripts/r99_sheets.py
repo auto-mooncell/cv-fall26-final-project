@@ -27,7 +27,9 @@ def rubric(cat):
 
 
 def arms(cat):
-    if cat in ("creative_edit", "global_style"):
+    if cat == "global_style":
+        return ("K", "R9", "SRC")  # round 99i: free tokens start from the palette-graded source
+    if cat == "creative_edit":
         return ("K", "R7", "SRC")  # round 99g
     return ("K", "R3", "SRC") if cat in REGION else ("K", "ours", "SRC")  # 99c: R3 for change / creative / background, R2 for style
 
