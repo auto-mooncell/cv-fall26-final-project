@@ -206,8 +206,8 @@ def build_one(i, kind):
         if (n, q) not in sprite_cache:
             m = cv2.erode(M[n][q], k(3))
             for o in bodies:
-                if o != n:
-                    m[cv2.dilate(M[o][q], k(7)) > 0] = 0
+                if o != n:  # round 106 (white die pips rode on the red die): a wider margin around the deleted body
+                    m[cv2.dilate(M[o][q], k(15 if o == tgt else 7)) > 0] = 0
             ys, xs = np.nonzero(m)
             if len(xs) == 0:
                 sprite_cache[(n, q)] = None
@@ -276,7 +276,16 @@ def build_one(i, kind):
                 fill[off] = rt[off]
             shadow_px += int(sh.sum())
             a = ((cv2.dilate(M[tgt][t], k(25)) > 0) | sh) & ~keep
-            fr[a] = blend(clean if clean is not None else fill, fr, a, allb)[a]
+            src_fill = clean if clean is not None else fill
+            if clean is not None:  # round 106 (ball_block after_impact): ROSE left a blurred copy of the fast-moving block;
+                # inside the target's footprint, where ROSE's frame still looks like the source, ROSE did not remove it
+                fp = cv2.dilate(M[tgt][t], k(15)) > 0
+                same = blur(np.abs(clean.astype(np.float32) - src[t].astype(np.float32)).max(-1)) < 15
+                bad_r = fp & same
+                if bad_r.any():
+                    src_fill = clean.copy()
+                    src_fill[bad_r] = fill[bad_r]
+            fr[a] = blend(src_fill, fr, a, allb)[a]
             erased[t] |= a | ((cv2.dilate(M[tgt][t], k(61)) > 0) & ~keep)  # round 106: its shadow, wherever it falls, is free
         for n in act:  # erase at the source position, with its own shadow (audit 3)
             a = ((cv2.dilate(M[n][t], k(25)) > 0) | shadow_of(M[n][t], plate_l, src_l)) & ~keep
