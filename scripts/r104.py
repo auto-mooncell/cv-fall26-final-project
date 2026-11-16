@@ -36,6 +36,7 @@ O = R / "runs/r104"
 BM = R / "data/benchmarks/PCVE-RigidBench-full"
 PRED = {"DELETE": ("runs/r92/pred", "runs/r93v/pred", "runs/r93s/pred"), "SET": ("runs/r106/pred",)}  # round 106: F4 waypoint plans (track-PES 0.416 vs F3+G1 0.189)
 PROMPT = {"DELETE": ("runs/r95b/inputs_D95",), "SET": ("runs/r98s/inputs_QZp",)}  # round 105 prompt audit: all 92 QZ prompts prescribed motion; QZp = static captions
+SUF = os.environ.get("R104_SUF", "")  # round 106: a variant build (other plans) in its own dirs
 GROUND = json.load(open(R / "runs/r105/ground.json")) if (R / "runs/r105/ground.json").exists() else {}
 
 
@@ -59,7 +60,7 @@ def build_one(i, kind):
         if g != tgt:
             print("  ground differs from oracle:", i, g, "vs", tgt, "-> skipped until re-predicted", flush=True)
             return None
-    pf = next((R / p / f"{i}.npz" for p in PRED[kind] if (R / p / f"{i}.npz").exists()), None)
+    pf = next((R / p / f"{i}.npz" for p in (os.environ["R104_PRED"].split(",") if os.environ.get("R104_PRED") else PRED[kind]) if (R / p / f"{i}.npz").exists()), None)
     if pf is None:
         return None
     st = case["src_raw"]
@@ -368,11 +369,11 @@ def build_one(i, kind):
 def build(kind, which):
     import r30_inputs as R30
     from PIL import Image
-    (O / f"zones_{kind}").mkdir(parents=True, exist_ok=True)
-    (O / f"qa_{kind}").mkdir(parents=True, exist_ok=True)  # one file per case: several build jobs run at once
+    (O / f"zones_{kind}{SUF}").mkdir(parents=True, exist_ok=True)
+    (O / f"qa_{kind}{SUF}").mkdir(parents=True, exist_ok=True)  # one file per case: several build jobs run at once
     todo = ids(kind) if which == "all" else which.split(",")
     for i in todo:
-        d = O / f"inputs_{kind}" / i
+        d = O / f"inputs_{kind}{SUF}" / i
         if (d / "meta.json").exists():
             continue
         out = build_one(i, kind)
@@ -380,9 +381,9 @@ def build(kind, which):
             print("skip", i, flush=True)
             continue
         E, (z, free), qa, t_e = out
-        np.savez_compressed(O / f"zones_{kind}" / f"{i}.npz", zone=np.packbits(z.reshape(-1)))
-        (O / f"free_{kind}").mkdir(parents=True, exist_ok=True)
-        np.savez_compressed(O / f"free_{kind}" / f"{i}.npz", free=np.packbits(free.reshape(-1)))
+        np.savez_compressed(O / f"zones_{kind}{SUF}" / f"{i}.npz", zone=np.packbits(z.reshape(-1)))
+        (O / f"free_{kind}{SUF}").mkdir(parents=True, exist_ok=True)
+        np.savez_compressed(O / f"free_{kind}{SUF}" / f"{i}.npz", free=np.packbits(free.reshape(-1)))
         v = np.stack([np.asarray(Image.fromarray(f).resize((960, 544), Image.BICUBIC)) for f in E])
         if len(v) < 96:
             v = np.concatenate([v, np.repeat(v[-1:], 96 - len(v), 0)])
@@ -394,7 +395,7 @@ def build(kind, which):
         dc = R / "runs/r105/delcap/prompts" / f"{i}.txt"  # round 105: delete prompts = captions of E after the edit
         (d / "prompt.txt").write_text(dc.read_text() if kind == "DELETE" and dc.exists() else (R / PROMPT[kind][0] / i / "prompt.txt").read_text())
         json.dump({"pair": i, "t_e": int(t_e), "frames": 96, "arm": f"r104 {kind} single edited video", "kind": kind}, open(d / "meta.json", "w"))
-        json.dump(qa, open(O / f"qa_{kind}" / f"{i}.json", "w"), indent=1)
+        json.dump(qa, open(O / f"qa_{kind}{SUF}" / f"{i}.json", "w"), indent=1)
         print(i, qa, flush=True)
 
 
@@ -456,7 +457,7 @@ def compose(kind, h3dir, seed, arm):
     fb = 0
     for i in allc:
         e = man[i]
-        d = O / f"inputs_{kind}" / i
+        d = O / f"inputs_{kind}{SUF}" / i
         dst = R / f"runs/r55/eval_root/predictions/s2_{arm}/videos" / e["scene"] / f"{e['case_id']}.mp4"
         if dst.is_symlink():
             dst.unlink()
@@ -473,7 +474,7 @@ def compose(kind, h3dir, seed, arm):
         gen, hold = z["gen"][:96], int(z["pinned_frames"])
         with av.open(str(d / "e_full.mp4")) as c:
             E = np.stack([f.to_ndarray(format="rgb24") for f in c.decode(video=0)])[:96]
-        zone = np.unpackbits(np.load(O / f"zones_{kind}" / f"{i}.npz")["zone"])[: 96 * 360 * 640].reshape(96, 360, 640)
+        zone = np.unpackbits(np.load(O / f"zones_{kind}{SUF}" / f"{i}.npz")["zone"])[: 96 * 360 * 640].reshape(96, 360, 640)
         dst.parent.mkdir(parents=True, exist_ok=True)
         with av.open(str(dst), "w") as c:
             st = c.add_stream("libx264", rate=24)
