@@ -241,8 +241,9 @@ def score():
                         frames_.setdefault(inv[L], []).append(int(fr))
         plan = {n: max(set(v), key=v.count) for n, v in votes.items()}
         mv = int(os.environ.get("R91_MINVOTES", "0"))  # F2d: a change only if at least mv calls agree, else unchanged
-        if mv:
-            plan = {n: (h if h == "unchanged" or votes[n].count(h) >= mv else "unchanged") for n, h in plan.items()}
+        if mv:  # round 105: unanimity whatever the number of answers (5 API calls, or 1 answer)
+            mv_eff = {n: min(mv, len(v)) for n, v in votes.items()}
+            plan = {n: (h if h == "unchanged" or votes[n].count(h) >= mv_eff[n] else "unchanged") for n, h in plan.items()}
         tcs = {n: int(np.median(v)) for n, v in frames_.items()}
         pred = plan_paths(case, tgt, plan, tcs)
         (O / "pred").mkdir(parents=True, exist_ok=True)

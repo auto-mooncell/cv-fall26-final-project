@@ -24,7 +24,7 @@ sys.path.insert(0, str(R / "scripts"))
 sys.path.insert(0, str(R / "src"))
 BM = R / "data/benchmarks/PCVE-RigidBench-full"
 R93 = {"air_hockey_chain__edit_remove_middle_mallet", "ball_block__edit_remove_block",
-       "ball_block__edit_remove_block_after_impact", "picnic_apple_ball__edit_remove_apple"}
+       "ball_block__edit_remove_block_after_impact"}  # picnic remove_apple dropped, the r75 resolver grounded a static blanket item; the native track is the rolling apple
 
 
 def load_case(i, kind):
