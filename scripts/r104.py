@@ -130,7 +130,9 @@ def build_one(i, kind):
     # fill for every erased area is ROSE's removal of ALL bodies in that frame (runs/r80/rose/<id>__all.npz, a learned
     # per-frame clean background), colour-matched to the frame; erased areas are dilated 25 px. Plate when absent.
     rose_all = None
-    rap = R / "runs/r80/rose" / f"{i}__all.npz"
+    rap = R / "runs/r80/rose_body" / f"{i}__all.npz"  # the old rose/ removal erased the air-hockey table
+    if not rap.exists():  # (a non-body table track, mallet_3, was in its mask); rose_body = real bodies only (round 98d)
+        rap = R / "runs/r80/rose" / f"{i}__all.npz"
     if kind == "DELETE" and rap.exists():
         rav = np.load(rap)["v"]
         rose_all = lambda t: cv2.resize(rav[min(t, len(rav) - 1)], (1280, 720), interpolation=cv2.INTER_CUBIC)
