@@ -16,10 +16,11 @@ E.EVAL = R / "runs/r70/eval_root"
 import tracks as TR  # noqa: E402
 import r103  # noqa: E402
 
-O = R / "runs/r113"
+O = R / os.environ.get("R113_O", "runs/r113")
+ARM = os.environ.get("R113_ARM", "F4A")  # trk_f4a / H3F4A; round 113b: F4B
 EV = R / "runs/r70/eval_root"
 r103.O = O
-r103.comp = lambda e: EV / "predictions/trk_f4a/videos" / e["scene"] / f"{e['case_id']}.mp4"
+r103.comp = lambda e: EV / f"predictions/trk_{ARM.lower()}/videos" / e["scene"] / f"{e['case_id']}.mp4"
 
 
 def write(p, frames, fps=24):
@@ -56,7 +57,7 @@ def root(seed):
     import av
     from PIL import Image
     for i, e in r103.cases().items():
-        dst = EV / f"predictions/H3F4A_s{seed}/videos" / e["scene"] / f"{e['case_id']}.mp4"
+        dst = EV / f"predictions/H3{ARM}_s{seed}/videos" / e["scene"] / f"{e['case_id']}.mp4"
         if dst.exists():
             continue
         dst.parent.mkdir(parents=True, exist_ok=True)

@@ -18,7 +18,8 @@ sys.path[:0] = [str(R / "scripts"), str(R / "src")]
 import eval_pcve_paste as E  # noqa: E402
 E.EVAL = R / "runs/r70/eval_root"
 import tracks as TR  # noqa: E402
-O = R / "runs/r113"
+GROUND = os.environ.get("R113_GROUND") == "1"  # round 113b: measured floor-contact lines
+O = R / ("runs/r113b" if GROUND else "runs/r113")
 
 PROMPT4A = """You are predicting the physical consequence of adding an object to a simulated video.
 The image shows six frames of the ORIGINAL video in time order (frame numbers at the top left), with a coordinate grid
@@ -70,7 +71,7 @@ def dump():
         font = ImageFont.load_default(size=56)
     cs = cases()
     ids = sorted(cs)
-    random.Random(1131).shuffle(ids)
+    random.Random(1132 if GROUND else 1131).shuffle(ids)
     mp = {}
     if (O / "ask").exists():
         shutil.rmtree(O / "ask")
@@ -110,6 +111,8 @@ def dump():
         (bd / "keys.jpg").unlink()
         b = {"labels": lab, "keyframes": [int(x) for x in ks]}
         pos = r106.positions(case, b) + f"\n- N (new): placed at frame {t_e} at ({nx:.0f}, {ny:.0f}), radius about {nr:.0f} px."
+        if GROUND:
+            pos += "\n\n" + ground_text(case, lab, ks, t_e)
         try:
             kin = r96.kin_text(case, lab)
         except Exception as ex:  # kinematics are a convenience; positions are always given
@@ -121,6 +124,40 @@ def dump():
         json.dump({"labels": lab, "t_e": t_e, "keyframes": [int(x) for x in ks]}, open(O / "ask_meta_" / f"{i}.json", "w")) if (O / "ask_meta_").exists() else None
         print(q, i, lab, flush=True)
     json.dump(mp, open(O / "map.json", "w"), indent=1)
+
+
+def ground_text(case, lab, ks, t_e):
+    """per object and keyframe: lowest visible mask pixel (where it touches the floor if it rests on it) and the
+    horizontal extent of its bottom 15 % (its footprint's front edge), in 1280 x 720 image pixels"""
+    import cv2
+    st = case["src_raw"]
+    def geom(m):
+        m = np.asarray(m).astype(np.uint8)
+        if m.shape != (720, 1280):
+            m = cv2.resize(m, (1280, 720), interpolation=cv2.INTER_NEAREST)
+        ys, xs = np.nonzero(m)
+        if len(ys) < 20:
+            return None
+        y0, y1 = ys.min(), ys.max()
+        band = ys >= y1 - 0.15 * (y1 - y0 + 1)
+        return int(y0), int(y1), int(xs[band].min()), int(xs[band].max())
+    lines = ["Measured floor contact (from the object masks, image pixels 1280 x 720): for each object at the keyframes, "
+             "its lowest visible pixel y (where it touches the floor or table when it rests on it), the x range of its "
+             "bottom edge, and its top y. On a flat floor seen from this camera, a larger contact y means closer to the "
+             "camera; two objects on the same floor can only collide if their contact lines are at about the same y "
+             "where their paths cross (a ball passing at a clearly different contact y passes in front of or behind)."]
+    for n, L in lab.items():
+        if n not in st:
+            continue
+        parts = []
+        for t in ks:
+            g = geom(st[n]["mask"][min(t, len(st[n]["mask"]) - 1)])
+            parts.append(f"f{t} contact y {g[1]}, x {g[2]}-{g[3]}, top y {g[0]}" if g else f"f{t} not visible")
+        lines.append(f"- {L}: " + "; ".join(parts))
+    g = geom(case["inputs"][TR.INS]["mask"])
+    if g:
+        lines.append(f"- N (new, from frame {t_e} on, as placed): contact y {g[1]}, x {g[2]}-{g[3]}, top y {g[0]}")
+    return "\n".join(lines)
 
 
 def plan(case, ans):
