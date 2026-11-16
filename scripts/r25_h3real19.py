@@ -20,6 +20,7 @@ Input-fix arms (2026-11-04, ), one change each, same seed:
        remaining pass-through had the ball passing IN FRONT of the object, consistent with an unreadable ground contact."""
 import argparse
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -206,6 +207,8 @@ def main():
         OUT = ROOT / a.out
     import r24_prompts as RP
     RH.TAIL = RP.TAIL
+    if os.environ.get("R25_TAIL"):  # round 111
+        RH.TAIL = " " + os.environ["R25_TAIL"].strip()
     pairs = sorted(d.name for d in INP.iterdir() if (d / "none.mp4").exists())
     if a.piq:
         pairs = [p for p in pairs if p.startswith("piq_")]
