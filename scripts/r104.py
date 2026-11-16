@@ -218,6 +218,7 @@ def build_one(i, kind):
                                         sh[y0:y1, x0:x1] & ~sm[y0:y1, x0:x1], ratio)
         return sprite_cache[(n, q)]
     rose_px = 0
+    last_q = {}
     # round 105: every pixel the harness
     # erases and fills (deleted object + shadow, movers' source footprints + shadows) joins the generator's region,
     # so a fill imperfection is regenerated instead of pinned into the output
@@ -281,7 +282,12 @@ def build_one(i, kind):
             cand = [q for q in range(T) if M[n][q].sum() > 30 and not np.isnan(U[n][q, 0])]
             if not cand:
                 continue
-            q = cand[int(np.argmin([np.linalg.norm(U[n][q] - p) + (0.0 if q <= t else 0.5) for q in cand]))]
+            # round 105 (the toy car stutters): the sprite frame follows the path monotonically (never jumps back
+            # to an earlier source frame whose pose differs), so the body keeps the pose sequence of the source
+            qprev = last_q.get(n, -1)
+            fw = [q for q in cand if q >= qprev] or cand
+            q = fw[int(np.argmin([np.linalg.norm(U[n][q] - p) + 0.02 * abs(q - max(qprev, 0)) for q in fw]))]
+            last_q[n] = q
             sp = sprite(n, q)
             if sp is None:
                 continue
@@ -456,10 +462,23 @@ def compose(kind, h3dir, seed, arm):
             for t in range(len(E)):
                 f = E[t]
                 if t >= hold and zone[min(t, 95)].any():
-                    a = cv2.resize(zone[min(t, 95)].astype(np.float32), (1280, 720), interpolation=cv2.INTER_LINEAR)
-                    a = cv2.GaussianBlur(cv2.dilate(a, np.ones((9, 9), np.uint8)), (0, 0), 3)[..., None]
-                    up = cv2.resize(gen[min(t, len(gen) - 1)], (1280, 720), interpolation=cv2.INTER_CUBIC)
-                    f = (a * up + (1 - a) * f).round().clip(0, 255).astype(np.uint8)
+                    zt = cv2.resize(zone[min(t, 95)].astype(np.uint8), (1280, 720), interpolation=cv2.INTER_NEAREST) > 0
+                    up = cv2.resize(gen[min(t, len(gen) - 1)], (1280, 720), interpolation=cv2.INTER_CUBIC).astype(np.float32)
+                    # round 105 ( in air hockey): H3's tone inside the region drifts from the
+                    # pinned pixels outside it, which a 6 px feather showed as a box. The H3 output is corrected toward
+                    # E with a smooth offset field measured on a ring just inside the region's border, then feathered
+                    # over 24 px
+                    ring = zt & ~(cv2.erode(zt.astype(np.uint8), np.ones((25, 25), np.uint8)) > 0)
+                    if ring.sum() > 200:
+                        dlt = (E[t].astype(np.float32) - up) * ring[..., None]
+                        w = cv2.GaussianBlur(ring.astype(np.float32), (0, 0), 40)
+                        off = cv2.GaussianBlur(dlt, (0, 0), 40) / np.maximum(w, 1e-4)[..., None]
+                        off[w < 1e-3] = 0
+                        up = up + off
+                    a = cv2.GaussianBlur(zt.astype(np.float32), (0, 0), 8)
+                    a = np.minimum(a * 2.0, 1.0) * zt + a * ~zt  # full H3 inside, soft 24 px blend across the border
+                    a = a[..., None]
+                    f = (a * up + (1 - a) * f.astype(np.float32)).round().clip(0, 255).astype(np.uint8)
                 for pk in st.encode(av.VideoFrame.from_ndarray(np.ascontiguousarray(f), format="rgb24")):
                     c.mux(pk)
             for pk in st.encode():
