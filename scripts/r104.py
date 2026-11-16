@@ -71,8 +71,13 @@ def build_one(i, kind):
     bodies = [n for n in st if n == tgt or (st[n]["area"] > 0).any()]
     M = {n: np.stack([cv2.resize(st[n]["mask"][t].astype(np.uint8), (1280, 720), interpolation=cv2.INTER_NEAREST) for t in range(T)])
          for n in bodies}
-    for n in bodies:  # audit 4: frames the tracker marked invalid (area 0, e.g. a mask that grabbed the table) are empty
-        bad = np.asarray(st[n]["area"][:T]) <= 0
+    for n in bodies:  # audit 4: a mask that grabbed the table is emptied. Round 105 QA: the tracker's 3 %-of-frame rule
+        # also zeroes the area of large real bodies (a falling domino), and emptying those left the body unerased
+        # (fragments, duplicates); only masks far larger than the body's own typical size are emptied
+        ar = M[n].reshape(T, -1).sum(1).astype(np.float64)
+        ok = np.asarray(st[n]["area"][:T]) > 0
+        med = np.median(ar[ok & (ar > 0)]) if (ok & (ar > 0)).any() else np.median(ar[ar > 0]) if (ar > 0).any() else 0
+        bad = ar > 3.0 * med if med > 0 else ar > 0.05 * 720 * 1280
         M[n][bad] = 0
     if kind == "DELETE" and (tgt not in M or not M[tgt][t_e:].any()):  # audit 5: never a silent no-op delete
         print("  delete target has no mask:", i, tgt, flush=True)
@@ -93,6 +98,9 @@ def build_one(i, kind):
         for t in range(T):
             cover[t] |= cv2.dilate(M[n][t], k(41)) > 0
     plate = OS.clean_plate(src, cover)
+    # round 105 QA: where every frame is covered the plate is a guess (lighter than the real shaded floor); shadow
+    # pixels are only painted where the plate saw the background (pale blotches next to the dominoes otherwise)
+    reliable = ~(cv2.dilate(cover.all(0).astype(np.uint8), k(9)) > 0)
     pf2 = O / f"plates_{kind}" / f"{i}.npz"
     if os.environ.get("R104_PLATES"):  # pass 1: save the plate and the never-uncovered mask for the learned fill
         pf2.parent.mkdir(parents=True, exist_ok=True)
@@ -117,11 +125,54 @@ def build_one(i, kind):
         rv = np.load(rp)["v"]
         rose = lambda t: cv2.resize(rv[min(t, len(rv) - 1)], (1280, 720), interpolation=cv2.INTER_CUBIC)
     blur = lambda x: cv2.GaussianBlur(x, (0, 0), 2.0)
+    # round 105 QA (the dominoes still show ghosts): the median plate does not match each frame's shading and the
+    # tracker's masks of falling bodies are partial, so erased areas showed mottled patches and leftover pieces. The
+    # fill for every erased area is ROSE's removal of ALL bodies in that frame (runs/r80/rose/<id>__all.npz, a learned
+    # per-frame clean background), colour-matched to the frame; erased areas are dilated 25 px. Plate when absent.
+    rose_all = None
+    rap = R / "runs/r80/rose" / f"{i}__all.npz"
+    if kind == "DELETE" and rap.exists():
+        rav = np.load(rap)["v"]
+        rose_all = lambda t: cv2.resize(rav[min(t, len(rav) - 1)], (1280, 720), interpolation=cv2.INTER_CUBIC)
 
-    def shadow_of(mask_t, ref_l, src_l):
-        """pixels within 40 px of the mask darker than the reference by > 12, in components touching the mask"""
-        near = cv2.dilate(mask_t, k(81)) > 0
-        dark = (near & (ref_l - src_l > 12)).astype(np.uint8)
+    def harmonize(fill, fr, a, allb):
+        """round 105 QA (pale patches): the fill's brightness is corrected to the real frame around the region with a
+        smooth offset field (normalized convolution of frame - fill on a 12 px ring outside the region and every body)"""
+        if not a.any():
+            return fill
+        ring = (cv2.dilate(a.astype(np.uint8), k(25)) > 0) & ~a & ~allb
+        if ring.sum() < 50:
+            return fill
+        d = (fr.astype(np.float32) - fill.astype(np.float32)) * ring[..., None]
+        w = cv2.GaussianBlur(ring.astype(np.float32), (0, 0), 30)
+        off = cv2.GaussianBlur(d, (0, 0), 30) / np.maximum(w, 1e-4)[..., None]
+        off[w < 1e-3] = 0
+        return (fill.astype(np.float32) + off).clip(0, 255).astype(np.uint8)
+
+    def blend(fill, fr, a, allb):
+        """round 105 QA: the fill pasted seamlessly (Poisson, cv2.seamlessClone) into the frame; body pixels at the
+        region's edge are first replaced by the fill so the dark bodies do not bleed into it"""
+        a = a.copy()
+        a[:3, :] = a[-3:, :] = False
+        a[:, :3] = a[:, -3:] = False
+        if a.sum() < 20:
+            return fill
+        dstp = fr.copy()
+        dstp[allb] = fill[allb]
+        ys, xs = np.nonzero(a)
+        y0, y1, x0, x1 = ys.min(), ys.max(), xs.min(), xs.max()
+        m8 = (a * 255).astype(np.uint8)
+        try:
+            out = cv2.seamlessClone(fill, dstp, m8, ((x0 + x1 + 1) // 2, (y0 + y1 + 1) // 2), cv2.NORMAL_CLONE)
+        except cv2.error:
+            return harmonize(fill, fr, a, allb)
+        return out
+
+    def shadow_of(mask_t, ref_l, src_l, rel=True, rad=41):
+        """pixels within 20 px of the mask, where the plate is reliable, darker than the reference by > 16, in
+        components touching the mask"""
+        near = (cv2.dilate(mask_t, k(rad)) > 0) & (reliable if rel else True)
+        dark = (near & (ref_l - src_l > (16 if rel else 10))).astype(np.uint8)
         dark = cv2.morphologyEx(dark, cv2.MORPH_OPEN, k(3))
         _, lab = cv2.connectedComponents(dark)
         touch = cv2.dilate(mask_t, k(9)) > 0
@@ -155,14 +206,38 @@ def build_one(i, kind):
             if len(xs) == 0:
                 sprite_cache[(n, q)] = None
             else:
+                # round 105 (pasted objects "float"): the sprite carries its own cast shadow from frame q
+                # as a darkening ratio src / plate, pasted at the same offset under the sprite
+                sh = shadow_of(M[n][q], plate_l, src[q].astype(np.float32).mean(-1))
+                sm = m > 0
+                box_m = sm | sh
+                ys, xs = np.nonzero(box_m)
                 y0, y1, x0, x1 = ys.min(), ys.max() + 1, xs.min(), xs.max() + 1
-                sprite_cache[(n, q)] = (src[q][y0:y1, x0:x1].copy(), m[y0:y1, x0:x1] > 0, U[n][q] - np.array([x0, y0]))
+                ratio = np.clip(src[q][y0:y1, x0:x1].astype(np.float32) / np.maximum(plate[y0:y1, x0:x1].astype(np.float32), 1.0), 0.2, 1.0)
+                sprite_cache[(n, q)] = (src[q][y0:y1, x0:x1].copy(), sm[y0:y1, x0:x1], U[n][q] - np.array([x0, y0]),
+                                        sh[y0:y1, x0:x1] & ~sm[y0:y1, x0:x1], ratio)
         return sprite_cache[(n, q)]
     rose_px = 0
+    # round 105: every pixel the harness
+    # erases and fills (deleted object + shadow, movers' source footprints + shadows) joins the generator's region,
+    # so a fill imperfection is regenerated instead of pinned into the output
+    erased = np.zeros((T, 720, 1280), bool)
     for t in range(t_e, T):
         fr = E[t]
         src_l = src[t].astype(np.float32).mean(-1)
         act = [n for n in movers if t >= t0[n]]
+        allb = np.zeros((720, 1280), bool)
+        for o in bodies:
+            allb |= cv2.dilate(M[o][t], k(15)) > 0
+        clean = None
+        if rose_all is not None:
+            clean = rose_all(t).astype(np.float32)
+            bg = ~(cv2.dilate(allb.astype(np.uint8), k(41)) > 0)
+            if bg.sum() > 2000:
+                for ch in range(3):
+                    a_, b_ = np.polyfit(clean[..., ch][bg][::7], src[t][..., ch][bg][::7].astype(np.float32), 1)
+                    clean[..., ch] = a_ * clean[..., ch] + b_
+            clean = clean.clip(0, 255).astype(np.uint8)
         keep = np.zeros((720, 1280), bool)  # unchanged bodies are never painted over
         for n in bodies:
             if n != tgt and n not in act:
@@ -170,20 +245,35 @@ def build_one(i, kind):
         if foot is not None:
             sh = shadow_of(M[tgt][t], plate_l, src_l)
             fill = plate.copy()
+            sh &= cv2.dilate(M[tgt][t], k(41)) > 0  # round 105 QA: 81 px caught 35k px of real scene shading
             if rose is not None:
-                rt = rose(t)
+                rt = rose(t).astype(np.float32)
+                # round 105 QA: ROSE runs at 832x480 and shifts colour; matched to the source per channel (gain,
+                # offset) on a ring around the target outside every body, so its pixels do not show as pale blotches
+                ring = (cv2.dilate(M[tgt][t], k(161)) > 0) & ~(cv2.dilate(M[tgt][t], k(81)) > 0)
+                for o in bodies:
+                    ring &= ~(cv2.dilate(M[o][t], k(15)) > 0)
+                if ring.sum() > 500:
+                    for ch in range(3):
+                        a_, b_ = np.polyfit(rt[..., ch][ring], src[t][..., ch][ring].astype(np.float32), 1)
+                        rt[..., ch] = a_ * rt[..., ch] + b_
+                rt = rt.clip(0, 255).astype(np.uint8)
                 rt_l = blur(rt.astype(np.float32).mean(-1))
-                shr = shadow_of(M[tgt][t], rt_l, blur(src_l))
+                # filled from ROSE, not the plate; ROSE-confirmed shadows are searched within 80 px (an airborne
+                # ball's shadow on the wall lies far from the ball: toy_car)
+                shr = shadow_of(M[tgt][t], rt_l, blur(src_l), rel=False, rad=161)
                 rose_px += int((shr & ~sh).sum())
                 sh |= shr
-                off = np.abs(blur(plate_l) - rt_l) > 12  # the plate itself is shadowed / wrong here: take ROSE
+                off = ((np.abs(blur(plate_l) - rt_l) > 12) | ~reliable) & sh  # shadow pixels the plate cannot fill take ROSE
                 fill[off] = rt[off]
             shadow_px += int(sh.sum())
-            a = ((cv2.dilate(M[tgt][t], k(15)) > 0) | sh) & ~keep
-            fr[a] = fill[a]
+            a = ((cv2.dilate(M[tgt][t], k(25)) > 0) | sh) & ~keep
+            fr[a] = blend(clean if clean is not None else fill, fr, a, allb)[a]
+            erased[t] |= a
         for n in act:  # erase at the source position, with its own shadow (audit 3)
-            a = ((cv2.dilate(M[n][t], k(15)) > 0) | shadow_of(M[n][t], plate_l, src_l)) & ~keep
-            fr[a] = plate[a]
+            a = ((cv2.dilate(M[n][t], k(25)) > 0) | shadow_of(M[n][t], plate_l, src_l)) & ~keep
+            fr[a] = blend(clean if clean is not None else plate, fr, a, allb)[a]
+            erased[t] |= a
         for n in sorted(act, key=lambda n: np.nan_to_num(pz[n][t, 1])):
             p = pz[n][t]
             if np.isnan(p[0]):
@@ -195,14 +285,19 @@ def build_one(i, kind):
             sp = sprite(n, q)
             if sp is None:
                 continue
-            img, m, c = sp
+            img, m, c, shm, ratio = sp
             x0, y0 = int(round(p[0] - c[0])), int(round(p[1] - c[1]))
             h, w = m.shape
             xa, ya, xb, yb = max(x0, 0), max(y0, 0), min(x0 + w, 1280), min(y0 + h, 720)
             if xa >= xb or ya >= yb:
                 continue
-            mm = m[ya - y0:yb - y0, xa - x0:xb - x0]
-            fr[ya:yb, xa:xb][mm] = img[ya - y0:yb - y0, xa - x0:xb - x0][mm]
+            sl = (slice(ya - y0, yb - y0), slice(xa - x0, xb - x0))
+            ss = shm[sl] & ~keep[ya:yb, xa:xb]
+            blk = fr[ya:yb, xa:xb].astype(np.float32)
+            blk[ss] = blk[ss] * ratio[sl][ss]
+            fr[ya:yb, xa:xb] = blk.round().clip(0, 255).astype(np.uint8)
+            mm = m[sl]
+            fr[ya:yb, xa:xb][mm] = img[sl][mm]
         E[t] = fr
     # region: the r60.zone_of box over the movers only
     case2 = dict(case)
@@ -211,7 +306,30 @@ def build_one(i, kind):
     z = np.zeros((96, 360, 640), bool)
     if box:
         z[t_e:, box[1]:box[3], box[0]:box[2]] = True
-    qa = {"target": tgt, "movers": movers, "t0": t0, "box": box, "rose_ref": rose is not None}
+    for t in range(t_e, T):
+        if erased[t].any():
+            z[t] |= cv2.resize(cv2.dilate(erased[t].astype(np.uint8), k(17)), (640, 360), interpolation=cv2.INTER_NEAREST) > 0
+    qa = {"target": tgt, "movers": movers, "t0": t0, "box": box, "rose_ref": rose is not None,
+          "rose_all": rose_all is not None, "zone_frac": round(float(z[t_e:].mean()), 4)}
+    # round 105 input gate (a ball frozen in mid-air, a die floating): a mover that holds still for 6+
+    # frames must hold where the source shows that body at rest or in contact (source speed < 2 px/frame within 10 px);
+    # otherwise the input is physically impossible and the case is flagged, never rendered as is
+    bad = []
+    for n in movers:
+        p = pz[n][:T]
+        sp = np.linalg.norm(np.diff(U[n], axis=0), axis=1)
+        rest = [U[n][j] for j in range(len(sp)) if sp[j] < 2.0 and not np.isnan(U[n][j, 0])]
+        t = t0[n]
+        while t < T - 6:
+            seg = p[t:t + 6]
+            if not np.isnan(seg).any() and np.linalg.norm(seg - seg[0], axis=1).max() < 1.0:
+                if not rest or min(np.linalg.norm(r - seg[0]) for r in rest) > 10.0:
+                    bad.append({"body": n, "from": int(t), "at": [round(float(seg[0][0])), round(float(seg[0][1]))]})
+                    break
+                t += 6
+            else:
+                t += 1
+    qa["static_off_support"] = bad
     if foot is not None:
         res = []
         for t in range(t_e, T):
