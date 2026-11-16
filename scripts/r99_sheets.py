@@ -27,7 +27,7 @@ def rubric(cat):
 
 
 def arms(cat):
-    return ("K", "R85", "R100", "SRC") if cat in REGION else ("K", "ours", "SRC")
+    return ("K", "R2", "SRC") if cat in REGION else ("K", "ours", "SRC")  # 99b: R2 replaces R85 / R100
 
 
 def video(vid, arm):
@@ -51,7 +51,7 @@ def main(cats):
     rng = random.Random(9999)
     its = C.items()
     for vid in sorted(its):  # the key covers every video, fixed before any sheet
-        if vid not in key:
+        if vid not in key or sorted(key[vid].values()) != sorted(arms(its[vid]["cat"])):
             a = list(arms(its[vid]["cat"]))
             rng.shuffle(a)
             key[vid] = {chr(65 + j): x for j, x in enumerate(a)}

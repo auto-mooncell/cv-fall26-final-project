@@ -67,6 +67,13 @@ def build_one(i, kind):
         for t in range(T):
             cover[t] |= cv2.dilate(M[n][t], k(41)) > 0
     plate = OS.clean_plate(src, cover)
+    pf2 = O / f"plates_{kind}" / f"{i}.npz"
+    if os.environ.get("R104_PLATES"):  # pass 1: save the plate and the never-uncovered mask for the learned fill
+        pf2.parent.mkdir(parents=True, exist_ok=True)
+        np.savez_compressed(pf2, plate=plate, never=np.packbits(cover.all(0)))
+        return None
+    if pf2.exists() and "filled" in np.load(pf2).files:  # pass 2: MiniMax-Remover's fill of the never-uncovered pixels
+        plate = np.load(pf2)["filled"]
     # pilot 2: inpainting a band around the deleted object (Telea) painted wedges and discs and erased the scene's own
     # shadows. The plate is the reference instead: per frame, the deleted object's shadow = pixels near it (81 px)
     # darker than the plate by > 12, in components touching its mask; a moving object's shadow is absent from the
@@ -163,8 +170,7 @@ def build(kind, which):
     import r30_inputs as R30
     from PIL import Image
     (O / f"zones_{kind}").mkdir(parents=True, exist_ok=True)
-    qp = O / f"qa_{kind}.json"
-    qa_all = json.load(open(qp)) if qp.exists() else {}
+    (O / f"qa_{kind}").mkdir(parents=True, exist_ok=True)  # one file per case: several build jobs run at once
     todo = ids(kind) if which == "all" else which.split(",")
     for i in todo:
         d = O / f"inputs_{kind}" / i
@@ -184,10 +190,54 @@ def build(kind, which):
         R30.write(d / "src.mp4", v)
         (d / "prompt.txt").write_text((R / PROMPT[kind][0] / i / "prompt.txt").read_text())
         json.dump({"pair": i, "t_e": int(t_e), "frames": 96, "arm": f"r104 {kind} single edited video", "kind": kind}, open(d / "meta.json", "w"))
-        qa_all[i] = qa
-        json.dump(qa_all, open(qp, "w"), indent=1)
+        json.dump(qa, open(O / f"qa_{kind}" / f"{i}.json", "w"), indent=1)
         print(i, qa, flush=True)
 
 
+def fill(kind):
+    """the never-uncovered pixels of each plate (Telea smeared them: radial blur on wood, pale wedges on the domino
+    table) filled by MiniMax-Remover run on a still clip of the plate with that mask; the mean over its frames."""
+    import cv2
+    import torch
+    from PIL import Image
+    repo, wts = R / "third_party/MiniMax-Remover", R / "weights/minimax-remover"
+    sys.path.insert(0, str(repo))
+    from diffusers.models import AutoencoderKLWan
+    from diffusers.schedulers import UniPCMultistepScheduler
+    from pipeline_minimax_remover import Minimax_Remover_Pipeline
+    from transformer_minimax_remover import Transformer3DModel
+    W, H, NF = 832, 480, 33
+    pipe = None
+    for pf in sorted((O / f"plates_{kind}").glob("*.npz")):
+        z = dict(np.load(pf))
+        if "filled" in z:
+            continue
+        never = np.unpackbits(z["never"])[: 720 * 1280].reshape(720, 1280).astype(np.uint8)
+        if never.sum() < 50:
+            z["filled"] = z["plate"]
+            np.savez_compressed(pf, **z)
+            continue
+        if pipe is None:
+            pipe = Minimax_Remover_Pipeline(transformer=Transformer3DModel.from_pretrained(str(wts / "transformer"), torch_dtype=torch.float16),
+                                            vae=AutoencoderKLWan.from_pretrained(str(wts / "vae"), torch_dtype=torch.float16),
+                                            scheduler=UniPCMultistepScheduler.from_pretrained(str(wts / "scheduler"))).to("cuda")
+        m = cv2.dilate(never, np.ones((15, 15), np.uint8))
+        im = np.asarray(Image.fromarray(z["plate"]).resize((W, H), Image.BICUBIC))
+        mk = np.asarray(Image.fromarray(m * 255).resize((W, H), Image.NEAREST)) > 127
+        img = torch.from_numpy(np.repeat(im[None], NF, 0)).float() / 127.5 - 1.0
+        msk = torch.from_numpy(np.repeat(mk[None, ..., None], NF, 0).astype(np.float32))
+        out = pipe(images=img, masks=msk, num_frames=NF, height=H, width=W, num_inference_steps=12,
+                   generator=torch.Generator("cuda").manual_seed(42), iterations=6).frames[0]
+        f = (np.asarray(out).mean(0) * 255).round().clip(0, 255).astype(np.uint8)
+        f = np.asarray(Image.fromarray(f).resize((1280, 720), Image.BICUBIC))
+        a = cv2.GaussianBlur(m.astype(np.float32), (0, 0), 3)[..., None]
+        z["filled"] = (a * f + (1 - a) * z["plate"]).round().clip(0, 255).astype(np.uint8)
+        np.savez_compressed(pf, **z)
+        print(pf.stem, "filled", int(never.sum()), flush=True)
+
+
 if __name__ == "__main__":
-    build(sys.argv[2], sys.argv[3])
+    if sys.argv[1] == "fill":
+        fill(sys.argv[2])
+    else:
+        build(sys.argv[2], sys.argv[3])

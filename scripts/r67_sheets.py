@@ -21,7 +21,8 @@ import r50_stab as ST  # noqa: E402  (camera)
 
 B82 = bool(os.environ.get("R82"))
 B83 = bool(os.environ.get("R83"))
-OUT = C.R / ("runs/r83" if B83 else "runs/r82" if B82 else "runs/r67b" if os.environ.get("R67B") else "runs/r67")
+B100 = bool(os.environ.get("R100"))
+OUT = C.R / ("runs/r100" if B100 else "runs/r83" if B83 else "runs/r82" if B82 else "runs/r67b" if os.environ.get("R67B") else "runs/r67")
 B67 = bool(os.environ.get("R67B"))
 K0 = {"P141rm": 28, "P141null": 28, "P130rm": 22, "P40null": 20, "T3rm": 60, "D4rm": 30, "C6null": 50, "T3null": 50}
 
@@ -29,6 +30,8 @@ K0 = {"P141rm": 28, "P141null": 28, "P130rm": 22, "P40null": 20, "T3rm": 60, "D4
 def clips_for(v):
     # round 67 (amendment 11-13): Bernini seed 42 + the round-51 Kiwi-Edit seed-42 clip (anchor) on all edits,
     # ROSE x3 (all seeds, already run) on removals
+    if B100:  # round 100: removals only; Z100 / Z100L (ROSE condition) vs round-82 Z and ROSE, 3 seeds each
+        return [(m, s) for m in ("Z100", "Z100L", "Z", "rose") for s in C.SEEDS] if v["kind"] == "remove" else []
     c = [("bernini", 42), ("kiwi", 42)]
     if B83:  # round 83: Z83 (s42; s2 / s3 on removals), Z82 s42, the round-49 L s42 anchor
         c += [("Z83", s) for s in (C.SEEDS if v["kind"] == "remove" else [42])] + [("Z", 42), ("L", 42)]
@@ -40,7 +43,7 @@ def clips_for(v):
 
 
 def key_all(its):
-    rng = random.Random(6783 if B83 else 6782 if B82 else 6768 if B67 else 6767)
+    rng = random.Random(67100 if B100 else 6783 if B83 else 6782 if B82 else 6768 if B67 else 6767)
     key = {}
     for i, v in its.items():
         c = clips_for(v)
@@ -52,6 +55,8 @@ def key_all(its):
 def path(i, m, s):
     if m == "Z":
         return C.R / "runs/r82/Z" / f"{i}__s{s}.npz"
+    if m in ("Z100", "Z100L"):
+        return C.R / "runs/r100" / m / f"{i}__s{s}.npz"
     if m == "Z83":
         return C.R / "runs/r83/Z" / f"{i}__s{s}.npz"
     if m == "L":
@@ -126,6 +131,8 @@ def main():
         if only and i not in only:
             continue
         need = [(m, s) for m, s in clips_for(v)]
+        if not need:
+            continue
         if not all(path(i, m, s).exists() for m, s in need):
             print("skip (clips missing)", i, flush=True)
             continue
