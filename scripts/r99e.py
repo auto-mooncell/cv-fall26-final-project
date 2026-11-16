@@ -120,6 +120,18 @@ def cap():
         print(k, "|", res[k]["caption"][:160], flush=True)
 
 
+def no_ghost(parts, blended):
+    """two warped keyframes: keep the temporal blend only where they agree (blurred max channel difference < 20);
+    elsewhere the nearer keyframe (larger weight) where it is valid, else the other one"""
+    (w1, v1, _, a1), (w2, v2, _, a2) = parts
+    v1, v2 = np.asarray(v1, bool), np.asarray(v2, bool)
+    d = cv2.GaussianBlur(np.abs(np.asarray(w1, np.float32) - np.asarray(w2, np.float32)).max(-1), (0, 0), 3)
+    agree = (d < 20) & v1 & v2
+    (wn, vn), (wo, vo) = ((w1, v1), (w2, v2)) if a1 >= a2 else ((w2, v2), (w1, v1))
+    pick = np.where(vn[..., None], wn, np.where(vo[..., None], wo, blended))
+    return np.where(agree[..., None], blended, pick).clip(0, 255).astype(np.uint8)
+
+
 def chain(gray, a, t, dis, flows, W, H):
     """composed map frame t -> keyframe a (|t - a| <= 16) with validity"""
     xs, ys = np.meshgrid(np.arange(W, dtype=np.float32), np.arange(H, dtype=np.float32))
@@ -224,6 +236,8 @@ def prop():
                     fqs |= fq & val.astype(np.uint8)
             hole = den <= 1e-6
             img = (num / np.maximum(den, 1e-6)[..., None]).clip(0, 255).astype(np.uint8)
+            if len(parts) == 2:  # round 99e check: cross-fading two independently edited keyframes double-exposed
+                img = no_ghost(parts, img)  # them (0043 arms, 0017 cake); blend only where the two warps agree
             if hole.any():
                 img = cv2.inpaint(img, hole.astype(np.uint8), 5, cv2.INPAINT_TELEA)
             holes.append(hole.mean())
@@ -269,6 +283,7 @@ def bg_route(vid, v, s, eds, K, d, vl, R30):
         b = min([x for x in K if x >= t and eds[x] is not None] or [a])
         num = np.zeros((H, W, 3), np.float32)
         den = np.zeros((H, W), np.float32)
+        bparts = []
         for kk in sorted({a, b}):
             Hk = Hs[t] @ np.linalg.inv(Hs[kk])
             w = cv2.warpPerspective(eds[kk], Hk, (W, H), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT)
@@ -278,8 +293,11 @@ def bg_route(vid, v, s, eds, K, d, vl, R30):
             wt = 1.0 if a == b else 1.0 - abs(t - kk) / (b - a)
             num += w.astype(np.float32) * (cov * wt)[..., None]
             den += cov * wt
+            bparts.append((w.astype(np.float32), cov, None, wt))
         hole = den <= 1e-6
         bg = (num / np.maximum(den, 1e-6)[..., None]).clip(0, 255).astype(np.uint8)
+        if len(bparts) == 2:
+            bg = no_ghost(bparts, bg)
         if hole.any():
             bg = cv2.inpaint(bg, hole.astype(np.uint8), 5, cv2.INPAINT_TELEA)
         holes.append(float((hole & ~(m[t] > 0)).mean()))
