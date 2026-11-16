@@ -186,6 +186,8 @@ def main():
     ap.add_argument("--inp", default="", help="round 25h: another inputs dir (runs/r25/inputs3, pairs <clip>__0__cl); f3 feeding only")
     ap.add_argument("--zone", default="", help="round 58b: dir of <pair>.npz (zone: packed bool T x 360 x 640, True = "
                     "generate); cond becomes the full none.mp4 and tokens outside the zone are pinned to it")
+    ap.add_argument("--free", default="", help="round 105: dir of <pair>.npz (free: packed bool T x 360 x 640): inside the "
+                    "zone, tokens here start from pure noise (no injected pixels) and H3 draws them (r24_h3.run free)")
     ap.add_argument("--clock", type=float, default=0.0, help="round 58d: with --zone, soft dual clock: tokens outside "
                     "the zone follow none.mp4 (re-noised each step) while sigma > this, then run free (r24_h3.run clock)")
     ap.add_argument("--ifv2v", type=float, default=0.0, help="round 58d: as --flowedit with one fixed noise draw (IF-V2V "
@@ -255,6 +257,8 @@ def main():
             if a.clock > 0:
                 kw["clock"] = a.clock
             kw["zone"] = np.unpackbits(np.load(ROOT / a.zone / f"{p}.npz")["zone"])[: T * 360 * 640].reshape(T, 360, 640).astype(bool)
+            if a.free and (ROOT / a.free / f"{p}.npz").exists():
+                kw["free"] = np.unpackbits(np.load(ROOT / a.free / f"{p}.npz")["free"])[: T * 360 * 640].reshape(T, 360, 640).astype(bool)
         t0 = time.time()
         if a.flowedit > 0 or a.ifv2v > 0:
             src = read(INP / p / "src.mp4")

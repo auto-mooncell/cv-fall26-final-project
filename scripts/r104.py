@@ -223,6 +223,7 @@ def build_one(i, kind):
     # erases and fills (deleted object + shadow, movers' source footprints + shadows) joins the generator's region,
     # so a fill imperfection is regenerated instead of pinned into the output
     erased = np.zeros((T, 720, 1280), bool)
+    pasted = np.zeros((T, 720, 1280), bool)
     for t in range(t_e, T):
         fr = E[t]
         src_l = src[t].astype(np.float32).mean(-1)
@@ -304,6 +305,7 @@ def build_one(i, kind):
             fr[ya:yb, xa:xb] = blk.round().clip(0, 255).astype(np.uint8)
             mm = m[sl]
             fr[ya:yb, xa:xb][mm] = img[sl][mm]
+            pasted[t, ya:yb, xa:xb] |= mm
         E[t] = fr
     # region: the r60.zone_of box over the movers only
     case2 = dict(case)
@@ -345,7 +347,20 @@ def build_one(i, kind):
         qa["residue_vs_plate"] = round(float(np.mean(res)), 2) if res else 0.0
         qa["shadow_px_per_frame"] = round(shadow_px / max(1, T - t_e))
         qa["rose_only_shadow_px_per_frame"] = round(rose_px / max(1, T - t_e))
-    return E, z, qa, t_e
+    # round 105 (user 11-15, D95b artifacts were all hand-made pixels copied by H3): every erased/filled pixel away from
+    # a pasted object is FREE: H3 draws it from pure noise and the scene around it, nothing of the fill is injected
+    free = np.zeros((96, 360, 640), bool)
+    for t in range(t_e, T):
+        if erased[t].any():
+            f = cv2.dilate(erased[t].astype(np.uint8), k(17)) > 0
+            f &= ~(cv2.dilate(pasted[t].astype(np.uint8), k(41)) > 0)
+            for o in bodies:  # unchanged bodies stay injected / pinned
+                if o != tgt and o not in movers:
+                    f &= ~(cv2.dilate(M[o][t], k(25)) > 0)
+            free[t] = cv2.resize(f.astype(np.uint8), (640, 360), interpolation=cv2.INTER_NEAREST) > 0
+    free &= z
+    qa["free_frac"] = round(float(free[t_e:].mean()), 4)
+    return E, (z, free), qa, t_e
 
 
 def build(kind, which):
@@ -362,8 +377,10 @@ def build(kind, which):
         if out is None:
             print("skip", i, flush=True)
             continue
-        E, z, qa, t_e = out
+        E, (z, free), qa, t_e = out
         np.savez_compressed(O / f"zones_{kind}" / f"{i}.npz", zone=np.packbits(z.reshape(-1)))
+        (O / f"free_{kind}").mkdir(parents=True, exist_ok=True)
+        np.savez_compressed(O / f"free_{kind}" / f"{i}.npz", free=np.packbits(free.reshape(-1)))
         v = np.stack([np.asarray(Image.fromarray(f).resize((960, 544), Image.BICUBIC)) for f in E])
         if len(v) < 96:
             v = np.concatenate([v, np.repeat(v[-1:], 96 - len(v), 0)])

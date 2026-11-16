@@ -42,7 +42,7 @@ SKIP_HOLD = os.environ.get("H3_SKIPHOLD") == "1"  # opt-in until checked against
 
 @torch.no_grad()
 def run(tr, vae, emb, tags, cond, n_pin_frames, steps, seed, dev, video_shift=12.0, audio_shift=3.0,
-        inject=None, inject_sigma=None, zone=None, clock=None):
+        inject=None, inject_sigma=None, zone=None, clock=None, free=None):
     """cond: T x 720 x 1280 x 3. Latent rows whose pixel frames all lie in [0, n_pin_frames) are pinned to cond.
     inject (round 55b, soft source injection): T frames of the SOURCE video. Every unpinned row starts from the
     source latents noised to inject_sigma (t = 1 - sigma) instead of pure noise, and is held there (timestep
@@ -53,7 +53,10 @@ def run(tr, vae, emb, tags, cond, n_pin_frames, steps, seed, dev, video_shift=12
     clock (round 58d, soft dual clock after Time-to-Move; needs zone): instead of pinning the tokens outside the zone,
     they are reset to cond noised to the CURRENT t (t * cond + (1 - t) * their own start noise) at every step whose
     sigma = 1 - t exceeds clock, and run free below it; tokens inside the zone run free throughout. The outside thus
-    follows cond for the coarse steps and is regenerated only in the last fine steps, so it can adapt to the edit."""
+    follows cond for the coarse steps and is regenerated only in the last fine steps, so it can adapt to the edit.
+    free (round 105, ): T x h x w bool inside the zone; tokens it touches get
+    NO injected pixels: they start from pure noise and are denoised over the full schedule, so areas the harness
+    erased or filled are drawn by H3 from the surrounding scene instead of copied from a hand-made composite."""
     T = len(cond)
     n_pix = align_num_frames(T, 17, 5)
     idx = np.concatenate([np.arange(T), np.full(n_pix - T, T - 1)])
@@ -66,6 +69,11 @@ def run(tr, vae, emb, tags, cond, n_pin_frames, steps, seed, dev, video_shift=12
         z = torch.from_numpy(np.asarray(zone)[idx].astype(np.float32))[:, None]
         z = F.adaptive_max_pool2d(F.interpolate(z, size=(H.CH, H.CW), mode="nearest"), (H.FH, H.FW))[:, 0] > 0
         inside = torch.stack([z[gr].any(0) for gr in groups]).reshape(-1)
+    free_tok = None
+    if free is not None and zone is not None:
+        fz = torch.from_numpy(np.asarray(free)[idx].astype(np.float32))[:, None]
+        fz = F.adaptive_max_pool2d(F.interpolate(fz, size=(H.CH, H.CW), mode="nearest"), (H.FH, H.FW))[:, 0] > 0
+        free_tok = torch.stack([fz[gr].any(0) for gr in groups]).reshape(-1)
         anc = (gen_tok & ~inside) if clock is not None else None
         gen_tok = gen_tok if clock is not None else gen_tok & inside
     cond_lat = encode_vae_condition(vae, canvas(cond[idx]).to(dev), H.PIXEL_MEAN, H.PIXEL_STD).to(dev)
@@ -79,9 +87,12 @@ def run(tr, vae, emb, tags, cond, n_pin_frames, steps, seed, dev, video_shift=12
     asch.set_timesteps(steps + 1, device=dev)
     g = torch.Generator(dev).manual_seed(seed)
     pin = ~gen_tok.to(dev)
+    if free_tok is not None:
+        free_tok = free_tok.to(dev) & ~pin
     pinned = patchify_video_latents(sch.scale_noise(cond_lat, H.PIN_T, torch.randn(cond_lat.shape, generator=g, device=dev)), H.PATCH)
     rows = patchify_video_latents(torch.randn((1, 24, L, H.LH, H.LW), generator=g, device=dev), H.PATCH)
     rows[pin] = pinned[pin]
+    noise0 = rows.clone()
     if clock is not None:
         anc = anc.to(dev)
         eps0, cpat = rows.clone(), patchify_video_latents(cond_lat, H.PATCH)
@@ -93,17 +104,21 @@ def run(tr, vae, emb, tags, cond, n_pin_frames, steps, seed, dev, video_shift=12
         src_lat = encode_vae_condition(vae, canvas(inject[idx]).to(dev), H.PIXEL_MEAN, H.PIXEL_STD).to(dev)
         inj = patchify_video_latents(sch.scale_noise(src_lat, t_inj, torch.randn(src_lat.shape, generator=g, device=dev)), H.PATCH)
         rows[~pin] = inj[~pin]
+        if free_tok is not None:
+            rows[free_tok] = noise0[free_tok]
     audio = torch.randn((n_audio * AUDIO_CHANNELS, 32), generator=g, device=dev)
     seq = pos.shape[0]
     for t, at in zip(sch.timesteps, asch.timesteps):
         hold_v = t_inj is not None and float(t) < t_inj  # injected rows wait at their noise level
         if clock is not None and 1.0 - float(t) > clock:
             rows[anc] = (float(t) * cpat + (1.0 - float(t)) * eps0)[anc]
-        if hold_v and SKIP_HOLD:  # audit 7: while the injected rows wait, the 33B pass changes only the audio
+        if hold_v and SKIP_HOLD and free_tok is None:  # audit 7: while the injected rows wait, the 33B pass changes only the audio
             sch.step(torch.zeros_like(rows), t, rows, return_dict=False)  # schedule index advances, rows unchanged
             asch.step(torch.zeros_like(audio), at, audio, return_dict=False)
             continue
         rt = torch.full((seq,), t_inj if hold_v else float(t), dtype=torch.float32, device=dev)
+        if hold_v and free_tok is not None:
+            rt[vid_idx[free_tok]] = float(t)  # free rows follow the schedule from pure noise
         rt[vid_idx[pin]] = max(float(t), H.PIN_T)
         rt[aud_idx] = float(asch.timesteps[0]) if (SKIP_HOLD and t_inj is not None) else float(at)  # audio stays noise
         ts, ti = torch.unique(rt, sorted=True, return_inverse=True)
@@ -113,6 +128,8 @@ def run(tr, vae, emb, tags, cond, n_pin_frames, steps, seed, dev, video_shift=12
         nxt = sch.step(v[0].float(), t, rows, return_dict=False)[0]  # always stepped, so the schedule index advances
         if not hold_v:
             rows = nxt
+        elif free_tok is not None:
+            rows[free_tok] = nxt[free_tok]
         rows[pin] = pinned[pin]
         if not (SKIP_HOLD and t_inj is not None):
             audio = asch.step(a[0].float(), at, audio, return_dict=False)[0]
