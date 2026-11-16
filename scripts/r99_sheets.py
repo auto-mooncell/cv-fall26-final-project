@@ -27,7 +27,9 @@ def rubric(cat):
 
 
 def arms(cat):
-    return (("K", "R2", "SRC") if cat == "global_style" else ("K", "R3", "SRC")) if cat in REGION else ("K", "ours", "SRC")  # 99c: R3 for change / creative / background, R2 for style
+    if cat in ("creative_edit", "global_style"):
+        return ("K", "R7", "SRC")  # round 99g
+    return ("K", "R3", "SRC") if cat in REGION else ("K", "ours", "SRC")  # 99c: R3 for change / creative / background, R2 for style
 
 
 def video(vid, arm):
