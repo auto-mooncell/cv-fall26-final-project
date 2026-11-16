@@ -207,7 +207,9 @@ def build_one(i, kind):
             m = cv2.erode(M[n][q], k(3))
             for o in bodies:
                 if o != n:  # round 106 (white die pips rode on the red die): a wider margin around the deleted body
-                    m[cv2.dilate(M[o][q], k(15 if o == tgt else 7)) > 0] = 0
+                    # round 110s (bowling: pins overlap from this camera, a 7 px band cut at every contact kept ~30 % of
+                    # each pin; the tracker masks already partition the pixels): R104_NEIGH=1 subtracts neighbours raw
+                    m[cv2.dilate(M[o][q], k(15 if o == tgt else int(os.environ.get("R104_NEIGH", "7")))) > 0] = 0
             ys, xs = np.nonzero(m)
             if len(xs) == 0:
                 sprite_cache[(n, q)] = None
