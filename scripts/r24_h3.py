@@ -42,7 +42,7 @@ SKIP_HOLD = os.environ.get("H3_SKIPHOLD") == "1"  # opt-in until checked against
 
 @torch.no_grad()
 def run(tr, vae, emb, tags, cond, n_pin_frames, steps, seed, dev, video_shift=12.0, audio_shift=3.0,
-        inject=None, inject_sigma=None, zone=None, clock=None, free=None):
+        inject=None, inject_sigma=None, zone=None, clock=None, free=None, free_src=None, free_sigma=None):
     """cond: T x 720 x 1280 x 3. Latent rows whose pixel frames all lie in [0, n_pin_frames) are pinned to cond.
     inject (round 55b, soft source injection): T frames of the SOURCE video. Every unpinned row starts from the
     source latents noised to inject_sigma (t = 1 - sigma) instead of pure noise, and is held there (timestep
@@ -56,7 +56,10 @@ def run(tr, vae, emb, tags, cond, n_pin_frames, steps, seed, dev, video_shift=12
     follows cond for the coarse steps and is regenerated only in the last fine steps, so it can adapt to the edit.
     free (round 105, ): T x h x w bool inside the zone; tokens it touches get
     NO injected pixels: they start from pure noise and are denoised over the full schedule, so areas the harness
-    erased or filled are drawn by H3 from the surrounding scene instead of copied from a hand-made composite."""
+    erased or filled are drawn by H3 from the surrounding scene instead of copied from a hand-made composite.
+    free_src / free_sigma (round 99h): free tokens start from free_src (e.g. the source video) noised to free_sigma
+    instead of pure noise and wait there like injected rows: a weak layout hint (round 99g: large pure-noise areas
+    invented people and motion)."""
     T = len(cond)
     n_pix = align_num_frames(T, 17, 5)
     idx = np.concatenate([np.arange(T), np.full(n_pix - T, T - 1)])
@@ -97,6 +100,7 @@ def run(tr, vae, emb, tags, cond, n_pin_frames, steps, seed, dev, video_shift=12
         anc = anc.to(dev)
         eps0, cpat = rows.clone(), patchify_video_latents(cond_lat, H.PATCH)
     t_inj = None
+    t_free = None
     if inject is not None:
         # snap to the first schedule point at or below the requested noise, so the Euler step that resumes the
         # injected rows uses exactly their noise level
@@ -106,6 +110,11 @@ def run(tr, vae, emb, tags, cond, n_pin_frames, steps, seed, dev, video_shift=12
         rows[~pin] = inj[~pin]
         if free_tok is not None:
             rows[free_tok] = noise0[free_tok]
+            if free_src is not None and free_sigma is not None:
+                t_free = min(float(x) for x in sch.timesteps if float(x) >= 1.0 - float(free_sigma))
+                f_lat = encode_vae_condition(vae, canvas(free_src[idx]).to(dev), H.PIXEL_MEAN, H.PIXEL_STD).to(dev)
+                inj2 = patchify_video_latents(sch.scale_noise(f_lat, t_free, torch.randn(f_lat.shape, generator=g, device=dev)), H.PATCH)
+                rows[free_tok] = inj2[free_tok]
     audio = torch.randn((n_audio * AUDIO_CHANNELS, 32), generator=g, device=dev)
     seq = pos.shape[0]
     for t, at in zip(sch.timesteps, asch.timesteps):
@@ -117,8 +126,9 @@ def run(tr, vae, emb, tags, cond, n_pin_frames, steps, seed, dev, video_shift=12
             asch.step(torch.zeros_like(audio), at, audio, return_dict=False)
             continue
         rt = torch.full((seq,), t_inj if hold_v else float(t), dtype=torch.float32, device=dev)
-        if hold_v and free_tok is not None:
-            rt[vid_idx[free_tok]] = float(t)  # free rows follow the schedule from pure noise
+        if free_tok is not None:
+            hold_f = t_free is not None and float(t) < t_free
+            rt[vid_idx[free_tok]] = t_free if hold_f else float(t)  # free rows: pure noise, or wait at free_sigma
         rt[vid_idx[pin]] = max(float(t), H.PIN_T)
         rt[aud_idx] = float(asch.timesteps[0]) if (SKIP_HOLD and t_inj is not None) else float(at)  # audio stays noise
         ts, ti = torch.unique(rt, sorted=True, return_inverse=True)
@@ -126,10 +136,13 @@ def run(tr, vae, emb, tags, cond, n_pin_frames, steps, seed, dev, video_shift=12
                   timestep=ts, timestep_indices=ti, token_tags=ttags, position_ids=pos, video_indices=vid_idx,
                   audio_indices=aud_idx, text_indices=txt_idx, return_dict=False)
         nxt = sch.step(v[0].float(), t, rows, return_dict=False)[0]  # always stepped, so the schedule index advances
+        keep_f = rows[free_tok].clone() if (free_tok is not None and t_free is not None and float(t) < t_free) else None
         if not hold_v:
             rows = nxt
         elif free_tok is not None:
             rows[free_tok] = nxt[free_tok]
+        if keep_f is not None:
+            rows[free_tok] = keep_f
         rows[pin] = pinned[pin]
         if not (SKIP_HOLD and t_inj is not None):
             audio = asch.step(a[0].float(), at, audio, return_dict=False)[0]
