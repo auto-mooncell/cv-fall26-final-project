@@ -227,6 +227,7 @@ def build_one(i, kind):
         return sprite_cache[(n, q)]
     rose_px = 0
     last_q = {}
+    vis_cache = {}  # round 115
     # round 105: every pixel the harness
     # erases and fills (deleted object + shadow, movers' source footprints + shadows) joins the generator's region,
     # so a fill imperfection is regenerated instead of pinned into the output
@@ -314,6 +315,21 @@ def build_one(i, kind):
             cand = [q for q in range(T) if M[n][q].sum() > 30 and not np.isnan(U[n][q, 0])]
             if not cand:
                 continue
+            if os.environ.get("R104_SPRITEFULL") == "1":  # round 115 (11-17 audit): only frames where the body is fully visible
+                if n not in vis_cache:
+                    oth = [o for o in bodies if o != n]
+                    vis = {}
+                    for q in cand:
+                        occ = np.zeros((720, 1280), bool)
+                        for o in oth:
+                            occ |= cv2.dilate(M[o][q], k(15)) > 0
+                        vis[q] = int((M[n][q].astype(bool) & ~occ).sum())
+                    vis_cache[n] = vis
+                vis = vis_cache[n]
+                ref = np.percentile(list(vis.values()), 90)
+                full = [q for q in cand if vis.get(q, 0) >= 0.85 * ref]
+                if full:
+                    cand = full
             # round 105 (the toy car stutters): the sprite frame follows the path monotonically (never jumps back
             # to an earlier source frame whose pose differs), so the body keeps the pose sequence of the source
             qprev = last_q.get(n, -1)
