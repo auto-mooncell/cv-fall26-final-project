@@ -84,6 +84,7 @@ def run(tr, vae, emb, tags, cond, n_pin_frames, steps, seed, dev, video_shift=12
             obj_tok = torch.stack([oz[gr].any(0) for gr in groups]).reshape(-1)
             print("  round 108: free tokens", int(free_tok.sum()), "of which show a body", int((free_tok & obj_tok).sum()), flush=True)
             free_tok = free_tok & ~obj_tok
+    if zone is not None:  # 11-17 fix: bcd631e had moved these two lines under 'if free', so --zone without --free pinned nothing
         anc = (gen_tok & ~inside) if clock is not None else None
         gen_tok = gen_tok if clock is not None else gen_tok & inside
     cond_lat = encode_vae_condition(vae, canvas(cond[idx]).to(dev), H.PIXEL_MEAN, H.PIXEL_STD).to(dev)
