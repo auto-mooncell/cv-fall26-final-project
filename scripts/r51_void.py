@@ -43,6 +43,12 @@ def prep():
         k15, k25 = np.ones((31, 31), np.uint8), np.ones((51, 51), np.uint8)
         Hp = Path(v["rdir"]) / "edit" / v["item"] / "H.npy"  # 11-16: fixed-camera sets (round 69) have no H.npy
         H = np.load(Hp) if v["round"] != "r49" and Hp.exists() else None
+        if H is not None:  # 11-17: singular frames (round-73 WB clips) take the nearest valid homography
+            H = np.array(H, dtype=np.float64)
+            bad = [k for k in range(len(H)) if not np.isfinite(H[k]).all() or abs(np.linalg.det(H[k])) < 1e-9]
+            good = [k for k in range(len(H)) if k not in bad]
+            for k in bad:
+                H[k] = H[min(good, key=lambda j: abs(j - k))] if good else np.eye(3)
         for k in idx:
             r = cv2.resize(rem[k].astype(np.uint8), (960, 544), interpolation=cv2.INTER_NEAREST)
             r = cv2.dilate(r, k15) > 0

@@ -20,6 +20,6 @@ C.items = lambda: {k: v for k, v in _items().items() if not v.get("dropped")}
 if __name__ == "__main__":
     m = sys.argv[1]
     script = {"track": "r51_track.py", "minimax": "r57_minimax.py", "effecterase": "r64_effecterase.py",
-              "kiwi": "r51_kiwi.py"}[m]
+              "kiwi": "r51_kiwi.py", "rose": "r67_rose.py"}[m]
     sys.argv = [script] + (["orig"] if m == "track" else [])
     runpy.run_path(str(Path(__file__).parent / script), run_name="__main__")
