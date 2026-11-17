@@ -233,7 +233,8 @@ def build_one(i, kind):
     erased = np.zeros((T, 720, 1280), bool)
     agree = np.zeros((T, 720, 1280), bool)  # round 110 (R104_GATE): ROSE and the plate agree here
     GATE = os.environ.get("R104_GATE") == "1"
-    PLATE1 = os.environ.get("R104_PLATE1") == "1"  # round 112: plate first in erased areas
+    PLATE1 = os.environ.get("R104_PLATE1") in ("1", "T")  # round 112: plate first in erased areas; round 113: "T" = target only
+    PLATE1M = os.environ.get("R104_PLATE1") == "1"  # round 113: movers' erase keeps ROSE (plate there left domino fragments)
     pasted = np.zeros((T, 720, 1280), bool)
     for t in range(t_e, T):
         fr = E[t]
@@ -301,7 +302,7 @@ def build_one(i, kind):
         for n in act:  # erase at the source position, with its own shadow (audit 3)
             a = ((cv2.dilate(M[n][t], k(25)) > 0) | shadow_of(M[n][t], plate_l, src_l)) & ~keep
             mf = clean if clean is not None else plate
-            if PLATE1 and clean is not None:
+            if PLATE1M and clean is not None:
                 mf = clean.copy()
                 mf[reliable] = plate[reliable]
             fr[a] = blend(mf, fr, a, allb)[a]
