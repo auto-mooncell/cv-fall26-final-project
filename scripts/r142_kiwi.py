@@ -38,7 +38,7 @@ def main():
         src = np.load(base / "src" / f"{vid}.npy")
         frames = [Image.fromarray(f) for f in src]
         ref = Image.open(base / "qedit" / f"{vid}.png").convert("RGB").resize((960, 544))
-        out = pipe(prompt=v["prompt"], source_video=frames, ref_image=ref, height=544, width=960, num_frames=81,
+        out = pipe(prompt=v["prompt"], source_video=frames, ref_image=[ref], height=544, width=960, num_frames=81,
                    num_inference_steps=50, guidance_scale=5.0, seed=42, tiled=True)
         vid_np = np.stack([np.asarray(f.convert("RGB")) if isinstance(f, Image.Image) else
                            (np.asarray(f) * (255 if np.asarray(f).max() <= 1.0 else 1)).round().clip(0, 255).astype(np.uint8)
