@@ -78,13 +78,21 @@ def score():
     T_E = 8
     per = {}
     for it in nulls():
-        s = np.load(RUN / "r128/mover" / f"r69_{it}.npz")
-        su, sa = s["key__uv"], s["key__area"]
+        # amendment (before any reading of the numbers was used): the round-128 key__uv is in the source video's native
+        # pixel frame, the masks (and our tracks) are 640 x 360; centroids are taken from the masks for both sides
+        def cents(m):
+            mk = unpack(m)
+            out = np.full((len(mk), 2), np.nan); area = mk.sum((1, 2))
+            for t in range(len(mk)):
+                if area[t]:
+                    ys, xs = np.nonzero(mk[t]); out[t] = (xs.mean(), ys.mean())
+            return out, area
+        su, sa = cents(np.load(RUN / "r128/mover" / f"r69_{it}.npz")["key__mask"])
         for m in files(it):
             f = O / "tracks" / f"{m}_{it}.npz"
             if not f.exists():
                 continue
-            z = np.load(f); ou, oa = z["key__uv"], z["key__area"]
+            ou, oa = cents(np.load(f)["key__mask"])
             T = min(len(su), len(ou))
             d, lost, n = [], 0, 0
             for t in range(T_E, T):
