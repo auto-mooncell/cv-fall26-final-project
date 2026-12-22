@@ -90,6 +90,8 @@ def render(tr, vae, emb, tags, edited, t_e, region=None, steps=50, seed=42, devi
     Returns the rendered clip, (T, 360, 640, 3) uint8."""
     T = len(edited)
     n_pin = n_pinned_frames(T, t_e)
+    if region is None:       # nothing after the pinned frames is used, so hold the last pinned frame
+        edited = np.concatenate([edited[:n_pin], np.repeat(edited[n_pin - 1:n_pin], T - n_pin, 0)])
     n_pix = align_num_frames(T, 17, 5)
     idx = np.concatenate([np.arange(T), np.full(n_pix - T, T - 1)])
     L = video_latent_num_frames(n_pix, 17, 5)

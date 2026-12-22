@@ -41,12 +41,17 @@ One GPU with about 100 GB of memory.
 
 ```
 pip install -r requirements.txt        # and SAM 2.1 from its official repository
-python -m video_edit.pipeline --src clip.mp4 --edit edit.json --out out/ --generator-transformer PATH [--moving-camera]
+python -m video_edit.pipeline --src clip.mp4 --edit edit.json --out out/ --generator-transformer PATH [--moving-camera] [--pin start]
 ```
 
 `PATH` is the `h3-base` folder of `OpenVDN/vdn-minimax-h3` on Hugging Face (the MiniMax H3 transformer in diffusers format). All other
 models load by their default names. We tested with Python 3.12, PyTorch 2.9.1, transformers 5.22.1 and diffusers 0.42; older diffusers
 versions lack the Qwen-Image-2.1 pipeline.
+
+**`--pin`.** By default the generator keeps the frames up to the edit and everything outside the region R. `--pin start` keeps only the
+frames up to the edit; this is the setting behind Tab. 2 and Tab. 5. R protects the background better, and on 37 edits both settings were
+correct equally often (Sec. 5.5). Single clips can still differ: on the domino clip of Fig. 1, `--pin start` gave the right outcome,
+while three renders with R each had an error, such as a second purple domino. Try another `--seed` or `--pin start` when that happens.
 
 `clip.mp4` has 96 frames at 24 fps and the edit acts at frame 11. `edit.json`, with the box in 960 x 544 pixels:
 
@@ -86,7 +91,7 @@ outcome. Place each 4-second window at the `src` path of its edit as `src.mp4`.
 **Our method.** This writes one command per edit:
 
 ```
-python -m video_edit.run_edit_list --edits data/edits/removal_fixed.json --videos VIDEO_DIR --out runs/removal_fixed
+python -m video_edit.run_edit_list --edits data/edits/removal_fixed.json --videos VIDEO_DIR --out runs/removal_fixed --pin start
 ```
 
 **Baselines.** `baselines/run_*.py` are the scripts we ran, one per method, with the settings of each method's own demo. They expect our

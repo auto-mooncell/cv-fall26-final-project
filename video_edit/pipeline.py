@@ -8,7 +8,7 @@
        edit with a consequence -> the generator with the source context and the consequence text (render.py).
 
 Usage:
-  python -m video_edit.pipeline --src clip.mp4 --edit edit.json --out out_dir [--moving-camera]
+  python -m video_edit.pipeline --src clip.mp4 --edit edit.json --out out_dir [--moving-camera] [--pin start]
 edit.json:
   {"kind": "remove" | "add", "box": [x0, y0, x1, y1],      # in frame t_e at 960 x 544
    "instruction": "...",                                     # for the image editor
@@ -39,6 +39,8 @@ def main():
     ap.add_argument("--edit", required=True, type=Path)
     ap.add_argument("--out", required=True, type=Path)
     ap.add_argument("--moving-camera", action="store_true")
+    ap.add_argument("--pin", choices=["region", "start"], default="region",
+                    help="region: pin the frames up to the edit and everything outside R; start: only the frames up to the edit")
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--steps", type=int, default=50)
     ap.add_argument("--image-editor", default="Qwen/Qwen-Image-2.1")
@@ -122,7 +124,7 @@ def main():
     torch.cuda.empty_cache()
     prompt = scene + " " + text + C.PROMPT_SUFFIX
     (a.out / "prompt.txt").write_text(prompt)
-    R = affected_region(src, t_e, spec["box"], Hs=Hs, track_masks=tracks)
+    R = affected_region(src, t_e, spec["box"], Hs=Hs, track_masks=tracks) if a.pin == "region" else None
     from . import render as G
     emb, tags = G.encode_prompt(prompt, a.generator_repo)
     tr, vae = G.load_generator(a.generator_transformer, a.generator_repo)

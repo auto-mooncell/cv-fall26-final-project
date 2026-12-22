@@ -20,6 +20,7 @@ def main():
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--generator-transformer", default="$GENERATOR")
     parser.add_argument("--moving-camera", action="store_true")
+    parser.add_argument("--pin", choices=["region", "start"], default="region")
     args = parser.parse_args()
     lines = []
     missing = 0
@@ -31,9 +32,10 @@ def main():
         spec = {"kind": "remove" if item["kind"] == "remove" else "add", "box": item["box"], "instruction": instruction(item),
                 "edit_words": item["words"], "mover": item["mover"], "t_e": 11}
         (folder / "edit.json").write_text(json.dumps(spec, indent=1), encoding="utf8")
-        camera = " --moving-camera" if args.moving_camera else ""
+        options = " --moving-camera" if args.moving_camera else ""
+        options += " --pin start" if args.pin == "start" else ""
         lines.append(f"python -m video_edit.pipeline --src {clip.as_posix()} --edit {(folder / 'edit.json').as_posix()} "
-                     f"--out {folder.as_posix()} --generator-transformer {args.generator_transformer}{camera}")
+                     f"--out {folder.as_posix()} --generator-transformer {args.generator_transformer}{options}")
     (args.out / "commands.sh").write_text("\n".join(lines) + "\n", encoding="utf8", newline="\n")
     print(f"{len(lines)} commands written to {args.out / 'commands.sh'}; {missing} source clips not found")
 
