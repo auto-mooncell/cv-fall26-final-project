@@ -44,6 +44,10 @@ pip install -r requirements.txt        # and SAM 2.1 from its official repositor
 python -m video_edit.pipeline --src clip.mp4 --edit edit.json --out out/ --generator-transformer PATH [--moving-camera]
 ```
 
+`PATH` is the `h3-base` folder of `OpenVDN/vdn-minimax-h3` on Hugging Face (the MiniMax H3 transformer in diffusers format). All other
+models load by their default names. We tested with Python 3.12, PyTorch 2.9.1, transformers 5.22.1 and diffusers 0.42; older diffusers
+versions lack the Qwen-Image-2.1 pipeline.
+
 `clip.mp4` has 96 frames at 24 fps and the edit acts at frame 11. `edit.json`, with the box in 960 x 544 pixels:
 
 ```json
@@ -64,7 +68,7 @@ python -m video_edit.pipeline --src clip.mp4 --edit edit.json --out out/ --gener
 | `video_edit/remove.py` | null removals with MiniMax-Remover |
 
 The output folder holds `edited.mp4`, `route.json` and, for a hit or an addition, `result.mp4`. For a null removal the pipeline writes
-`remover_mask.npz`; then run
+`remover_mask.npz` (the object's track plus the pixels the edit changed); then run
 
 ```
 python -m video_edit.remove --src clip.mp4 --mask out/remover_mask.npz --out out/result.mp4 \

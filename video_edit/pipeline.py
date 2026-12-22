@@ -4,7 +4,7 @@
   2. decide from the source tracks whether the edit has a consequence (consequence.py);
   3. render by one of three routes:
        null addition       -> the camera-compensated paste, with the source's hands composited back (hands.py);
-       null removal        -> a video remover on the object's track (any mask-based remover; not included here);
+       null removal        -> a video remover (remove.py); its mask is the object's track plus the pixels the edit changed;
        edit with a consequence -> the generator with the source context and the consequence text (render.py).
 
 Usage:
@@ -104,9 +104,10 @@ def main():
         write_video(a.out / "result.mp4", composite_hands(edited, src, hand_masks(src, det, sam)))
         return
     if not hit:
-        np.savez_compressed(a.out / "remover_mask.npz", mask=np.packbits(tracks[-1].reshape(len(tracks[-1]), -1), axis=1),
-                            shape=np.array(tracks[-1].shape))
-        print("null removal: run a mask-based video remover on the source clip with remover_mask.npz (T x 544 x 960)")
+        mask = removed | E.changed_pixels(src, edited)
+        np.savez_compressed(a.out / "remover_mask.npz", mask=np.packbits(mask.reshape(len(mask), -1), axis=1),
+                            shape=np.array(mask.shape))
+        print("null removal: now run video_edit.remove on the source clip with remover_mask.npz")
         return
     del det, trk
     torch.cuda.empty_cache()

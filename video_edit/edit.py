@@ -38,6 +38,13 @@ def paste_static(src, edited, mask):
     return out.round().clip(0, 255).astype(np.uint8)
 
 
+def changed_pixels(src, edited, threshold=12):
+    """(T, h, w) bool: pixels that the edit changed, without isolated specks."""
+    diff = (np.abs(src.astype(np.int16) - edited.astype(np.int16)).max(-1) > threshold).astype(np.uint8)
+    kernel = np.ones((3, 3), np.uint8)
+    return np.stack([cv2.morphologyEx(d, cv2.MORPH_OPEN, kernel) > 0 for d in diff])
+
+
 def homographies(v, t_e=11, ignore=None):
     """H[k] maps frame-t_e pixels to frame-k pixels (SIFT, ratio test, RANSAC). A frame without an estimate keeps the
     previous one; the number of such frames is returned with the maps."""

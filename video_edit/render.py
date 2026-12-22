@@ -40,11 +40,10 @@ def load_generator(transformer_path, vae_repo, device="cuda"):
 
 def encode_prompt(text, repo, device="cuda"):
     """Text -> (prompt_embeds, token tags) with the generator's own Qwen3-VL conditioner (hidden layer 50)."""
-    from transformers import AutoProcessor, AutoTokenizer, Qwen3VLForConditionalGeneration
+    from transformers import AutoProcessor, Qwen3VLForConditionalGeneration
     te = Qwen3VLForConditionalGeneration.from_pretrained(repo, subfolder="text_encoder", torch_dtype=torch.bfloat16).to(device).eval()
-    tok = AutoTokenizer.from_pretrained(repo, subfolder="tokenizer")
     proc = AutoProcessor.from_pretrained(repo, subfolder="processor")
-    ids = tok(text, add_special_tokens=False)["input_ids"]
+    ids = proc.tokenizer(text, add_special_tokens=False)["input_ids"]
     with torch.no_grad():
         emb = get_qwen3vl_prompt_embeds(te, proc, ids, {}, text_encoder_layer=50, device=device, dtype=torch.bfloat16)
     del te
