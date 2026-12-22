@@ -1,0 +1,1090 @@
+{
+ "Q029rm": {
+  "kind": "remove",
+  "side": "hit",
+  "src": "runs/r69/rm/src/Q029",
+  "box": [
+   592,
+   168,
+   652,
+   240
+  ],
+  "mover": "grey ball",
+  "obj": "the orange ball",
+  "qwen": "Remove the orange ball inside the red rectangle and show the light wooden table there.",
+  "words": "removed the orange ball resting against the brown ball in the middle of the table",
+  "O": "The grey ball rolls into the brown ball; with nothing in front of it, the brown ball rolls on to the right across the table while the grey ball slows down behind it.",
+  "khit": 22
+ },
+ "Q047rm": {
+  "kind": "remove",
+  "side": "hit",
+  "src": "runs/r69/rm/src/Q047",
+  "box": [
+   365,
+   195,
+   665,
+   544
+  ],
+  "mover": "white domino",
+  "obj": "the blue mug of red juice",
+  "qwen": "Remove the blue mug of red juice inside the red rectangle and show the bare wooden table there.",
+  "words": "removed the blue mug of red juice under the domino held by the blue clamp",
+  "O": "The white domino is released from the blue clamp and falls straight down onto the bare wooden table, where it bounces and lies flat; there is no splash.",
+  "khit": 24
+ },
+ "Q050rm": {
+  "kind": "remove",
+  "side": "hit",
+  "src": "runs/r69/rm/src/Q050",
+  "box": [
+   580,
+   185,
+   735,
+   268
+  ],
+  "mover": "rotating stick",
+  "obj": "the three standing dominoes on the right",
+  "qwen": "Remove the three standing dominoes on the right inside the red rectangle and show the bare wooden table there.",
+  "words": "removed the three standing dominoes on the right next to the stick on the black turntable",
+  "O": "The stick on the black turntable swings through the empty spot where the three dominoes stood and hits nothing; the four dominoes on the left stay standing and nothing falls.",
+  "khit": 20
+ },
+ "Q050null": {
+  "kind": "remove",
+  "side": "null",
+  "src": "runs/r69/rm/src/Q050",
+  "box": [
+   200,
+   188,
+   248,
+   268
+  ],
+  "mover": "rotating stick",
+  "obj": "the leftmost black domino",
+  "qwen": "Remove the leftmost black domino inside the red rectangle and show the bare wooden table there.",
+  "words": "removed the leftmost black domino at the far left of the row",
+  "O": "The stick swings into the three dominoes on the right and knocks them flat onto the table, as in the original; nothing else changes.",
+  "khit": 20
+ },
+ "Q059rm": {
+  "kind": "remove",
+  "side": "hit",
+  "src": "runs/r69/rm/src/Q059",
+  "box": [
+   372,
+   300,
+   584,
+   520
+  ],
+  "mover": "yellow rubber duck",
+  "obj": "the open dark green box",
+  "qwen": "Remove the open dark green box inside the red rectangle and show the wooden table and the grey wall behind there.",
+  "words": "removed the open dark green box on the table under the duck",
+  "O": "The yellow rubber duck is released, falls onto the bare wooden table where the box stood, bounces and comes to rest lying on the table in plain view.",
+  "khit": 23
+ },
+ "Q188rm": {
+  "kind": "remove",
+  "side": "hit",
+  "src": "runs/r69/rm/src/Q188",
+  "box": [
+   505,
+   245,
+   695,
+   400
+  ],
+  "mover": "black kettlebell",
+  "obj": "the yellow mug",
+  "qwen": "Remove the yellow mug inside the red rectangle and show the wooden table and the grey wall behind there.",
+  "words": "removed the yellow mug under the kettlebell",
+  "O": "The black kettlebell keeps coming down past where the mug was and settles directly on the wooden table, where it stays.",
+  "khit": 18
+ },
+ "Q191rm": {
+  "kind": "remove",
+  "side": "hit",
+  "src": "runs/r69/rm/src/Q191",
+  "box": [
+   450,
+   265,
+   618,
+   398
+  ],
+  "mover": "black kettlebell",
+  "obj": "the upside-down white paper cup",
+  "qwen": "Remove the upside-down white paper cup inside the red rectangle and show the wooden table and the grey wall behind there.",
+  "words": "removed the upside-down white paper cup under the kettlebell",
+  "O": "The black kettlebell comes down onto the bare wooden table where the cup was and rests there; nothing is crushed.",
+  "khit": 18
+ },
+ "IF3rm": {
+  "kind": "remove",
+  "side": "hit",
+  "src": "runs/r69/rm/src/IF3",
+  "box": [
+   640,
+   145,
+   805,
+   335
+  ],
+  "mover": "orange soccer ball",
+  "obj": "the pyramid of stacked red and blue cones",
+  "qwen": "Remove the pyramid of stacked red and blue cones inside the red rectangle and show the carpet floor and the white wall behind there.",
+  "words": "removed the pyramid of stacked red and blue cones standing on the floor by the wall",
+  "O": "The person kicks the orange ball, which rolls across the carpet toward the wall, through the empty spot where the cones stood, and rolls on to the right; nothing is knocked over or scattered.",
+  "khit": 20
+ },
+ "IF7rm": {
+  "kind": "remove",
+  "side": "hit",
+  "src": "runs/r69/rm/src/IF7",
+  "box": [
+   640,
+   145,
+   805,
+   338
+  ],
+  "mover": "orange soccer ball",
+  "obj": "the pyramid of stacked red and blue cones",
+  "qwen": "Remove the pyramid of stacked red and blue cones inside the red rectangle and show the carpet floor and the white wall behind there.",
+  "words": "removed the pyramid of stacked red and blue cones standing on the floor by the wall",
+  "O": "The person kicks the orange ball, which rolls across the carpet toward the wall, through the empty spot where the cones stood, and rolls on to the right; nothing is knocked over or scattered.",
+  "khit": 20
+ },
+ "IF9rm": {
+  "kind": "remove",
+  "side": "hit",
+  "src": "runs/r69/rm/src/IF9",
+  "box": [
+   640,
+   145,
+   810,
+   340
+  ],
+  "mover": "orange soccer ball",
+  "obj": "the pyramid of stacked red and blue cones",
+  "qwen": "Remove the pyramid of stacked red and blue cones inside the red rectangle and show the carpet floor and the white wall behind there.",
+  "words": "removed the pyramid of stacked red and blue cones standing on the floor by the wall",
+  "O": "The person kicks the orange ball, which rolls across the carpet toward the wall, through the empty spot where the cones stood, and rolls on to the right; nothing is knocked over or scattered.",
+  "khit": 20
+ },
+ "IM3rm": {
+  "kind": "remove",
+  "side": "hit",
+  "src": "runs/r69/rm/src/IM3",
+  "box": [
+   598,
+   133,
+   772,
+   345
+  ],
+  "mover": "orange soccer ball",
+  "obj": "the pyramid of stacked red and blue cones",
+  "qwen": "Remove the pyramid of stacked red and blue cones inside the red rectangle and show the carpet floor and the white wall behind there.",
+  "words": "removed the pyramid of stacked red and blue cones standing on the floor by the wall",
+  "O": "The orange ball keeps rolling across the carpet toward the wall, through the empty spot where the cones stood, and rolls on to the right; nothing is knocked over or scattered.",
+  "khit": 25
+ },
+ "IM6rm": {
+  "kind": "remove",
+  "side": "hit",
+  "src": "runs/r69/rm/src/IM6",
+  "box": [
+   598,
+   133,
+   772,
+   347
+  ],
+  "mover": "orange soccer ball",
+  "obj": "the pyramid of stacked red and blue cones",
+  "qwen": "Remove the pyramid of stacked red and blue cones inside the red rectangle and show the carpet floor and the white wall behind there.",
+  "words": "removed the pyramid of stacked red and blue cones standing on the floor by the wall",
+  "O": "The orange ball keeps rolling across the carpet toward the wall, through the empty spot where the cones stood, and rolls on to the right; nothing is knocked over or scattered.",
+  "khit": 30
+ },
+ "IS4rm": {
+  "kind": "remove",
+  "side": "hit",
+  "src": "runs/r69/rm/src/IS4",
+  "box": [
+   670,
+   208,
+   876,
+   447
+  ],
+  "mover": "orange soccer ball",
+  "obj": "the pyramid of stacked red and blue cones",
+  "qwen": "Remove the pyramid of stacked red and blue cones inside the red rectangle and show the carpet floor and the white wall behind there.",
+  "words": "removed the pyramid of stacked red and blue cones standing on the floor by the wall",
+  "O": "The orange ball keeps rolling across the carpet toward the wall, through the empty spot where the cones stood, and rolls on to the right; nothing is knocked over or scattered.",
+  "khit": 38
+ },
+ "IS7rm": {
+  "kind": "remove",
+  "side": "hit",
+  "src": "runs/r69/rm/src/IS7",
+  "box": [
+   668,
+   208,
+   870,
+   448
+  ],
+  "mover": "orange soccer ball",
+  "obj": "the pyramid of stacked red and blue cones",
+  "qwen": "Remove the pyramid of stacked red and blue cones inside the red rectangle and show the carpet floor and the white wall behind there.",
+  "words": "removed the pyramid of stacked red and blue cones standing on the floor by the wall",
+  "O": "The person kicks the orange ball, which rolls across the carpet toward the wall, through the empty spot where the cones stood, and rolls on to the right; nothing is knocked over or scattered.",
+  "khit": 38
+ },
+ "IS9rm": {
+  "kind": "remove",
+  "side": "hit",
+  "src": "runs/r69/rm/src/IS9",
+  "box": [
+   602,
+   213,
+   796,
+   440
+  ],
+  "mover": "orange soccer ball",
+  "obj": "the pyramid of stacked red and blue cones",
+  "qwen": "Remove the pyramid of stacked red and blue cones inside the red rectangle and show the carpet floor and the white wall behind there.",
+  "words": "removed the pyramid of stacked red and blue cones standing on the floor by the wall",
+  "O": "The orange ball keeps rolling across the carpet toward the wall, through the empty spot where the cones stood, and rolls on to the right; nothing is knocked over or scattered.",
+  "khit": 30
+ },
+ "MB0rm": {
+  "kind": "remove",
+  "side": "hit",
+  "src": "runs/r69/rm/src/MB0",
+  "box": [
+   430,
+   245,
+   483,
+   303
+  ],
+  "mover": "big steel ball",
+  "obj": "the small steel ball",
+  "qwen": "Remove the small steel ball inside the red rectangle and show the empty groove of the ruler track there.",
+  "words": "removed the small steel ball resting in the groove ahead of the big ball",
+  "O": "The big steel ball keeps rolling to the right along the groove at a steady pace, through the spot where the small ball was; nothing is hit and no second ball moves.",
+  "khit": 22
+ },
+ "MB3rm": {
+  "kind": "remove",
+  "side": "hit",
+  "src": "runs/r69/rm/src/MB3",
+  "box": [
+   356,
+   203,
+   407,
+   258
+  ],
+  "mover": "big steel ball",
+  "obj": "the small steel ball",
+  "qwen": "Remove the small steel ball inside the red rectangle and show the empty groove of the ruler track there.",
+  "words": "removed the small steel ball resting in the groove ahead of the big ball",
+  "O": "The big steel ball keeps rolling to the right along the groove at a steady pace, through the spot where the small ball was; nothing is hit and no second ball moves.",
+  "khit": 21
+ },
+ "MB4rm": {
+  "kind": "remove",
+  "side": "hit",
+  "src": "runs/r69/rm/src/MB4",
+  "box": [
+   376,
+   208,
+   424,
+   262
+  ],
+  "mover": "big steel ball",
+  "obj": "the small steel ball",
+  "qwen": "Remove the small steel ball inside the red rectangle and show the empty groove of the ruler track there.",
+  "words": "removed the small steel ball resting in the groove ahead of the big ball",
+  "O": "The big steel ball keeps rolling to the right along the groove at a steady pace, through the spot where the small ball was; nothing is hit and no second ball moves.",
+  "khit": 22
+ },
+ "ME0rm": {
+  "kind": "remove",
+  "side": "hit",
+  "src": "runs/r69/rm/src/ME0",
+  "box": [
+   404,
+   252,
+   474,
+   335
+  ],
+  "mover": "steel ball",
+  "obj": "the resting steel ball on the right",
+  "qwen": "Remove the resting steel ball on the right inside the red rectangle and show the empty groove of the ruler track there.",
+  "words": "removed the resting steel ball on the right in the groove ahead of the rolling ball",
+  "O": "The rolling steel ball does not stop: it keeps rolling to the right along the groove, through the spot where the other ball was, and on toward the right side.",
+  "khit": 25
+ },
+ "ME2rm": {
+  "kind": "remove",
+  "side": "hit",
+  "src": "runs/r69/rm/src/ME2",
+  "box": [
+   410,
+   195,
+   475,
+   270
+  ],
+  "mover": "steel ball",
+  "obj": "the resting steel ball on the right",
+  "qwen": "Remove the resting steel ball on the right inside the red rectangle and show the empty groove of the ruler track there.",
+  "words": "removed the resting steel ball on the right in the groove ahead of the rolling ball",
+  "O": "The rolling steel ball does not stop: it keeps rolling to the right along the groove, through the spot where the other ball was, and on toward the right side.",
+  "khit": 25
+ },
+ "MS1rm": {
+  "kind": "remove",
+  "side": "hit",
+  "src": "runs/r69/rm/src/MS1",
+  "box": [
+   313,
+   230,
+   374,
+   308
+  ],
+  "mover": "small steel ball",
+  "obj": "the big steel ball",
+  "qwen": "Remove the big steel ball inside the red rectangle and show the empty groove of the ruler track there.",
+  "words": "removed the big steel ball resting in the groove ahead of the small ball",
+  "O": "The small steel ball keeps rolling to the right along the groove, through the spot where the big ball was, and on toward the right side; it does not bounce back to the left.",
+  "khit": 25
+ },
+ "MS2rm": {
+  "kind": "remove",
+  "side": "hit",
+  "src": "runs/r69/rm/src/MS2",
+  "box": [
+   452,
+   238,
+   528,
+   318
+  ],
+  "mover": "small steel ball",
+  "obj": "the big steel ball",
+  "qwen": "Remove the big steel ball inside the red rectangle and show the empty groove of the ruler track there.",
+  "words": "removed the big steel ball resting in the groove ahead of the small ball",
+  "O": "The small steel ball keeps rolling to the right along the groove, through the spot where the big ball was, and on toward the right side; it does not bounce back to the left.",
+  "khit": 20
+ },
+ "MS3rm": {
+  "kind": "remove",
+  "side": "hit",
+  "src": "runs/r69/rm/src/MS3",
+  "box": [
+   424,
+   310,
+   488,
+   390
+  ],
+  "mover": "small steel ball",
+  "obj": "the big steel ball",
+  "qwen": "Remove the big steel ball inside the red rectangle and show the empty groove of the ruler track there.",
+  "words": "removed the big steel ball resting in the groove ahead of the small ball",
+  "O": "The small steel ball keeps rolling to the right along the groove, through the spot where the big ball was, and on toward the right side; it does not bounce back to the left.",
+  "khit": 22
+ },
+ "P005null": {
+  "kind": "remove",
+  "side": "null",
+  "src": "runs/r69/rm/src/P005",
+  "box": [
+   632,
+   140,
+   705,
+   360
+  ],
+  "mover": "grey eraser",
+  "obj": "the black cylindrical speaker",
+  "qwen": "Remove the black cylindrical speaker inside the red rectangle and show the white table top and the beige wall behind there.",
+  "words": "removed the black cylindrical speaker standing at the right of the table",
+  "O": "The grey eraser falls onto the pile of books and boxes at the left of the table and stays on it, as in the original; nothing else changes.",
+  "khit": 20
+ },
+ "P013rm": {
+  "kind": "remove",
+  "side": "hit",
+  "src": "runs/r69/rm/src/P013",
+  "box": [
+   540,
+   148,
+   795,
+   362
+  ],
+  "mover": "black bottle",
+  "obj": "the two standing books",
+  "qwen": "Remove the two standing books inside the red rectangle and show the green artificial turf there.",
+  "words": "removed the two standing books at the right",
+  "O": "The black bottle falls onto the grass where the two books stood and lies there; the white bottle with the yellow cap, the pink box beside it and the water bottle stay standing.",
+  "khit": 24
+ },
+ "P013null": {
+  "kind": "remove",
+  "side": "null",
+  "src": "runs/r69/rm/src/P013",
+  "box": [
+   68,
+   255,
+   212,
+   476
+  ],
+  "mover": "black bottle",
+  "obj": "the white rack",
+  "qwen": "Remove the white rack inside the red rectangle and show the green artificial turf there.",
+  "words": "removed the white rack at the left",
+  "O": "The black bottle falls onto the two standing books at the right and knocks them over flat onto the grass, as in the original; nothing else changes.",
+  "khit": 24
+ },
+ "P015null": {
+  "kind": "remove",
+  "side": "null",
+  "src": "runs/r69/rm/src/P015",
+  "box": [
+   60,
+   293,
+   175,
+   380
+  ],
+  "mover": "white box",
+  "obj": "the light-blue round box",
+  "qwen": "Remove the light-blue round box inside the red rectangle and show the green artificial turf there.",
+  "words": "removed the light-blue round box at the far left",
+  "O": "The white box drops onto the pile with the red cup and the books in the middle and stays lying there, as in the original; nothing else changes.",
+  "khit": 16
+ },
+ "P018null": {
+  "kind": "remove",
+  "side": "null",
+  "src": "runs/r69/rm/src/P018",
+  "box": [
+   78,
+   262,
+   236,
+   480
+  ],
+  "mover": "black bottle",
+  "obj": "the white rack",
+  "qwen": "Remove the white rack inside the red rectangle and show the green artificial turf there.",
+  "words": "removed the white rack at the left",
+  "O": "The black bottle drops onto the standing books at the right, slides down in front of them and rolls onto the grass, as in the original; nothing else changes.",
+  "khit": 13
+ },
+ "P019null": {
+  "kind": "remove",
+  "side": "null",
+  "src": "runs/r69/rm/src/P019",
+  "box": [
+   225,
+   203,
+   395,
+   360
+  ],
+  "mover": "white box",
+  "obj": "the white rack",
+  "qwen": "Remove the white rack inside the red rectangle and show the green artificial turf there.",
+  "words": "removed the white rack left of the pile",
+  "O": "The white box drops onto the pile with the red cup and the books in the middle and comes to rest there, as in the original; nothing else changes.",
+  "khit": 20
+ },
+ "P022rm": {
+  "kind": "remove",
+  "side": "hit",
+  "src": "runs/r69/rm/src/P022",
+  "box": [
+   598,
+   118,
+   845,
+   360
+  ],
+  "mover": "black bottle",
+  "obj": "the two standing books",
+  "qwen": "Remove the two standing books inside the red rectangle and show the green artificial turf there.",
+  "words": "removed the two standing books at the right",
+  "O": "The black bottle falls onto the grass where the two books stood and lies there; the water bottle and the white bottle with the yellow cap stay standing.",
+  "khit": 18
+ },
+ "P022null": {
+  "kind": "remove",
+  "side": "null",
+  "src": "runs/r69/rm/src/P022",
+  "box": [
+   65,
+   265,
+   220,
+   492
+  ],
+  "mover": "black bottle",
+  "obj": "the white rack",
+  "qwen": "Remove the white rack inside the red rectangle and show the green artificial turf there.",
+  "words": "removed the white rack at the left",
+  "O": "The black bottle falls onto the two standing books at the right and knocks them over flat onto the grass, as in the original; nothing else changes.",
+  "khit": 18
+ },
+ "P026rm": {
+  "kind": "remove",
+  "side": "hit",
+  "src": "runs/r69/rm/src/P026",
+  "box": [
+   352,
+   376,
+   480,
+   490
+  ],
+  "mover": "white milk carton",
+  "obj": "the green tissue box",
+  "qwen": "Remove the green tissue box inside the red rectangle and show the light stone floor there.",
+  "words": "removed the green tissue box in front of the left sneaker",
+  "O": "The white milk carton falls onto the floor where the green box was, in front of the left sneaker, and lies there; the blue bottle and the sneakers stay where they are.",
+  "khit": 23
+ },
+ "P026null": {
+  "kind": "remove",
+  "side": "null",
+  "src": "runs/r69/rm/src/P026",
+  "box": [
+   515,
+   240,
+   728,
+   380
+  ],
+  "mover": "white milk carton",
+  "obj": "the black sneaker on the right",
+  "qwen": "Remove the black sneaker on the right inside the red rectangle and show the light stone floor there.",
+  "words": "removed the black sneaker on the right on the right",
+  "O": "The white milk carton falls onto the green box in front of the left sneaker and comes to rest there, as in the original; nothing else changes.",
+  "khit": 23
+ },
+ "P052null": {
+  "kind": "remove",
+  "side": "null",
+  "src": "runs/r69/rm/src/P052",
+  "box": [
+   605,
+   352,
+   762,
+   448
+  ],
+  "mover": "black box",
+  "obj": "the white box lying on the floor at the right",
+  "qwen": "Remove the white box lying on the floor at the right inside the red rectangle and show the light stone floor there.",
+  "words": "removed the white box lying on the floor at the right below the plush doll",
+  "O": "The black box falls onto the floor just behind the pink box and lies there, as in the original; nothing else changes.",
+  "khit": 25
+ },
+ "P055null": {
+  "kind": "remove",
+  "side": "null",
+  "src": "runs/r69/rm/src/P055",
+  "box": [
+   575,
+   300,
+   722,
+   392
+  ],
+  "mover": "red wrapped package",
+  "obj": "the white box lying on the floor",
+  "qwen": "Remove the white box lying on the floor inside the red rectangle and show the light stone floor there.",
+  "words": "removed the white box lying on the floor below the plush doll",
+  "O": "The red wrapped package falls onto the floor beside the pink box and the plush doll and stays there, as in the original; nothing else changes.",
+  "khit": 25
+ },
+ "P058null": {
+  "kind": "remove",
+  "side": "null",
+  "src": "runs/r69/rm/src/P058",
+  "box": [
+   645,
+   316,
+   782,
+   405
+  ],
+  "mover": "toothpaste tube",
+  "obj": "the white box lying on the floor at the right",
+  "qwen": "Remove the white box lying on the floor at the right inside the red rectangle and show the light stone floor there.",
+  "words": "removed the white box lying on the floor at the right below the plush doll",
+  "O": "The toothpaste tube falls onto the floor next to the green box and lies there, as in the original; nothing else changes.",
+  "khit": 22
+ },
+ "P059null": {
+  "kind": "remove",
+  "side": "null",
+  "src": "runs/r69/rm/src/P059",
+  "box": [
+   592,
+   308,
+   740,
+   395
+  ],
+  "mover": "green and white box",
+  "obj": "the white box lying on the floor",
+  "qwen": "Remove the white box lying on the floor inside the red rectangle and show the light stone floor there.",
+  "words": "removed the white box lying on the floor at the right",
+  "O": "The green and white box falls flat onto the floor in the middle and stays there, as in the original; nothing else changes.",
+  "khit": 25
+ },
+ "P060null": {
+  "kind": "remove",
+  "side": "null",
+  "src": "runs/r69/rm/src/P060",
+  "box": [
+   263,
+   272,
+   402,
+   448
+  ],
+  "mover": "pink and white box",
+  "obj": "the green box",
+  "qwen": "Remove the green box inside the red rectangle and show the light stone floor there.",
+  "words": "removed the green box at the left",
+  "O": "The pink and white box falls onto the floor beside the plush doll and the white box and stays there, as in the original; nothing else changes.",
+  "khit": 25
+ },
+ "P061null": {
+  "kind": "remove",
+  "side": "null",
+  "src": "runs/r69/rm/src/P061",
+  "box": [
+   232,
+   300,
+   348,
+   476
+  ],
+  "mover": "pink cup",
+  "obj": "the green box",
+  "qwen": "Remove the green box inside the red rectangle and show the light stone floor there.",
+  "words": "removed the green box at the left",
+  "O": "The pink cup falls onto the floor in the middle, near the red can, bounces and lies there, as in the original; nothing else changes.",
+  "khit": 22
+ },
+ "P063null": {
+  "kind": "remove",
+  "side": "null",
+  "src": "runs/r69/rm/src/P063",
+  "box": [
+   635,
+   315,
+   780,
+   400
+  ],
+  "mover": "brown bottle",
+  "obj": "the white box lying on the floor",
+  "qwen": "Remove the white box lying on the floor inside the red rectangle and show the light stone floor there.",
+  "words": "removed the white box lying on the floor at the right",
+  "O": "The brown bottle falls onto the floor next to the green box, bounces and rolls a little to the left, as in the original; nothing else changes.",
+  "khit": 30
+ },
+ "P066null": {
+  "kind": "remove",
+  "side": "null",
+  "src": "runs/r69/rm/src/P066",
+  "box": [
+   680,
+   316,
+   822,
+   412
+  ],
+  "mover": "brown bottle",
+  "obj": "the white box lying on the floor",
+  "qwen": "Remove the white box lying on the floor inside the red rectangle and show the light stone floor there.",
+  "words": "removed the white box lying on the floor at the right",
+  "O": "The brown bottle falls onto the floor in the middle, bounces and rolls to the left past the green box, as in the original; nothing else changes.",
+  "khit": 25
+ },
+ "P094rm": {
+  "kind": "remove",
+  "side": "hit",
+  "src": "runs/r69/rm/src/P094",
+  "box": [
+   336,
+   180,
+   482,
+   383
+  ],
+  "mover": "orange cup",
+  "obj": "the standing green box",
+  "qwen": "Remove the standing green box inside the red rectangle and show the grey stone step there.",
+  "words": "removed the standing green box on the middle step",
+  "O": "The orange cup falls straight down onto the stone step where the green box stood, bounces and comes to rest on that step; nothing else moves.",
+  "khit": 16
+ },
+ "P094null": {
+  "kind": "remove",
+  "side": "null",
+  "src": "runs/r69/rm/src/P094",
+  "box": [
+   758,
+   38,
+   942,
+   208
+  ],
+  "mover": "orange cup",
+  "obj": "the white sneaker on the upper step",
+  "qwen": "Remove the white sneaker on the upper step inside the red rectangle and show the grey stone step there.",
+  "words": "removed the white sneaker on the upper step at the top right",
+  "O": "The orange cup lands on top of the green box, slides off to the right and comes to rest on the step beside it, as in the original; nothing else changes.",
+  "khit": 16
+ },
+ "P095null": {
+  "kind": "remove",
+  "side": "null",
+  "src": "runs/r69/rm/src/P095",
+  "box": [
+   752,
+   200,
+   928,
+   356
+  ],
+  "mover": "black bottle",
+  "obj": "the white sneaker on the upper step",
+  "qwen": "Remove the white sneaker on the upper step inside the red rectangle and show the grey stone step there.",
+  "words": "removed the white sneaker on the upper step at the right",
+  "O": "The black bottle drops onto the orange cup on top of the green box and stays standing on it, as in the original; nothing else changes.",
+  "khit": 14
+ },
+ "P098rm": {
+  "kind": "remove",
+  "side": "hit",
+  "src": "runs/r69/rm/src/P098",
+  "box": [
+   538,
+   180,
+   628,
+   372
+  ],
+  "mover": "white box",
+  "obj": "the pink cup on its white stand",
+  "qwen": "Remove the pink cup on its white stand inside the red rectangle and show the grey stone step there.",
+  "words": "removed the pink cup on its white stand on the step under the falling box",
+  "O": "The white box falls onto the step where the pink cup on its stand was and lies there; the yellow book, the green box and the black tumbler stay standing.",
+  "khit": 17
+ },
+ "P098null": {
+  "kind": "remove",
+  "side": "null",
+  "src": "runs/r69/rm/src/P098",
+  "box": [
+   765,
+   92,
+   942,
+   232
+  ],
+  "mover": "white box",
+  "obj": "the white sneaker on the upper step",
+  "qwen": "Remove the white sneaker on the upper step inside the red rectangle and show the grey stone step there.",
+  "words": "removed the white sneaker on the upper step at the top right",
+  "O": "The white box falls onto the pink cup on its white stand and knocks them over onto the step, as in the original; nothing else changes.",
+  "khit": 17
+ },
+ "P099rm": {
+  "kind": "remove",
+  "side": "hit",
+  "src": "runs/r69/rm/src/P099",
+  "box": [
+   425,
+   92,
+   495,
+   252
+  ],
+  "mover": "black box",
+  "obj": "the brown bottle",
+  "qwen": "Remove the brown bottle inside the red rectangle and show the grey stone step there.",
+  "words": "removed the brown bottle on the upper step",
+  "O": "The black box falls onto the upper step where the brown bottle stood and lies there; the black tumbler and the cup noodle beside it stay where they are.",
+  "khit": 19
+ },
+ "P099null": {
+  "kind": "remove",
+  "side": "null",
+  "src": "runs/r69/rm/src/P099",
+  "box": [
+   5,
+   345,
+   300,
+   505
+  ],
+  "mover": "black box",
+  "obj": "the yellow book",
+  "qwen": "Remove the yellow book inside the red rectangle and show the grey stone step there.",
+  "words": "removed the yellow book on the lower step",
+  "O": "The black box falls onto the brown bottle on the upper step and knocks it over, as in the original; nothing else changes.",
+  "khit": 19
+ },
+ "P101null": {
+  "kind": "remove",
+  "side": "null",
+  "src": "runs/r69/rm/src/P101",
+  "box": [
+   5,
+   352,
+   300,
+   508
+  ],
+  "mover": "black box",
+  "obj": "the yellow book",
+  "qwen": "Remove the yellow book inside the red rectangle and show the grey stone step there.",
+  "words": "removed the yellow book on the lower step",
+  "O": "The black box falls past the jar with the pink cup on the upper step and ends standing on its end beside the jar, as in the original; nothing else changes.",
+  "khit": 20
+ },
+ "P114rm": {
+  "kind": "remove",
+  "side": "hit",
+  "src": "runs/r69/rm/src/P114",
+  "box": [
+   312,
+   249,
+   432,
+   436
+  ],
+  "mover": "white box",
+  "obj": "the standing green box",
+  "qwen": "Remove the standing green box inside the red rectangle and show the grey stone step there.",
+  "words": "removed the standing green box on the middle step",
+  "O": "The white box falls onto the step where the green box stood and lies there; the brown bottle and the black tube on the step stay where they are.",
+  "khit": 24
+ },
+ "P114null": {
+  "kind": "remove",
+  "side": "null",
+  "src": "runs/r69/rm/src/P114",
+  "box": [
+   790,
+   307,
+   928,
+   469
+  ],
+  "mover": "white box",
+  "obj": "the white sneaker on the lower step",
+  "qwen": "Remove the white sneaker on the lower step inside the red rectangle and show the grey stone step there.",
+  "words": "removed the white sneaker on the lower step at the right",
+  "O": "The white box lands on the standing green box and knocks it over onto the step, as in the original; nothing else changes.",
+  "khit": 24
+ },
+ "P142rm": {
+  "kind": "remove",
+  "side": "hit",
+  "src": "runs/r69/rm/src/P142",
+  "box": [
+   488,
+   247,
+   596,
+   515
+  ],
+  "mover": "white box",
+  "obj": "the standing yellow book",
+  "qwen": "Remove the standing yellow book inside the red rectangle and show the green artificial turf there.",
+  "words": "removed the standing yellow book in the middle",
+  "O": "The white box drops into the gap where the yellow book stood, lands on the grass and knocks the brown book on the right over flat; the thin white book on the left stays standing.",
+  "khit": 19
+ },
+ "P144rm": {
+  "kind": "remove",
+  "side": "hit",
+  "src": "runs/r69/rm/src/P144",
+  "box": [
+   377,
+   260,
+   437,
+   506
+  ],
+  "mover": "white box",
+  "obj": "the thin white book standing at the left",
+  "qwen": "Remove the thin white book standing at the left inside the red rectangle and show the green artificial turf there.",
+  "words": "removed the thin white book standing at the left at the left of the row",
+  "O": "The white box falls onto the grass where the thin white book stood, tips over and lies there; the green book, the small white book and the brown book stay standing.",
+  "khit": 20
+ },
+ "P145rm": {
+  "kind": "remove",
+  "side": "hit",
+  "src": "runs/r69/rm/src/P145",
+  "box": [
+   505,
+   195,
+   615,
+   425
+  ],
+  "mover": "white box",
+  "obj": "the standing brown book",
+  "qwen": "Remove the standing brown book inside the red rectangle and show the green artificial turf there.",
+  "words": "removed the standing brown book at the right",
+  "O": "The white box falls onto the grass where the brown book stood and lies there; the black cup with the pink card and the two thin white books stay standing.",
+  "khit": 20
+ },
+ "P145null": {
+  "kind": "remove",
+  "side": "null",
+  "src": "runs/r69/rm/src/P145",
+  "box": [
+   665,
+   425,
+   928,
+   544
+  ],
+  "mover": "white box",
+  "obj": "the yellow book lying flat",
+  "qwen": "Remove the yellow book lying flat inside the red rectangle and show the green artificial turf there.",
+  "words": "removed the yellow book lying flat at the bottom right",
+  "O": "The white box falls onto the brown book at the right, which tips over to the right and lies flat on the grass, as in the original; nothing else changes.",
+  "khit": 20
+ },
+ "P146null": {
+  "kind": "remove",
+  "side": "null",
+  "src": "runs/r69/rm/src/P146",
+  "box": [
+   125,
+   330,
+   236,
+   400
+  ],
+  "mover": "black tumbler",
+  "obj": "the small white box",
+  "qwen": "Remove the small white box inside the red rectangle and show the green artificial turf there.",
+  "words": "removed the small white box at the left",
+  "O": "The black tumbler falls onto the small white stool with the books, knocks it over and rolls off to the right onto the grass, as in the original; nothing else changes.",
+  "khit": 16
+ },
+ "P153null": {
+  "kind": "remove",
+  "side": "null",
+  "src": "runs/r69/rm/src/P153",
+  "box": [
+   205,
+   298,
+   425,
+   400
+  ],
+  "mover": "wooden stick",
+  "obj": "the grey pencil case",
+  "qwen": "Remove the grey pencil case inside the red rectangle and show the light wooden desk there.",
+  "words": "removed the grey pencil case at the left of the desk",
+  "O": "The wooden stick falls onto the desk among the tape roll, the purple box and the black case, as in the original; nothing else changes.",
+  "khit": 20
+ },
+ "P159rm": {
+  "kind": "remove",
+  "side": "hit",
+  "src": "runs/r69/rm/src/P159",
+  "box": [
+   306,
+   265,
+   597,
+   544
+  ],
+  "mover": "black tumbler",
+  "obj": "the grey neck pillow",
+  "qwen": "Remove the grey neck pillow inside the red rectangle and show the green artificial turf there.",
+  "words": "removed the grey neck pillow under the tumbler",
+  "O": "The black tumbler falls onto the grass where the neck pillow was, tips over and lies there on the grass next to the small white box.",
+  "khit": 17
+ },
+ "P171rm": {
+  "kind": "remove",
+  "side": "hit",
+  "src": "runs/r69/rm/src/P171",
+  "box": [
+   412,
+   364,
+   540,
+   512
+  ],
+  "mover": "black tumbler",
+  "obj": "the orange cup noodle",
+  "qwen": "Remove the orange cup noodle inside the red rectangle and show the green artificial turf there.",
+  "words": "removed the orange cup noodle under the tumbler",
+  "O": "The black tumbler falls onto the grass where the cup noodle stood, tips over and lies on the grass next to the white boxes; the green box on the left stays where it is.",
+  "khit": 18
+ },
+ "P171null": {
+  "kind": "remove",
+  "side": "null",
+  "src": "runs/r69/rm/src/P171",
+  "box": [
+   170,
+   416,
+   368,
+   524
+  ],
+  "mover": "black tumbler",
+  "obj": "the green box lying flat",
+  "qwen": "Remove the green box lying flat inside the red rectangle and show the green artificial turf there.",
+  "words": "removed the green box lying flat at the left",
+  "O": "The black tumbler falls onto the orange cup noodle, knocks it over onto its side and tips over to the right, as in the original; nothing else changes.",
+  "khit": 18
+ },
+ "P173rm": {
+  "kind": "remove",
+  "side": "hit",
+  "src": "runs/r69/rm/src/P173",
+  "box": [
+   323,
+   258,
+   528,
+   432
+  ],
+  "mover": "black stick",
+  "obj": "the stack of a cup noodle with a white box and a book on top",
+  "qwen": "Remove the stack of a cup noodle with a white box and a book on top inside the red rectangle and show the green artificial turf there.",
+  "words": "removed the stack of a cup noodle with a white box and a book on top under the falling stick",
+  "O": "The black stick falls onto the grass where the stack stood and lies there; the white boxes at the front and on the right stay where they are.",
+  "khit": 20
+ },
+ "P174rm": {
+  "kind": "remove",
+  "side": "hit",
+  "src": "runs/r69/rm/src/P174",
+  "box": [
+   485,
+   312,
+   584,
+   480
+  ],
+  "mover": "black stick",
+  "obj": "the white box standing upright",
+  "qwen": "Remove the white box standing upright inside the red rectangle and show the green artificial turf there.",
+  "words": "removed the white box standing upright next to the cup noodle",
+  "O": "The black stick falls onto the grass where the upright white box stood, in front of the cup noodle, and lies there; the cup noodle and the other white boxes stay where they are.",
+  "khit": 18
+ },
+ "P183rm": {
+  "kind": "remove",
+  "side": "hit",
+  "src": "runs/r69/rm/src/P183",
+  "box": [
+   398,
+   318,
+   512,
+   485
+  ],
+  "mover": "black tumbler",
+  "obj": "the blue tube pack",
+  "qwen": "Remove the blue tube pack inside the red rectangle and show the green artificial turf there.",
+  "words": "removed the blue tube pack standing in the middle",
+  "O": "The black tumbler falls onto the grass where the blue tube pack stood, tips over and lies there; the cup noodle and the boxes on the left stay where they are.",
+  "khit": 18
+ },
+ "P278rm": {
+  "kind": "remove",
+  "side": "hit",
+  "src": "runs/r69/rm/src/P278",
+  "box": [
+   499,
+   94,
+   628,
+   152
+  ],
+  "mover": "grey bottle",
+  "obj": "the red can lying on top of the orange cone",
+  "qwen": "Remove the red can lying on top of the orange cone inside the red rectangle and show the top of the orange cone and the fence behind there.",
+  "words": "removed the red can lying on top of the orange cone on top of the cone",
+  "O": "The grey bottle falls past the right side of the cone onto the grass next to the black shoe; nothing is knocked off the cone, and the cone stays standing.",
+  "khit": 24
+ }
+}

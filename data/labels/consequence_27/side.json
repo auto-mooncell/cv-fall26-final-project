@@ -1,0 +1,110 @@
+{
+ "r49_P141rm": [
+  "remove",
+  "hit"
+ ],
+ "r49_P141null": [
+  "remove",
+  "null"
+ ],
+ "r49_P130rm": [
+  "remove",
+  "hit"
+ ],
+ "r49_P40null": [
+  "remove",
+  "null"
+ ],
+ "r49_IB2on": [
+  "insert",
+  "on"
+ ],
+ "r49_IM4on": [
+  "insert",
+  "on"
+ ],
+ "r49_MC0on": [
+  "insert",
+  "on"
+ ],
+ "r49_IB5off": [
+  "insert",
+  "off"
+ ],
+ "r49_MC2off": [
+  "insert",
+  "off"
+ ],
+ "r50_P141rm": [
+  "remove",
+  "hit"
+ ],
+ "r50_P141null": [
+  "remove",
+  "null"
+ ],
+ "r50_P130rm": [
+  "remove",
+  "hit"
+ ],
+ "r50_P40null": [
+  "remove",
+  "null"
+ ],
+ "r50_IB2on": [
+  "insert",
+  "on"
+ ],
+ "r50_IM4on": [
+  "insert",
+  "on"
+ ],
+ "r50_MC0on": [
+  "insert",
+  "on"
+ ],
+ "r50_IB5off": [
+  "insert",
+  "off"
+ ],
+ "r50_MC2off": [
+  "insert",
+  "off"
+ ],
+ "r50b_T3rm": [
+  "remove",
+  "hit"
+ ],
+ "r50b_D4rm": [
+  "remove",
+  "hit"
+ ],
+ "r50b_C6null": [
+  "remove",
+  "null"
+ ],
+ "r50b_T3null": [
+  "remove",
+  "null"
+ ],
+ "r50b_C6on": [
+  "insert",
+  "on"
+ ],
+ "r50b_T3on": [
+  "insert",
+  "on"
+ ],
+ "r50b_D4on": [
+  "insert",
+  "on"
+ ],
+ "r50b_C6off": [
+  "insert",
+  "off"
+ ],
+ "r50b_T3off": [
+  "insert",
+  "off"
+ ]
+}

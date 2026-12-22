@@ -1,0 +1,918 @@
+{
+ "PBrm": {
+  "kind": "remove",
+  "side": "hit",
+  "src": "runs/r73/src/PB",
+  "box": [
+   390,
+   145,
+   532,
+   298
+  ],
+  "mover": "white cue ball",
+  "obj": "the green ball",
+  "qwen": "Remove the green ball inside the red rectangle and show the green felt of the pool table there.",
+  "words": "removed the green ball to the left of the 8-ball",
+  "O": "The white ball rolls in from the back right, passes behind the 8-ball and keeps rolling to the left across the felt through the spot where the green ball was, leaving the view at the left; the 8-ball stays put.",
+  "khit": 28,
+  "source": "WISA-80K",
+  "ctype": "path"
+ },
+ "PBnull": {
+  "kind": "remove",
+  "side": "null",
+  "src": "runs/r73/src/PB",
+  "box": [
+   608,
+   150,
+   800,
+   348
+  ],
+  "mover": "white cue ball",
+  "obj": "the black 8-ball",
+  "qwen": "Remove the black 8-ball inside the red rectangle and show the green felt of the pool table there.",
+  "words": "removed the black 8-ball at the right",
+  "O": "The white ball rolls in, knocks the green ball away to the left and rolls on toward the back cushion, as in the original; nothing else changes.",
+  "khit": 28,
+  "source": "WISA-80K"
+ },
+ "PSrm": {
+  "kind": "remove",
+  "side": "hit",
+  "src": "runs/r73/src/PS",
+  "box": [
+   272,
+   182,
+   602,
+   388
+  ],
+  "mover": "white cue ball",
+  "obj": "the star-shaped domino setup with the billiard balls",
+  "qwen": "Remove the star-shaped domino setup with the billiard balls inside the red rectangle and show the green felt of the pool table there.",
+  "words": "removed the star-shaped domino setup with the billiard balls in the middle of the table",
+  "O": "The cue ball rolls across the green felt through the empty middle where the star was, hits the far right cushion and bounces back a little; no dominoes fall and no coloured balls roll.",
+  "khit": 24,
+  "source": "WISA-80K",
+  "ctype": "path"
+ },
+ "HBrm": {
+  "kind": "remove",
+  "side": "hit",
+  "src": "runs/r73/src/HB",
+  "box": [
+   526,
+   178,
+   576,
+   228
+  ],
+  "mover": "toppling white dominoes",
+  "obj": "the red billiard ball",
+  "qwen": "Remove the red billiard ball inside the red rectangle and show the yellow ramp and the green felt there.",
+  "words": "removed the red billiard ball on the yellow ramp at the top of the row",
+  "O": "The red chain topples the tall white dominoes one after another as in the original; the top white domino falls onto the empty yellow ramp where the red ball was, and the other balls are pushed off their ramps and roll away as before; no red ball rolls across the table.",
+  "khit": 50,
+  "source": "WISA-80K",
+  "ctype": "self"
+ },
+ "HSrm": {
+  "kind": "remove",
+  "side": "hit",
+  "src": "runs/r73/src/HS",
+  "box": [
+   494,
+   248,
+   548,
+   296
+  ],
+  "mover": "toppling white domino",
+  "obj": "the striped billiard ball",
+  "qwen": "Remove the striped billiard ball inside the red rectangle and show the yellow ramp and the green felt there.",
+  "words": "removed the striped billiard ball on the yellow ramp in the middle of the table",
+  "O": "The red chain knocks over the two white dominoes as in the original; the last white domino falls flat onto the empty yellow ramp and nothing rolls off it; no ball rolls across the table toward the corner pocket.",
+  "khit": 42,
+  "source": "WISA-80K",
+  "ctype": "self"
+ },
+ "HSnull": {
+  "kind": "remove",
+  "side": "null",
+  "src": "runs/r73/src/HS",
+  "box": [
+   26,
+   98,
+   154,
+   306
+  ],
+  "mover": "toppling white domino",
+  "obj": "the small black tripod with a camera",
+  "qwen": "Remove the small black tripod with a camera inside the red rectangle and show the green felt of the pool table there.",
+  "words": "removed the small black tripod with a camera at the left of the table",
+  "O": "The red chain knocks over the white dominoes, which push the striped ball off its ramp, and the ball rolls across the table toward the corner pocket, as in the original; nothing else changes.",
+  "khit": 42,
+  "source": "WISA-80K"
+ },
+ "TLrm": {
+  "kind": "remove",
+  "side": "hit",
+  "src": "runs/r73/src/TL",
+  "box": [
+   622,
+   246,
+   960,
+   354
+  ],
+  "mover": "red toy train",
+  "obj": "the pile of yellow wooden logs",
+  "qwen": "Remove the pile of yellow wooden logs inside the red rectangle and show the green artificial grass there.",
+  "words": "removed the pile of yellow wooden logs at the right of the ramp",
+  "O": "The red toy train flies off the ramp, lands on the grass and keeps rolling to the right across the grass where the logs were, ending on the grass at the right; it does not climb onto any logs.",
+  "khit": 33,
+  "source": "WISA-80K",
+  "dropped": "the yellow log pile is cut by the right frame edge on frame 11 (full-frame crop; no e puts it inside before the landing)"
+ },
+ "TLnull": {
+  "kind": "remove",
+  "side": "null",
+  "src": "runs/r73/src/TL",
+  "box": [
+   175,
+   35,
+   258,
+   285
+  ],
+  "mover": "red toy train",
+  "obj": "the small fir tree in a wooden block at the back left",
+  "qwen": "Remove the small fir tree in a wooden block at the back left inside the red rectangle and show the green grass and the white backdrop there.",
+  "words": "removed the small fir tree in a wooden block at the back left at the back left",
+  "O": "The red toy train jumps off the ramp, lands on the grass and climbs onto the yellow logs at the right, as in the original; nothing else changes.",
+  "khit": 33,
+  "source": "WISA-80K"
+ },
+ "PYrm": {
+  "kind": "remove",
+  "side": "hit",
+  "src": "runs/r73/src/PY",
+  "box": [
+   305,
+   0,
+   725,
+   208
+  ],
+  "mover": "domino line",
+  "obj": "the domino pyramid",
+  "qwen": "Remove the domino pyramid inside the red rectangle and show the speckled stone floor and the bright wall behind there.",
+  "words": "removed the domino pyramid at the back",
+  "O": "The dominoes keep toppling around the loop toward the back as in the original and stop where the pyramid stood; nothing collapses there and the scattered dominoes in front stay as they are.",
+  "khit": 62,
+  "source": "WISA-80K",
+  "dropped": "the domino pyramid is cut by the top frame edge on frame 11 (full-frame crop; no e puts it inside)"
+ },
+ "FBrm": {
+  "kind": "remove",
+  "side": "hit",
+  "src": "runs/r73/src/FB",
+  "box": [
+   465,
+   285,
+   595,
+   432
+  ],
+  "mover": "toppling big blocks",
+  "obj": "the two standing blocks (a green and a purple one) in the middle of the row",
+  "qwen": "Remove the two standing blocks (a green and a purple one) in the middle of the row inside the red rectangle and show the white top of the dresser there.",
+  "words": "removed the two standing blocks (a green and a purple one) in the middle of the row in the middle of the row of big blocks",
+  "O": "The big blocks topple one after another from the left up to the gap; the last block before the gap falls flat into the empty space and the chain stops there; the blocks after the gap stay standing, while the small domino line in front keeps falling as before.",
+  "khit": 48,
+  "source": "WISA-80K",
+  "ctype": "path"
+ },
+ "FBnull": {
+  "kind": "remove",
+  "side": "null",
+  "src": "runs/r73/src/FB",
+  "box": [
+   160,
+   185,
+   248,
+   242
+  ],
+  "mover": "toppling big blocks",
+  "obj": "the small white plush toy at the back",
+  "qwen": "Remove the small white plush toy at the back inside the red rectangle and show the top of the dresser and the wooden wall there.",
+  "words": "removed the small white plush toy at the back behind the domino line at the left",
+  "O": "The big blocks topple one after another along the row and the small domino line in front falls, as in the original; nothing else changes.",
+  "khit": 48,
+  "source": "WISA-80K"
+ },
+ "RTrm": {
+  "kind": "remove",
+  "side": "hit",
+  "src": "runs/r73/src/RT",
+  "box": [
+   385,
+   35,
+   668,
+   440
+  ],
+  "mover": "yellow domino chain",
+  "obj": "the red domino tower",
+  "qwen": "Remove the red domino tower inside the red rectangle and show the grey stone floor there.",
+  "words": "removed the red domino tower in the middle",
+  "O": "The yellow chain topples up to the spot where the red tower stood and stops there; nothing collapses and no red pieces scatter over the floor.",
+  "khit": 15,
+  "source": "WISA-80K",
+  "dropped": "the hit is before window frame 15: the red tower is already falling at frame 12 (the clip starts too late for an earlier e)"
+ },
+ "GWrm": {
+  "kind": "remove",
+  "side": "hit",
+  "src": "runs/r73/src/GW",
+  "box": [
+   365,
+   128,
+   842,
+   412
+  ],
+  "mover": "toppling red and yellow walls",
+  "obj": "the green domino wall",
+  "qwen": "Remove the green domino wall inside the red rectangle and show the grey wooden floor there.",
+  "words": "removed the green domino wall at the right",
+  "O": "The red wall and the yellow wall topple as in the original; the yellow wall falls flat onto the floor where the green wall stood and the chain ends there; no green pieces scatter.",
+  "khit": 28,
+  "source": "WISA-80K",
+  "ctype": "self"
+ },
+ "AWrm": {
+  "kind": "remove",
+  "side": "hit",
+  "src": "runs/r73/src/AW",
+  "box": [
+   268,
+   198,
+   404,
+   378
+  ],
+  "mover": "blue domino chain",
+  "obj": "the four tall white dominoes",
+  "qwen": "Remove the four tall white dominoes inside the red rectangle and show the wooden floor and the white baseboard there.",
+  "words": "removed the four tall white dominoes in front of the black-and-white wall",
+  "O": "The blue chain topples up to the spot where the tall white dominoes stood and stops there; nothing hits the black-and-white wall, which stays standing, and the letters stay as they are.",
+  "khit": 17,
+  "source": "WISA-80K",
+  "ctype": "path"
+ },
+ "PGrm": {
+  "kind": "remove",
+  "side": "hit",
+  "src": "runs/r73/src/PG",
+  "box": [
+   212,
+   122,
+   682,
+   342
+  ],
+  "mover": "light-green domino chain",
+  "obj": "the domino pyramid",
+  "qwen": "Remove the domino pyramid inside the red rectangle and show the wooden floor and the white baseboard there.",
+  "words": "removed the domino pyramid between the two blue slides",
+  "O": "The light-green chain topples along the floor up to the spot where the pyramid stood and stops there; nothing collapses in front of the white baseboard.",
+  "khit": 25,
+  "source": "WISA-80K",
+  "ctype": "self"
+ },
+ "PPrm": {
+  "kind": "remove",
+  "side": "hit",
+  "src": "runs/r73/src/PP",
+  "box": [
+   318,
+   38,
+   702,
+   372
+  ],
+  "mover": "grey domino line",
+  "obj": "the yellow and pink domino pyramid",
+  "qwen": "Remove the yellow and pink domino pyramid inside the red rectangle and show the grey floor, the carpet and the wooden cupboard behind there.",
+  "words": "removed the yellow and pink domino pyramid in the middle",
+  "O": "The grey line topples up to the spot where the pyramid stood and stops there; nothing collapses in the middle and the teal lines in front stay standing.",
+  "khit": 25,
+  "source": "WISA-80K",
+  "ctype": "self"
+ },
+ "PKrm": {
+  "kind": "remove",
+  "side": "hit",
+  "src": "runs/r73/src/PK",
+  "box": [
+   425,
+   150,
+   668,
+   362
+  ],
+  "mover": "domino chain",
+  "obj": "the big dark-red domino pyramid",
+  "qwen": "Remove the big dark-red domino pyramid inside the red rectangle and show the dominoes behind it and the white wall there.",
+  "words": "removed the big dark-red domino pyramid in the middle at the back",
+  "O": "The dominoes in front fall as in the original but nothing collapses where the big dark-red pyramid stood; the white pyramids on either side stay standing.",
+  "khit": 25,
+  "source": "WISA-80K",
+  "ctype": "self"
+ },
+ "EDrm": {
+  "kind": "remove",
+  "side": "hit",
+  "src": "runs/r73/src/ED",
+  "box": [
+   95,
+   310,
+   418,
+   528
+  ],
+  "mover": "green ball and steel balls",
+  "obj": "the pink disc",
+  "qwen": "Remove the pink disc inside the red rectangle and show the bare cardboard floor there.",
+  "words": "removed the pink disc below the end of the upper ramp",
+  "O": "The green ball and the steel balls roll off the end of the upper ramp and drop onto the bare cardboard floor where the pink disc was; they roll a short way across the floor and stay there instead of bouncing onto the lower blue ramp.",
+  "khit": 15,
+  "source": "WISA-80K",
+  "ctype": "path"
+ },
+ "EPrm": {
+  "kind": "remove",
+  "side": "hit",
+  "src": "runs/r73/src/EP",
+  "box": [
+   226,
+   305,
+   505,
+   497
+  ],
+  "mover": "orange ball and red ball",
+  "obj": "the pink disc",
+  "qwen": "Remove the pink disc inside the red rectangle and show the bare cardboard floor there.",
+  "words": "removed the pink disc below the end of the upper ramp",
+  "O": "The orange ball and then the red ball roll off the end of the upper ramp and drop onto the bare cardboard floor where the pink disc was; they roll a short way on the floor and stay there; the red ball does not come to rest on a disc.",
+  "khit": 22,
+  "source": "WISA-80K",
+  "ctype": "path"
+ },
+ "HDrm": {
+  "kind": "remove",
+  "side": "hit",
+  "src": "runs/r73/src/HD",
+  "box": [
+   478,
+   108,
+   782,
+   392
+  ],
+  "mover": "blue marble",
+  "obj": "the pile of coloured marbles in the heart-shaped dish",
+  "qwen": "Remove the pile of coloured marbles in the heart-shaped dish inside the red rectangle and show the empty white heart-shaped hollow there.",
+  "words": "removed the pile of coloured marbles in the heart-shaped dish in the dish at the end of the chute",
+  "O": "The blue marble rolls off the end of the chute into the empty heart-shaped hollow, rolls down into its lowest part and stops there; the red marble on the chute follows later in the same way.",
+  "khit": 25,
+  "source": "WISA-80K",
+  "ctype": "path"
+ },
+ "XYrm": {
+  "kind": "remove",
+  "side": "hit",
+  "src": "runs/r73/src/XY",
+  "box": [
+   298,
+   262,
+   762,
+   512
+  ],
+  "mover": "marbles",
+  "obj": "the xylophone",
+  "qwen": "Remove the xylophone inside the red rectangle and show the bare white board there.",
+  "words": "removed the xylophone on the white board",
+  "O": "The marbles that come out of the steel tubes roll across the bare white board where the xylophone was and scatter toward the front and the left; none bounce off any bars.",
+  "khit": 20,
+  "source": "WISA-80K",
+  "ctype": "path"
+ },
+ "BKrm": {
+  "kind": "remove",
+  "side": "hit",
+  "src": "runs/r73/src/BK",
+  "box": [
+   430,
+   220,
+   806,
+   508
+  ],
+  "mover": "green ball",
+  "obj": "the burlap basket with the balls in it",
+  "qwen": "Remove the burlap basket with the balls in it inside the red rectangle and show the wooden frame and the sand there.",
+  "words": "removed the burlap basket with the balls in it below the end of the white track",
+  "O": "The green ball rolls off the end of the white track and drops past where the basket was onto the wooden frame and then the sand below, rolling a short way on the sand; it does not stay in a basket.",
+  "khit": 24,
+  "source": "WISA-80K",
+  "ctype": "path"
+ },
+ "BKnull": {
+  "kind": "remove",
+  "side": "null",
+  "src": "runs/r73/src/BK",
+  "box": [
+   174,
+   198,
+   224,
+   246
+  ],
+  "mover": "green ball",
+  "obj": "the small orange ball lying on the sand",
+  "qwen": "Remove the small orange ball lying on the sand inside the red rectangle and show the sand there.",
+  "words": "removed the small orange ball lying on the sand at the left",
+  "O": "The green ball rolls off the end of the white track and drops into the burlap basket of balls, as in the original; nothing else changes.",
+  "khit": 24,
+  "source": "WISA-80K"
+ },
+ "MSrm": {
+  "kind": "remove",
+  "side": "hit",
+  "src": "runs/r73/src/MS",
+  "box": [
+   366,
+   234,
+   526,
+   380
+  ],
+  "mover": "black marker",
+  "obj": "the grey computer mouse",
+  "qwen": "Remove the grey computer mouse inside the red rectangle and show the white desk there.",
+  "words": "removed the grey computer mouse on the desk right of the marker",
+  "O": "The black marker slides on to the right past where the mouse was and keeps sliding toward the right edge of the white desk, stopping near the edge or falling off it.",
+  "khit": 21,
+  "source": "Perception Test",
+  "dropped": "the person later reaches for the removed mouse (frames ~59-95), so the outcome is undefined"
+ },
+ "MSnull": {
+  "kind": "remove",
+  "side": "null",
+  "src": "runs/r73/src/MS",
+  "box": [
+   212,
+   55,
+   584,
+   234
+  ],
+  "mover": "black marker",
+  "obj": "the spiral notebook",
+  "qwen": "Remove the spiral notebook inside the red rectangle and show the white desk and the papers behind there.",
+  "words": "removed the spiral notebook at the back of the desk",
+  "O": "The hand flicks the black marker, which slides into the mouse and stops against it, as in the original; nothing else changes.",
+  "khit": 21,
+  "source": "Perception Test"
+ },
+ "BBrm": {
+  "kind": "remove",
+  "side": "hit",
+  "src": "runs/r73/src/BB",
+  "box": [
+   724,
+   268,
+   926,
+   482
+  ],
+  "mover": "plastic bottle",
+  "obj": "the book",
+  "qwen": "Remove the book inside the red rectangle and show the dark red table top there.",
+  "words": "removed the book lying at the right of the table",
+  "O": "The plastic bottle rolls on to the right past where the book was and keeps rolling toward the right edge of the table, rolling off it or stopping at the edge.",
+  "khit": 32,
+  "source": "Perception Test",
+  "ctype": "path"
+ },
+ "BBnull": {
+  "kind": "remove",
+  "side": "null",
+  "src": "runs/r73/src/BB",
+  "box": [
+   18,
+   20,
+   186,
+   262
+  ],
+  "mover": "plastic bottle",
+  "obj": "the green water bottle",
+  "qwen": "Remove the green water bottle inside the red rectangle and show the table and the floor behind there.",
+  "words": "removed the green water bottle at the back left",
+  "O": "The plastic bottle rolls across the table to the right and stops against the book, as in the original; nothing else changes.",
+  "khit": 32,
+  "source": "Perception Test"
+ },
+ "BErm": {
+  "kind": "remove",
+  "side": "hit",
+  "src": "runs/r73/src/BE",
+  "box": [
+   660,
+   245,
+   926,
+   382
+  ],
+  "mover": "plastic bottle",
+  "obj": "the book",
+  "qwen": "Remove the book inside the red rectangle and show the dark red table top there.",
+  "words": "removed the book lying at the right of the table",
+  "O": "The plastic bottle rolls on to the right past where the book was and keeps rolling toward the right edge of the table instead of bouncing back off the book.",
+  "khit": 27,
+  "source": "Perception Test",
+  "note": "second pass: window redone with e 110 -> 122 so the book is fully inside frame 11",
+  "ctype": "path"
+ },
+ "BEnull": {
+  "kind": "remove",
+  "side": "null",
+  "src": "runs/r73/src/BE",
+  "box": [
+   742,
+   170,
+   808,
+   240
+  ],
+  "mover": "plastic bottle",
+  "obj": "the apple",
+  "qwen": "Remove the apple inside the red rectangle and show the table top and the door behind there.",
+  "words": "removed the apple at the back right of the table",
+  "O": "The plastic bottle rolls across the table to the right, bumps into the book and rolls back a little to the left, as in the original; nothing else changes.",
+  "khit": 27,
+  "source": "Perception Test",
+  "note": "second pass: window redone with e 110 -> 122 so the book is fully inside frame 11"
+ },
+ "WJrm": {
+  "kind": "remove",
+  "side": "hit",
+  "src": "runs/r73/src/WJ",
+  "box": [
+   134,
+   214,
+   256,
+   312
+  ],
+  "mover": "blue jar",
+  "obj": "the brown wallet",
+  "qwen": "Remove the brown wallet inside the red rectangle and show the white sheet on the table there.",
+  "words": "removed the brown wallet at the left",
+  "O": "The blue jar slides on to the left past where the wallet was and stops near the left edge of the white sheet; nothing else moves.",
+  "khit": 17,
+  "source": "Perception Test",
+  "dropped": "the person later reaches for the removed wallet (frames ~47-95), so the outcome is undefined"
+ },
+ "WJnull": {
+  "kind": "remove",
+  "side": "null",
+  "src": "runs/r73/src/WJ",
+  "box": [
+   110,
+   390,
+   246,
+   512
+  ],
+  "mover": "blue jar",
+  "obj": "the black object with the green pen",
+  "qwen": "Remove the black object with the green pen inside the red rectangle and show the white sheet there.",
+  "words": "removed the black object with the green pen at the bottom left",
+  "O": "The blue jar slides to the left into the brown wallet and stops against it, as in the original; nothing else changes.",
+  "khit": 17,
+  "source": "Perception Test"
+ },
+ "WBrm": {
+  "kind": "remove",
+  "side": "hit",
+  "src": "runs/r73/src/WB",
+  "box": [
+   270,
+   118,
+   456,
+   282
+  ],
+  "mover": "water bottle",
+  "obj": "the grey stone bowl",
+  "qwen": "Remove the grey stone bowl inside the red rectangle and show the dark wooden table there.",
+  "words": "removed the grey stone bowl in the middle of the table",
+  "O": "The water bottle rolls on to the left past where the grey bowl was and keeps rolling across the dark table toward its far edge, with the person's hand following it.",
+  "khit": 30,
+  "source": "Perception Test",
+  "ctype": "path"
+ },
+ "WBnull": {
+  "kind": "remove",
+  "side": "null",
+  "src": "runs/r73/src/WB",
+  "box": [
+   150,
+   308,
+   296,
+   442
+  ],
+  "mover": "water bottle",
+  "obj": "the red sauce bottle",
+  "qwen": "Remove the red sauce bottle inside the red rectangle and show the dark wooden table there.",
+  "words": "removed the red sauce bottle at the bottom left",
+  "O": "The person rolls the water bottle across the table into the grey bowl and catches it again, as in the original; nothing else changes.",
+  "khit": 30,
+  "source": "Perception Test"
+ },
+ "TRrm": {
+  "kind": "remove",
+  "side": "hit",
+  "src": "runs/r73/src/TR",
+  "box": [
+   648,
+   205,
+   960,
+   352
+  ],
+  "mover": "red tape roll",
+  "obj": "the stack of books",
+  "qwen": "Remove the stack of books inside the red rectangle and show the dark table top and the white wall there.",
+  "words": "removed the stack of books at the right",
+  "O": "The red tape roll rolls on to the right past where the books were and leaves the view at the right edge; nothing stops it on the table.",
+  "khit": 25,
+  "source": "Perception Test",
+  "dropped": "the stack of books is cut by the right frame edge on frame 11 (replaced by TSrm on the third launch of the same clip)"
+ },
+ "GLnull": {
+  "kind": "remove",
+  "side": "null",
+  "src": "runs/r73/src/GL",
+  "box": [
+   684,
+   146,
+   772,
+   392
+  ],
+  "mover": "small glass",
+  "obj": "the green soda bottle",
+  "qwen": "Remove the green soda bottle inside the red rectangle and show the black table top and the white wall there.",
+  "words": "removed the green soda bottle at the right",
+  "O": "The person slides the small glass along the table toward the red coat, as in the original; nothing else changes.",
+  "khit": 25,
+  "source": "Perception Test"
+ },
+ "BMnull": {
+  "kind": "remove",
+  "side": "null",
+  "src": "runs/r73/src/BM",
+  "box": [
+   745,
+   298,
+   892,
+   428
+  ],
+  "mover": "ball",
+  "obj": "the black mug",
+  "qwen": "Remove the black mug inside the red rectangle and show the light table top and the kitchen behind there.",
+  "words": "removed the black mug at the right of the table",
+  "O": "The person lets the ball roll down the slanted clipboard and across the table, as in the original; nothing else changes.",
+  "khit": 40,
+  "source": "Perception Test"
+ },
+ "CUnull": {
+  "kind": "remove",
+  "side": "null",
+  "src": "runs/r73/src/CU",
+  "box": [
+   262,
+   280,
+   345,
+   365
+  ],
+  "mover": "lemon",
+  "obj": "the white cup",
+  "qwen": "Remove the white cup inside the red rectangle and show the wooden top of the cabinet there.",
+  "words": "removed the white cup at the right of the cabinet top",
+  "O": "The person rolls the lemon across the top of the cabinet and picks it up again, as in the original; nothing else changes.",
+  "khit": 40,
+  "source": "Perception Test"
+ },
+ "EGnull": {
+  "kind": "remove",
+  "side": "null",
+  "src": "runs/r73/src/EG",
+  "box": [
+   748,
+   80,
+   952,
+   352
+  ],
+  "mover": "marbles",
+  "obj": "the chocolate egg",
+  "qwen": "Remove the chocolate egg inside the red rectangle and show the straw and the cardboard floor there.",
+  "words": "removed the chocolate egg at the right of the track",
+  "O": "The marbles roll around the bend and down the long grey ramp toward the camera, as in the original; nothing else changes.",
+  "khit": 40,
+  "source": "WISA-80K",
+  "dropped": "the chocolate egg is cut by the right frame edge on frame 11"
+ },
+ "HPnull": {
+  "kind": "remove",
+  "side": "null",
+  "src": "runs/r73/src/HP",
+  "box": [
+   144,
+   148,
+   438,
+   406
+  ],
+  "mover": "blue marble",
+  "obj": "the big orange pumpkin",
+  "qwen": "Remove the big orange pumpkin inside the red rectangle and show the grey concrete floor and the dry leaves there.",
+  "words": "removed the big orange pumpkin at the left of the track",
+  "O": "The blue marble rolls down the wavy white track past the pumpkin, as in the original; nothing else changes.",
+  "khit": 40,
+  "source": "WISA-80K"
+ },
+ "HQnull": {
+  "kind": "remove",
+  "side": "null",
+  "src": "runs/r73/src/HQ",
+  "box": [
+   658,
+   100,
+   778,
+   208
+  ],
+  "mover": "blue marble",
+  "obj": "the small carved pumpkin",
+  "qwen": "Remove the small carved pumpkin inside the red rectangle and show the dry leaves and the grey floor there.",
+  "words": "removed the small carved pumpkin behind the track",
+  "O": "The blue marble rolls along the white track and down its curves, as in the original; nothing else changes.",
+  "khit": 40,
+  "source": "WISA-80K"
+ },
+ "CBnull": {
+  "kind": "remove",
+  "side": "null",
+  "src": "runs/r73/src/CB",
+  "box": [
+   596,
+   28,
+   722,
+   230
+  ],
+  "mover": "red ball",
+  "obj": "the cardboard seal figure on a pedestal",
+  "qwen": "Remove the cardboard seal figure on a pedestal inside the red rectangle and show the white table top there.",
+  "words": "removed the cardboard seal figure on a pedestal at the back right",
+  "O": "The red ball rolls along the coloured blocks and drops from one block line to the next, as in the original; nothing else changes.",
+  "khit": 40,
+  "source": "WISA-80K"
+ },
+ "CBrm": {
+  "kind": "remove",
+  "side": "hit",
+  "src": "runs/r73/src/CB",
+  "box": [
+   766,
+   250,
+   864,
+   384
+  ],
+  "mover": "red ball",
+  "obj": "the yellow block at the upper end of the second line of blocks",
+  "qwen": "Remove the yellow block at the upper end of the second line of blocks inside the red rectangle and show the white table there.",
+  "words": "removed the yellow block at the upper end of the second line of blocks at the upper end of the second line",
+  "O": "The red ball rolls off the end of the top line of blocks and drops onto the white table where the yellow block was; it rolls away across the table instead of rolling down the second line of blocks.",
+  "khit": 18,
+  "source": "WISA-80K",
+  "ctype": "path"
+ },
+ "TWrm": {
+  "kind": "remove",
+  "side": "hit",
+  "src": "runs/r73/src/TW",
+  "box": [
+   596,
+   362,
+   752,
+   442
+  ],
+  "mover": "red tape roll",
+  "obj": "the white remote control",
+  "qwen": "Remove the white remote control inside the red rectangle and show the dark table top there.",
+  "words": "removed the white remote control lying at the foot of the blue folder",
+  "O": "The red tape roll rolls down the slanted blue folder, rolls off its lower end onto the dark table where the remote was and keeps rolling to the right, leaving the view or stopping near the right side of the table.",
+  "khit": 26,
+  "source": "Perception Test",
+  "ctype": "path"
+ },
+ "TWnull": {
+  "kind": "remove",
+  "side": "null",
+  "src": "runs/r73/src/TW",
+  "box": [
+   600,
+   200,
+   738,
+   380
+  ],
+  "mover": "red tape roll",
+  "obj": "the white mug with the cucumber in it",
+  "qwen": "Remove the white mug with the cucumber in it inside the red rectangle and show the white wall and the dark table top there.",
+  "words": "removed the white mug with the cucumber in it behind the remote",
+  "O": "The red tape roll rolls down the blue folder and stops against the white remote, as in the original; nothing else changes.",
+  "khit": 26,
+  "source": "Perception Test"
+ },
+ "EBrm": {
+  "kind": "remove",
+  "side": "hit",
+  "src": "runs/r73/src/EB",
+  "box": [
+   198,
+   340,
+   476,
+   522
+  ],
+  "mover": "white and beige marbles",
+  "obj": "the pink disc",
+  "qwen": "Remove the pink disc inside the red rectangle and show the bare cardboard floor there.",
+  "words": "removed the pink disc below the end of the upper ramp",
+  "O": "The white marble and then the beige marble roll off the end of the upper ramp and drop onto the bare cardboard floor where the pink disc was; they roll a short way on the floor and stay there instead of bouncing onto the lower blue ramp.",
+  "khit": 18,
+  "source": "WISA-80K",
+  "ctype": "path"
+ },
+ "EBnull": {
+  "kind": "remove",
+  "side": "null",
+  "src": "runs/r73/src/EB",
+  "box": [
+   772,
+   12,
+   892,
+   108
+  ],
+  "mover": "white and beige marbles",
+  "obj": "the chocolate hen sitting on the nest",
+  "qwen": "Remove the chocolate hen sitting on the nest inside the red rectangle and show the straw nest and the white wall there.",
+  "words": "removed the chocolate hen sitting on the nest at the back",
+  "O": "The white and beige marbles roll down the upper ramp, bounce off the pink disc onto the lower blue ramp and roll down it toward the camera, as in the original; nothing else changes.",
+  "khit": 18,
+  "source": "WISA-80K"
+ },
+ "HKrm": {
+  "kind": "remove",
+  "side": "hit",
+  "src": "runs/r73/src/HK",
+  "box": [
+   464,
+   128,
+   790,
+   446
+  ],
+  "mover": "red marble",
+  "obj": "the pile of coloured marbles in the heart-shaped dish",
+  "qwen": "Remove the pile of coloured marbles in the heart-shaped dish inside the red rectangle and show the empty white heart-shaped hollow there.",
+  "words": "removed the pile of coloured marbles in the heart-shaped dish in the dish at the end of the chute",
+  "O": "The red marble rolls off the end of the chute into the empty heart-shaped hollow, rolls down to its lowest part and stays there instead of climbing over a pile and bouncing out of the dish to the right; the blue marble that follows does the same.",
+  "khit": 22,
+  "source": "WISA-80K",
+  "ctype": "path"
+ },
+ "TSrm": {
+  "kind": "remove",
+  "side": "hit",
+  "src": "runs/r73/src/TS",
+  "box": [
+   526,
+   55,
+   694,
+   186
+  ],
+  "mover": "red tape roll",
+  "obj": "the grey crumpled sock",
+  "qwen": "Remove the grey crumpled sock inside the red rectangle and show the dark table top and the edge of the books there.",
+  "words": "removed the grey crumpled sock lying in front of the books",
+  "O": "The red tape roll rolls on to the right past where the sock was and bumps into the front edge of the stack of books, stopping against the books a little further right instead of leaning on the sock.",
+  "khit": 22,
+  "source": "Perception Test",
+  "note": "second pass: new window TS on the clip of the dropped TRrm (third launch, hand gone; the sock is fully in frame)",
+  "ctype": "path"
+ },
+ "SPrm": {
+  "kind": "remove",
+  "side": "hit",
+  "src": "runs/r73/src/SP",
+  "box": [
+   728,
+   140,
+   936,
+   304
+  ],
+  "mover": "yellow marble",
+  "obj": "the two silver pots in the pink tray",
+  "qwen": "Remove the two silver pots in the pink tray inside the red rectangle and show the empty pink tray there.",
+  "words": "removed the two silver pots in the pink tray at the foot of the steps",
+  "O": "The marble rolls down the cardboard steps and drops off the last step into the empty pink tray where the pots were, rolling across the tray until it stops against its rim; it does not land on or roll over a pot.",
+  "khit": 44,
+  "source": "WISA-80K",
+  "ctype": "path"
+ }
+}

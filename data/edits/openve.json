@@ -1,0 +1,422 @@
+{
+ "0246_local_add": {
+  "cat": "local_add",
+  "prompt": "Overlay an animated seagull flying in the sky near the top left quadrant. The bird should be tracked relative to the background sky, smoothly flapping its wings and gliding across the frame. All other parts of the video must remain unchanged.",
+  "video": "OpenVE-Bench/videos/0246_local_add_Overlay_an_animated.mp4",
+  "fps": 24.0
+ },
+ "0249_local_add": {
+  "cat": "local_add",
+  "prompt": "Overlay an animated blue water bowl on the floor in front of the dog, slightly to the left. The bowl should be tracked to the floor surface as the camera moves. The water inside should have gentle ripples and reflections that respond to the lighting changes. All other parts of the video must remain unchanged.",
+  "video": "OpenVE-Bench/videos/0249_local_add_Overlay_an_animated.mp4",
+  "fps": 23.98
+ },
+ "0255_local_add": {
+  "cat": "local_add",
+  "prompt": "Overlay an animated dragonfly hovering just above the water surface near the top-right quadrant. The dragonfly's wings should flutter rapidly with subtle iridescence. It should be tracked relative to the water surface and background foliage, with its shadow and reflection dynamically adapting to the light and ripples. All other parts of the video must remain unchanged.",
+  "video": "OpenVE-Bench/videos/0255_local_add_Overlay_an_animated.mp4",
+  "fps": 23.98
+ },
+ "0256_local_add": {
+  "cat": "local_add",
+  "prompt": "Overlay an animated wooden hiking stick held in the right hand of the person walking. The stick must be perfectly tracked to the hand's movements, moving naturally as the person walks. Its shadow on the grass should dynamically adapt to the changing light and the stick's motion. All other parts of the video must remain unchanged.",
+  "video": "OpenVE-Bench/videos/0256_local_add_Overlay_an_animated.mp4",
+  "fps": 24.0
+ },
+ "0257_local_add": {
+  "cat": "local_add",
+  "prompt": "Overlay an animated pair of black-framed sunglasses on the dashboard near the windshield on the passenger side. The sunglasses must be tracked to the dashboard as the camera moves, with reflections dynamically adapting to the changing light. All other parts of the video must remain unchanged.",
+  "video": "OpenVE-Bench/videos/0257_local_add_Overlay_an_animated.mp4",
+  "fps": 29.97
+ },
+ "0263_local_add": {
+  "cat": "local_add",
+  "prompt": "Overlay an animated bicycle leaning against the yellow concrete pillar on the left side of the rooftop parking area. The bicycle must be perfectly tracked to the pillar and ground as the camera moves. It should remain stationary relative to the pillar, with reflections and shadows dynamically adapting to the changing light. All other parts of the video must remain unchanged.",
+  "video": "OpenVE-Bench/videos/0263_local_add_Overlay_an_animated.mp4",
+  "fps": 29.97
+ },
+ "0266_local_add": {
+  "cat": "local_add",
+  "prompt": "Overlay an animated black metal music stand to the right side of the seated man holding the guitar. The stand should remain fixed relative to the man as the camera moves, with subtle reflections and shadows adapting to the lighting changes. All other parts of the video must remain unchanged.",
+  "video": "OpenVE-Bench/videos/0266_local_add_Overlay_an_animated.mp4",
+  "fps": 23.98
+ },
+ "0289_local_add": {
+  "cat": "local_add",
+  "prompt": "Overlay an animated flock of birds flying in a V formation across the sky above the city. The birds should flap their wings naturally and move smoothly from left to right. They must be tracked relative to the sky background as the camera moves, with lighting consistent with the scene. All other parts of the video must remain unchanged.",
+  "video": "OpenVE-Bench/videos/0289_local_add_Overlay_an_animated.mp4",
+  "fps": 29.97
+ },
+ "0292_local_add": {
+  "cat": "local_add",
+  "prompt": "Add an animated wall clock to the plain wall to the left of the person. The clock must be tracked to the wall. The clock's hands must move correctly over time, with the second hand visibly ticking. All other parts of the video must remain unchanged.",
+  "video": "OpenVE-Bench/videos/0292_local_add_Add_an_animated_wall.mp4",
+  "fps": 23.98
+ },
+ "0306_local_add": {
+  "cat": "local_add",
+  "prompt": "Overlay an animated skateboard on the ground near the water bottle. The skateboard must be perfectly tracked to the asphalt surface as the camera moves. It should remain stationary relative to the ground, while its shadows dynamically adapt to the changing sunlight. All other parts of the video must remain unchanged.",
+  "video": "OpenVE-Bench/videos/0306_local_add_Overlay_an_animated.mp4",
+  "fps": 25.0
+ },
+ "0187_local_remove": {
+  "cat": "local_remove",
+  "prompt": "Remove the man with short, dark hair, wearing a light gray t-shirt with a subtle pattern, holding a small round glass in his right hand (left hand slightly raised), with a relaxed posture (shoulders leaning forward), closed eyes (expression of concentration and enjoyment, savoring the beverage), mouth open slightly (taking a sip), and visible facial features (nose, lips) from the entire video sequence. The background must be reconstructed with temporal consistency, and all other video content must remain unchanged.",
+  "video": "OpenVE-Bench/videos/0187_local_remove_Remove_the_man_with.mp4",
+  "fps": 29.97
+ },
+ "0194_local_remove": {
+  "cat": "local_remove",
+  "prompt": "Completely remove the person dressed in a dark outfit with a light-colored hat, engaged in rhythmic, repetitive motion (walking forward with a steady, deliberate pace, hunched posture, bent elbows, synchronized lower body movement, and purposeful demeanor) from the entire video. The background must be reconstructed with temporal consistency, and all other video content must remain unchanged.",
+  "video": "OpenVE-Bench/videos/0194_local_remove_Completely_remove_th.mp4",
+  "fps": 30.0
+ },
+ "0206_local_remove": {
+  "cat": "local_remove",
+  "prompt": "Remove the young woman with long, dark hair, glasses, and a white long-sleeved top from the entire video sequence. The background must be reconstructed with temporal consistency, and all other video content must remain unchanged.",
+  "video": "OpenVE-Bench/videos/0206_local_remove_Remove_the_young_wom.mp4",
+  "fps": 29.97
+ },
+ "0213_local_remove": {
+  "cat": "local_remove",
+  "prompt": "Remove the young man with short, dark hair and glasses from the entire video sequence. He is wearing a black shirt under a plaid shirt with red, white, and blue patterns. His sequence of movements includes speaking/presenting with a slightly open mouth and focused eyes, shifting to a smile with teeth and a friendly demeanor, closing his eyes momentarily, and raising his right hand to make a thumbs-up gesture. The background must be reconstructed with temporal consistency, and all other video content must remain unchanged.",
+  "video": "OpenVE-Bench/videos/0213_local_remove_Remove_the_young_man.mp4",
+  "fps": 29.97
+ },
+ "0215_local_remove": {
+  "cat": "local_remove",
+  "prompt": "Completely remove the man with short, neatly combed hair and glasses from the entire video sequence. The background must be reconstructed with temporal consistency, and all other video content must remain unchanged.",
+  "video": "OpenVE-Bench/videos/0215_local_remove_Completely_remove_th.mp4",
+  "fps": 23.98
+ },
+ "0216_local_remove": {
+  "cat": "local_remove",
+  "prompt": "Remove the woman with short, neatly styled blonde hair wearing a deep blue blazer over a textured, light blue sweater, with her concerned expression (closed eyes, pursed lips), subtle head movements (tilted to upright), and upright posture (slight lean) from the entire video sequence. The background must be reconstructed with temporal consistency, and all other video content must remain unchanged.",
+  "video": "OpenVE-Bench/videos/0216_local_remove_Remove_the_woman_wit.mp4",
+  "fps": 23.98
+ },
+ "0221_local_remove": {
+  "cat": "local_remove",
+  "prompt": "Completely remove the person with long, flowing brown hair tied back in a ponytail from the entire video sequence. The background must be reconstructed with temporal consistency, and all other video content must remain unchanged.",
+  "video": "OpenVE-Bench/videos/0221_local_remove_Completely_remove_th.mp4",
+  "fps": 25.0
+ },
+ "0225_local_remove": {
+  "cat": "local_remove",
+  "prompt": "Remove the lush, green potted plant with dense foliage, vibrant and healthy broad glossy leaves, and robust, full form from the entire video sequence. The background must be reconstructed with temporal consistency, and all other video content must remain unchanged.",
+  "video": "OpenVE-Bench/videos/0225_local_remove_Remove_the_lush_gre.mp4",
+  "fps": 25.0
+ },
+ "0226_local_remove": {
+  "cat": "local_remove",
+  "prompt": "Remove the sleek, dark gray car with compact, aerodynamic design from the entire video sequence. The background must be reconstructed with temporal consistency, and all other video content must remain unchanged.",
+  "video": "OpenVE-Bench/videos/0226_local_remove_Remove_the_sleek_da.mp4",
+  "fps": 29.97
+ },
+ "0228_local_remove": {
+  "cat": "local_remove",
+  "prompt": "Remove the woman with shoulder-length blonde hair wearing a black blazer over a black top from the entire video sequence. Ensure temporal consistent background inpainting, and leave all other video content unchanged.",
+  "video": "OpenVE-Bench/videos/0228_local_remove_Remove_the_woman_wit.mp4",
+  "fps": 23.98
+ },
+ "0081_local_change": {
+  "cat": "local_change",
+  "prompt": "Replace the man's black chef's jacket with a formal white double-breasted chef's jacket, maintaining the same position and pose within the scene.",
+  "video": "OpenVE-Bench/videos/0081_local_change_Replace_the_mans_bl.mp4",
+  "fps": 25.0
+ },
+ "0082_local_change": {
+  "cat": "local_change",
+  "prompt": "Replace the green grass with wildflower meadow grass containing colorful daisies, poppies, and bluebells, ensuring it maintains the same position and pose within the video scene.",
+  "video": "OpenVE-Bench/videos/0082_local_change_Replace_the_green_gr.mp4",
+  "fps": 30.0
+ },
+ "0085_local_change": {
+  "cat": "local_change",
+  "prompt": "Replace the man's casual shirt with a dark navy blue business suit, white shirt, and black tie, maintaining the same pose and position within the scene.",
+  "video": "OpenVE-Bench/videos/0085_local_change_Replace_the_mans_ca.mp4",
+  "fps": 25.0
+ },
+ "0101_local_change": {
+  "cat": "local_change",
+  "prompt": "Add a neatly trimmed dark beard to the man, ensuring he maintains the same position and pose within the scene.",
+  "video": "OpenVE-Bench/videos/0101_local_change_Add_a_neatly_trimmed.mp4",
+  "fps": 25.0
+ },
+ "0108_local_change": {
+  "cat": "local_change",
+  "prompt": "Change the man’s hair color to platinum blonde, ensuring he maintains the same position and pose within the video scene.",
+  "video": "OpenVE-Bench/videos/0108_local_change_Change_the_mans_hai.mp4",
+  "fps": 23.98
+ },
+ "0110_local_change": {
+  "cat": "local_change",
+  "prompt": "Add a classic black fedora hat to the woman's head, ensuring she maintains the same pose and position within the scene.",
+  "video": "OpenVE-Bench/videos/0110_local_change_Add_a_classic_black.mp4",
+  "fps": 25.0
+ },
+ "0111_local_change": {
+  "cat": "local_change",
+  "prompt": "Replace the green muscle car with a sleek metallic red muscle car, ensuring it maintains the same position and pose within the video scene.",
+  "video": "OpenVE-Bench/videos/0111_local_change_Replace_the_green_mu.mp4",
+  "fps": 23.98
+ },
+ "0113_local_change": {
+  "cat": "local_change",
+  "prompt": "Add a classic brown fedora hat to the man, ensuring he maintains the same position and pose within the video scene.",
+  "video": "OpenVE-Bench/videos/0113_local_change_Add_a_classic_brown.mp4",
+  "fps": 23.98
+ },
+ "0115_local_change": {
+  "cat": "local_change",
+  "prompt": "Replace the woman with a graceful elderly woman with silver hair and gentle wrinkles, ensuring she maintains the same position and pose within the scene.",
+  "video": "OpenVE-Bench/videos/0115_local_change_Replace_the_woman_wi.mp4",
+  "fps": 23.98
+ },
+ "0120_local_change": {
+  "cat": "local_change",
+  "prompt": "Replace the wicker chair with a luxurious velvet armchair, ensuring it maintains the same position and pose within the video scene.",
+  "video": "OpenVE-Bench/videos/0120_local_change_Replace_the_wicker_c.mp4",
+  "fps": 25.0
+ },
+ "0128_background_change": {
+  "cat": "background_change",
+  "prompt": "Replace the background with a dynamic enchanted forest clearing scene. Include gentle swaying of tree branches, soft rays of sunlight shifting through the canopy, occasional fluttering of small forest birds, and a light mist drifting near the ground. The subject should remain perfectly still.",
+  "video": "OpenVE-Bench/videos/0128_background_change_Replace_the_backgrou.mp4",
+  "fps": 29.97
+ },
+ "0132_background_change": {
+  "cat": "background_change",
+  "prompt": "Replace the background with a dynamic cozy library nook where flickering candlelight casts gentle shadows, pages of books occasionally flutter from a soft breeze, and a fireplace glows warmly in the background. The subject should remain perfectly still.",
+  "video": "OpenVE-Bench/videos/0132_background_change_Replace_the_backgrou.mp4",
+  "fps": 30.0
+ },
+ "0134_background_change": {
+  "cat": "background_change",
+  "prompt": "Place the subject in a lively outdoor garden. The background should have gentle motion with leaves rustling in a light breeze, butterflies fluttering, and dappled sunlight shifting through tree branches. The subject remains perfectly still.",
+  "video": "OpenVE-Bench/videos/0134_background_change_Place_the_subject_in.mp4",
+  "fps": 30.0
+ },
+ "0136_background_change": {
+  "cat": "background_change",
+  "prompt": "Replace the background with a dynamic classic car showroom scene where soft reflections move subtly on the polished car surfaces, overhead lights gently flicker, and distant footsteps and murmurs create a lively but unobtrusive atmosphere, while the subject and car interior remain perfectly still.",
+  "video": "OpenVE-Bench/videos/0136_background_change_Replace_the_backgrou.mp4",
+  "fps": 23.98
+ },
+ "0144_background_change": {
+  "cat": "background_change",
+  "prompt": "Place the subject in a lively Mediterranean street market with warm sunlight casting soft shadows, gentle breeze moving awnings and leaves, and distant chatter and footsteps creating a vibrant atmosphere.",
+  "video": "OpenVE-Bench/videos/0144_background_change_Place_the_subject_in.mp4",
+  "fps": 23.98
+ },
+ "0152_background_change": {
+  "cat": "background_change",
+  "prompt": "Transform the background into a dynamic art gallery with soft ambient lighting, occasional flickers from spotlights, and subtle reflections on polished floors. The subject remains static and unchanged.",
+  "video": "OpenVE-Bench/videos/0152_background_change_Transform_the_backgr.mp4",
+  "fps": 25.0
+ },
+ "0156_background_change": {
+  "cat": "background_change",
+  "prompt": "Replace the background with a dynamic tropical beach scene. Include gentle ocean waves lapping the shore, palm fronds swaying in a light breeze, and occasional seabirds flying overhead. The sunlight should create sparkling reflections on the car’s surface.",
+  "video": "OpenVE-Bench/videos/0156_background_change_Replace_the_backgrou.mp4",
+  "fps": 29.97
+ },
+ "0159_background_change": {
+  "cat": "background_change",
+  "prompt": "Replace the background with a dynamic space scene. Include slowly twinkling stars, drifting colorful nebula clouds, and a rotating distant planet casting subtle light on the statue. The statue remains perfectly still.",
+  "video": "OpenVE-Bench/videos/0159_background_change_Replace_the_backgrou.mp4",
+  "fps": 25.0
+ },
+ "0165_background_change": {
+  "cat": "background_change",
+  "prompt": "Transform the background into a dynamic ancient Japanese garden. Include gentle ripples in the koi pond, cherry blossom petals slowly drifting in the breeze, soft rustling of leaves, and dappled sunlight filtering through the trees. The subject should remain perfectly still.",
+  "video": "OpenVE-Bench/videos/0165_background_change_Transform_the_backgr.mp4",
+  "fps": 29.97
+ },
+ "0168_background_change": {
+  "cat": "background_change",
+  "prompt": "Replace the background with a dynamic mountain sunrise scene where morning mist slowly drifts across the peaks, golden sunlight gradually brightens the valley, and gentle breezes sway the distant trees. The subject remains perfectly still in the foreground.",
+  "video": "OpenVE-Bench/videos/0168_background_change_Replace_the_backgrou.mp4",
+  "fps": 30.0
+ },
+ "0000_global_style": {
+  "cat": "global_style",
+  "prompt": "Apply the Impressionist aesthetic to this video, ensuring seamless temporal consistency across all frames. The result should emulate the fluid brushstroke techniques and atmospheric focus of 19th-century Impressionist art, with each frame retaining the original motion, character actions, and camera movements. Preserve the dynamic interplay of light and shadow while keeping the video's narrative flow and structural coherence intact.",
+  "video": "OpenVE-Bench/videos/0000_global_style_Apply_the_Impression.mp4",
+  "fps": 24.0
+ },
+ "0002_global_style": {
+  "cat": "global_style",
+  "prompt": "Apply the Cyberpunk animation style to this video, ensuring seamless temporal consistency across all frames. The result should emulate the dynamic, futuristic ambiance of Cyberpunk media, complete with flickering neon signs, rain-slicked streets reflecting holographic light, and a gritty urban backdrop. Maintain original motion, character actions, camera movements, and narrative flow, ensuring that every frame transitions smoothly while embodying the Cyberpunk aesthetic.",
+  "video": "OpenVE-Bench/videos/0002_global_style_Apply_the_Cyberpunk.mp4",
+  "fps": 25.0
+ },
+ "0005_global_style": {
+  "cat": "global_style",
+  "prompt": "Apply the Aesthetic Ancient-style to this video, ensuring seamless temporal consistency across all frames. The final output should emulate the aesthetic of ancient hand-painted scrolls or temple murals, with fluid transitions between frames and soft, diffused lighting. All original motion—including character movements, camera panning, and environmental dynamics—must be precisely maintained without disruption.",
+  "video": "OpenVE-Bench/videos/0005_global_style_Apply_the_Aesthetic.mp4",
+  "fps": 23.98
+ },
+ "0017_global_style": {
+  "cat": "global_style",
+  "prompt": "Apply the 'Sunny' style to this video, ensuring seamless temporal consistency across all frames. The final output should evoke the bright, warm, and dynamic atmosphere of a sunlit day, with natural shadows and lifelike lighting. All original motion, camera movements, and narrative elements must be preserved without flickering or disruption.",
+  "video": "OpenVE-Bench/videos/0017_global_style_Apply_the_Sunny_st.mp4",
+  "fps": 29.97
+ },
+ "0020_global_style": {
+  "cat": "global_style",
+  "prompt": "Apply the Aesthetic Ancient-style to this video with strict frame-by-frame consistency. The final output should emulate the elegance of ancient art, complete with its signature soft color palettes and hand-drawn textures. All original motion, character movements, and camera angles must be preserved without alteration.",
+  "video": "OpenVE-Bench/videos/0020_global_style_Apply_the_Aesthetic.mp4",
+  "fps": 29.97
+ },
+ "0025_global_style": {
+  "cat": "global_style",
+  "prompt": "Apply the dawn aesthetic to this video, ensuring seamless temporal consistency. The final output should exude the soft, warm ambiance of early morning, with gradual light transitions and pastel sky tones, all while maintaining the original motion, character actions, and camera movements without distortion.",
+  "video": "OpenVE-Bench/videos/0025_global_style_Apply_the_dawn_aesth.mp4",
+  "fps": 29.97
+ },
+ "0030_global_style": {
+  "cat": "global_style",
+  "prompt": "Apply the Steampunk animation style to this video, ensuring seamless temporal consistency across all frames. The final output should exhibit the hallmark elements of Steampunk—brass and copper textures, Victorian-era machinery, and retro-futuristic details—while preserving the original motion, character actions, and camera movements with absolute precision. Avoid any flickering or jarring style shifts between frames.",
+  "video": "OpenVE-Bench/videos/0030_global_style_Apply_the_Steampunk.mp4",
+  "fps": 59.94
+ },
+ "0035_global_style": {
+  "cat": "global_style",
+  "prompt": "Apply the Watercolor animation style to this video, ensuring seamless temporal consistency across all frames. The final result should exude the dreamy, ethereal quality of watercolor art, with soft gradients, blurred edges, and painterly textures applied uniformly to every frame. It is imperative that the original motion, character movements, camera panning, and narrative flow are fully preserved, with no flickering or abrupt style shifts between successive frames.",
+  "video": "OpenVE-Bench/videos/0035_global_style_Apply_the_Watercolor.mp4",
+  "fps": 25.0
+ },
+ "0043_global_style": {
+  "cat": "global_style",
+  "prompt": "Apply the oil painting style to this video, ensuring absolute temporal consistency across all frames. The result should emulate the look of a live-action film rendered in the classic oil painting medium, complete with dynamic brushstroke textures that appear to move with the scene’s motion—whether characters walk, objects shift, or the camera pans. Preserve all original camera movements, character actions, and narrative pacing, ensuring the final video feels both authentic and visually cohesive, with no flickering or jarring style changes.",
+  "video": "OpenVE-Bench/videos/0043_global_style_Apply_the_oil_painti.mp4",
+  "fps": 24.0
+ },
+ "0049_global_style": {
+  "cat": "global_style",
+  "prompt": "Apply the Pop Art animation style to this video, ensuring seamless temporal consistency across all frames. The result should mirror the aesthetic of classic Pop Art, with vivid colors, repetitive patterns, and Ben-Day dots integrated smoothly into each frame. Preserve the original motion, character movements, camera angles, and narrative flow without any abrupt or jarring style changes.",
+  "video": "OpenVE-Bench/videos/0049_global_style_Apply_the_Pop_Art_an.mp4",
+  "fps": 25.0
+ },
+ "0386_subtitle_edit": {
+  "cat": "subtitle_edit",
+  "prompt": "\"Replace the subtitles What secrets lie beyond those emerald cliffs? Keep watching.\"\" with \"\"Dive into a paradise where jagged cliffs meet liquid sapphire.\"\" at the bottom of the video with white text with black border style.\"\"\"",
+  "video": "OpenVE-Bench/videos/0386_subtitle_edit_Replace_the_subtitl.mp4",
+  "fps": 30.0
+ },
+ "0393_subtitle_edit": {
+  "cat": "subtitle_edit",
+  "prompt": "\"Replace the subtitles Live debate floor: Sanders and opponent clash in prime time.\"\" with \"\"What’s he about to say that could shift the debate’s course?\"\" at the top of the video with white text with black border style.\"\"\"",
+  "video": "OpenVE-Bench/videos/0393_subtitle_edit_Replace_the_subtitl.mp4",
+  "fps": 30.0
+ },
+ "0394_subtitle_edit": {
+  "cat": "subtitle_edit",
+  "prompt": "Remove the subtitles at the bottom of the video.",
+  "video": "OpenVE-Bench/videos/0394_subtitle_edit_Remove_the_subtitles.mp4",
+  "fps": 30.0
+ },
+ "0404_subtitle_edit": {
+  "cat": "subtitle_edit",
+  "prompt": "Remove the subtitles at the center of the video.",
+  "video": "OpenVE-Bench/videos/0404_subtitle_edit_Remove_the_subtitles.mp4",
+  "fps": 30.0
+ },
+ "0408_subtitle_edit": {
+  "cat": "subtitle_edit",
+  "prompt": "\"Replace the subtitles By the ocean, calm meets strength—this yoga handstand split is pure discipline.\"\" with \"\"What happens when she shifts her weight? This handstand’s about to get intense.\"\" at the center of the video with black text with white border style.\"\"\"",
+  "video": "OpenVE-Bench/videos/0408_subtitle_edit_Replace_the_subtitl.mp4",
+  "fps": 30.0
+ },
+ "0410_subtitle_edit": {
+  "cat": "subtitle_edit",
+  "prompt": "Remove the subtitles at the center of the video.",
+  "video": "OpenVE-Bench/videos/0410_subtitle_edit_Remove_the_subtitles.mp4",
+  "fps": 30.0
+ },
+ "0414_subtitle_edit": {
+  "cat": "subtitle_edit",
+  "prompt": "Remove the subtitles at the bottom of the video.",
+  "video": "OpenVE-Bench/videos/0414_subtitle_edit_Remove_the_subtitles.mp4",
+  "fps": 30.0
+ },
+ "0415_subtitle_edit": {
+  "cat": "subtitle_edit",
+  "prompt": "\"Replace the subtitles These vibrant beaded hoops? You won’t believe why they’re a must-have.\"\" with \"\"Sunlit kitchen, colorful earrings—this is going to be your new favorite accessory story.\"\" at the bottom of the video with white text without border style.\"\"\"",
+  "video": "OpenVE-Bench/videos/0415_subtitle_edit_Replace_the_subtitl.mp4",
+  "fps": 30.0
+ },
+ "0419_subtitle_edit": {
+  "cat": "subtitle_edit",
+  "prompt": "\"Replace the subtitles Morning prep starts here—this duffel’s about to hold everything I need.\"\" with \"\"This bag’s about to hold more than just clothes—what’s next?\"\" at the bottom of the video with white text without border style.\"\"\"",
+  "video": "OpenVE-Bench/videos/0419_subtitle_edit_Replace_the_subtitl.mp4",
+  "fps": 30.0
+ },
+ "0425_subtitle_edit": {
+  "cat": "subtitle_edit",
+  "prompt": "\"Add But the truth he’s about to share could change everything.\"\" subtitles at the top of the video with white text without border style.\"\"\"",
+  "video": "OpenVE-Bench/videos/0425_subtitle_edit_Add_But_the_truth_h.mp4",
+  "fps": 25.0
+ },
+ "0309_creative_edit": {
+  "cat": "creative_edit",
+  "prompt": "Given the video of the freshly baked seeded bread loaf on the cutting board with a hand holding a knife, transform the entire bread surface into a miniature lush forest with green trees, moss, and tiny flowers shaped exactly like the loaf. The knife is now poised to slice through the forest canopy instead of bread.",
+  "video": "OpenVE-Bench/videos/0309_creative_edit_Given_the_video_of_t.mp4",
+  "fps": 24.0
+ },
+ "0312_creative_edit": {
+  "cat": "creative_edit",
+  "prompt": "Given the video of the man holding a traditional wooden shotgun in the dry field, transform the shotgun instantly into a polished wooden acoustic guitar, with strings and tuning pegs, while keeping the man's pose and environment unchanged.",
+  "video": "OpenVE-Bench/videos/0312_creative_edit_Given_the_video_of_t.mp4",
+  "fps": 24.0
+ },
+ "0313_creative_edit": {
+  "cat": "creative_edit",
+  "prompt": "Given the video of the wild tabby cat calmly sitting in the forest, transform the cat instantly into a mythical chimera with the same feline body, large golden eagle wings extending from its shoulders, and glowing emerald eyes, while keeping the forest background unchanged.",
+  "video": "OpenVE-Bench/videos/0313_creative_edit_Given_the_video_of_t.mp4",
+  "fps": 24.0
+ },
+ "0314_creative_edit": {
+  "cat": "creative_edit",
+  "prompt": "Given the video of a man's natural hands typing on a black laptop keyboard, transform the hands instantly into sleek, metallic robotic hands with articulated joints and glowing blue lights, maintaining the same typing position and motion.",
+  "video": "OpenVE-Bench/videos/0314_creative_edit_Given_the_video_of_a.mp4",
+  "fps": 24.0
+ },
+ "0319_creative_edit": {
+  "cat": "creative_edit",
+  "prompt": "Given the video of the person in a vintage white lace blouse with a natural hand near their face and metallic blue streamers behind, transform the person into a semi-transparent blue hologram with visible digital grid lines. Change the blouse into glowing blue light patterns replicating the lace embroidery. Replace the metallic streamers with dynamic vertical light beams pulsing softly, and make the hand flicker with digital particles.",
+  "video": "OpenVE-Bench/videos/0319_creative_edit_Given_the_video_of_t.mp4",
+  "fps": 24.0
+ },
+ "0322_creative_edit": {
+  "cat": "creative_edit",
+  "prompt": "Given the video of the real person wearing a VR headset against a beige background, transform the entire figure into a stylized 3D digital avatar with a translucent visor replacing the VR headset. Change the background to a digital grid environment with floating data streams and neon accents.",
+  "video": "OpenVE-Bench/videos/0322_creative_edit_Given_the_video_of_t.mp4",
+  "fps": 24.0
+ },
+ "0327_creative_edit": {
+  "cat": "creative_edit",
+  "prompt": "Given the video of the paddleboarder on a calm sea at sunset with warm orange and pink sky reflections, transform the paddleboarder into a glowing ethereal water guardian figure. Change the water to sparkle with bioluminescent waves and add glowing mythical water creatures swimming nearby. Replace the sun with a large luminous moon casting a mystical glow over the shoreline.",
+  "video": "OpenVE-Bench/videos/0327_creative_edit_Given_the_video_of_t.mp4",
+  "fps": 24.0
+ },
+ "0330_creative_edit": {
+  "cat": "creative_edit",
+  "prompt": "Given the video of the lone paraglider soaring in a bright blue sky with white clouds, transform the entire scene into a cosmic night sky filled with stars and nebulae. The paraglider's canopy becomes a glowing constellation map, and the pilot is now a radiant celestial navigator surrounded by cosmic light.",
+  "video": "OpenVE-Bench/videos/0330_creative_edit_Given_the_video_of_t.mp4",
+  "fps": 24.0
+ },
+ "0331_creative_edit": {
+  "cat": "creative_edit",
+  "prompt": "Given the video of the woman holding a shiny red heart-shaped balloon in a grassy field under a blue sky with white clouds, transform the balloon into a glowing, pulsating celestial heart composed of radiant stardust and cosmic light. The heart emits sparkles and shooting stars drifting upward, the woman’s clothing gains a faint cosmic shimmer, and the clouds swirl gently in response to the heart’s energy.",
+  "video": "OpenVE-Bench/videos/0331_creative_edit_Given_the_video_of_t.mp4",
+  "fps": 24.0
+ },
+ "0332_creative_edit": {
+  "cat": "creative_edit",
+  "prompt": "Given the video of compressed Pu-erh tea cakes and loose tea leaves on rustic paper with ceramic cups of tea, transform the tea cakes and leaves into miniature forest ecosystems with tiny trees, moss, and small animals inhabiting them. Transform the ceramic cups into natural ponds reflecting the sky.",
+  "video": "OpenVE-Bench/videos/0332_creative_edit_Given_the_video_of_c.mp4",
+  "fps": 24.0
+ }
+}

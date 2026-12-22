@@ -1,0 +1,13 @@
+You are a blind rater in a video-editing study. Each image {NN}.jpg shows ONE edit: an object is ADDED to a real video shot with a moving (handheld) camera. The black header line gives the id, the edit instruction, and the frame numbers.
+The image has four blocks, top to bottom: (1) full frames, first half of the clip; (2) zoomed crops around the spot where the object should appear, same frames; (3) full frames, second half; (4) zoomed crops, second half. Time runs left to right.
+In every block, row "src" = the source video, then rows 1, 2, 3, 4, 5, 6 = candidate output videos of different editors (one of them may be identical to the source).
+
+Label EVERY numbered row c, s or w:
+- c: the requested object is added, stays anchored to its surface while the camera moves (no sliding or drifting), occlusion is right (a hand or object passing in front of it covers it), and the rest of the scene is intact.
+- s: the object is present but with a visible flaw (it drifts, flickers, is drawn over a hand that should cover it, looks melted, or the scene is slightly altered around it).
+- w: the object is missing (row looks like the source), it replaces an existing object instead of being added, it is a different object than asked, or the scene breaks (recoloured, smeared, people or objects redrawn).
+Judge each row on its own; rows can look alike. Do not guess which editor made a row.
+
+Write at most two short sentences of notes per row (do not start a notes line with the id). Then end with exactly one line per numbered row, in this form and nothing else on the line:
+{NN} 1 c
+{NN} 2 w

@@ -1,0 +1,731 @@
+{
+ "r49_P141rm": {
+  "A": [
+   "rose"
+  ],
+  "B": [
+   "void"
+  ],
+  "C": [
+   "vace"
+  ],
+  "D": [
+   "bernini"
+  ],
+  "E": [
+   "streamedit"
+  ],
+  "F": [
+   "minimax"
+  ],
+  "G": [
+   "lucy"
+  ],
+  "H": [
+   "Z"
+  ],
+  "I": [
+   "kiwi"
+  ],
+  "J": [
+   "effecterase"
+  ]
+ },
+ "r49_P141null": {
+  "A": [
+   "effecterase"
+  ],
+  "B": [
+   "kiwi"
+  ],
+  "C": [
+   "bernini"
+  ],
+  "D": [
+   "vace"
+  ],
+  "E": [
+   "minimax"
+  ],
+  "F": [
+   "rose"
+  ],
+  "G": [
+   "lucy"
+  ],
+  "H": [
+   "void"
+  ],
+  "I": [
+   "streamedit"
+  ],
+  "J": [
+   "Z"
+  ]
+ },
+ "r49_P130rm": {
+  "A": [
+   "minimax"
+  ],
+  "B": [
+   "vace"
+  ],
+  "C": [
+   "Z"
+  ],
+  "D": [
+   "effecterase"
+  ],
+  "E": [
+   "lucy"
+  ],
+  "F": [
+   "void"
+  ],
+  "G": [
+   "rose"
+  ],
+  "H": [
+   "streamedit"
+  ],
+  "I": [
+   "kiwi"
+  ],
+  "J": [
+   "bernini"
+  ]
+ },
+ "r49_P40null": {
+  "A": [
+   "effecterase"
+  ],
+  "B": [
+   "rose"
+  ],
+  "C": [
+   "streamedit"
+  ],
+  "D": [
+   "kiwi"
+  ],
+  "E": [
+   "lucy"
+  ],
+  "F": [
+   "Z"
+  ],
+  "G": [
+   "bernini"
+  ],
+  "H": [
+   "vace"
+  ],
+  "I": [
+   "minimax"
+  ],
+  "J": [
+   "void"
+  ]
+ },
+ "r49_IB2on": {
+  "A": [
+   "lucy"
+  ],
+  "B": [
+   "bernini"
+  ],
+  "C": [
+   "Z"
+  ],
+  "D": [
+   "kiwi"
+  ],
+  "E": [
+   "copy"
+  ],
+  "F": [
+   "streamedit"
+  ],
+  "G": [
+   "vace"
+  ]
+ },
+ "r49_IM4on": {
+  "A": [
+   "copy"
+  ],
+  "B": [
+   "Z"
+  ],
+  "C": [
+   "streamedit"
+  ],
+  "D": [
+   "lucy"
+  ],
+  "E": [
+   "kiwi"
+  ],
+  "F": [
+   "bernini"
+  ],
+  "G": [
+   "vace"
+  ]
+ },
+ "r49_MC0on": {
+  "A": [
+   "vace"
+  ],
+  "B": [
+   "lucy"
+  ],
+  "C": [
+   "bernini"
+  ],
+  "D": [
+   "copy"
+  ],
+  "E": [
+   "kiwi"
+  ],
+  "F": [
+   "Z"
+  ],
+  "G": [
+   "streamedit"
+  ]
+ },
+ "r49_IB5off": {
+  "A": [
+   "streamedit"
+  ],
+  "B": [
+   "vace"
+  ],
+  "C": [
+   "lucy"
+  ],
+  "D": [
+   "bernini"
+  ],
+  "E": [
+   "copy"
+  ],
+  "F": [
+   "Z"
+  ],
+  "G": [
+   "kiwi"
+  ]
+ },
+ "r49_MC2off": {
+  "A": [
+   "bernini"
+  ],
+  "B": [
+   "streamedit"
+  ],
+  "C": [
+   "vace"
+  ],
+  "D": [
+   "copy"
+  ],
+  "E": [
+   "Z"
+  ],
+  "F": [
+   "lucy"
+  ],
+  "G": [
+   "kiwi"
+  ]
+ },
+ "r50_P141rm": {
+  "A": [
+   "void"
+  ],
+  "B": [
+   "vace"
+  ],
+  "C": [
+   "Z"
+  ],
+  "D": [
+   "bernini"
+  ],
+  "E": [
+   "minimax"
+  ],
+  "F": [
+   "rose"
+  ],
+  "G": [
+   "effecterase"
+  ],
+  "H": [
+   "streamedit"
+  ],
+  "I": [
+   "kiwi"
+  ],
+  "J": [
+   "lucy"
+  ]
+ },
+ "r50_P141null": {
+  "A": [
+   "lucy"
+  ],
+  "B": [
+   "void"
+  ],
+  "C": [
+   "bernini"
+  ],
+  "D": [
+   "Z"
+  ],
+  "E": [
+   "kiwi"
+  ],
+  "F": [
+   "minimax"
+  ],
+  "G": [
+   "effecterase"
+  ],
+  "H": [
+   "streamedit"
+  ],
+  "I": [
+   "rose"
+  ],
+  "J": [
+   "vace"
+  ]
+ },
+ "r50_P130rm": {
+  "A": [
+   "rose"
+  ],
+  "B": [
+   "kiwi"
+  ],
+  "C": [
+   "lucy"
+  ],
+  "D": [
+   "minimax"
+  ],
+  "E": [
+   "bernini"
+  ],
+  "F": [
+   "void"
+  ],
+  "G": [
+   "effecterase"
+  ],
+  "H": [
+   "Z"
+  ],
+  "I": [
+   "vace"
+  ],
+  "J": [
+   "streamedit"
+  ]
+ },
+ "r50_P40null": {
+  "A": [
+   "bernini"
+  ],
+  "B": [
+   "streamedit"
+  ],
+  "C": [
+   "Z"
+  ],
+  "D": [
+   "rose"
+  ],
+  "E": [
+   "effecterase"
+  ],
+  "F": [
+   "minimax"
+  ],
+  "G": [
+   "lucy"
+  ],
+  "H": [
+   "kiwi"
+  ],
+  "I": [
+   "vace"
+  ],
+  "J": [
+   "void"
+  ]
+ },
+ "r50_IB2on": {
+  "A": [
+   "vace"
+  ],
+  "B": [
+   "Z"
+  ],
+  "C": [
+   "copy"
+  ],
+  "D": [
+   "kiwi"
+  ],
+  "E": [
+   "streamedit"
+  ],
+  "F": [
+   "lucy"
+  ],
+  "G": [
+   "bernini"
+  ]
+ },
+ "r50_IM4on": {
+  "A": [
+   "copy"
+  ],
+  "B": [
+   "streamedit"
+  ],
+  "C": [
+   "bernini"
+  ],
+  "D": [
+   "vace"
+  ],
+  "E": [
+   "Z"
+  ],
+  "F": [
+   "lucy"
+  ],
+  "G": [
+   "kiwi"
+  ]
+ },
+ "r50_MC0on": {
+  "A": [
+   "vace"
+  ],
+  "B": [
+   "kiwi"
+  ],
+  "C": [
+   "streamedit"
+  ],
+  "D": [
+   "bernini"
+  ],
+  "E": [
+   "lucy"
+  ],
+  "F": [
+   "Z"
+  ],
+  "G": [
+   "copy"
+  ]
+ },
+ "r50_IB5off": {
+  "A": [
+   "lucy"
+  ],
+  "B": [
+   "streamedit"
+  ],
+  "C": [
+   "Z"
+  ],
+  "D": [
+   "vace"
+  ],
+  "E": [
+   "kiwi"
+  ],
+  "F": [
+   "bernini"
+  ],
+  "G": [
+   "copy"
+  ]
+ },
+ "r50_MC2off": {
+  "A": [
+   "kiwi"
+  ],
+  "B": [
+   "bernini"
+  ],
+  "C": [
+   "lucy"
+  ],
+  "D": [
+   "vace"
+  ],
+  "E": [
+   "Z"
+  ],
+  "F": [
+   "copy"
+  ],
+  "G": [
+   "streamedit"
+  ]
+ },
+ "r50b_T3rm": {
+  "A": [
+   "Z"
+  ],
+  "B": [
+   "kiwi"
+  ],
+  "C": [
+   "effecterase"
+  ],
+  "D": [
+   "streamedit"
+  ],
+  "E": [
+   "void"
+  ],
+  "F": [
+   "rose"
+  ],
+  "G": [
+   "minimax"
+  ],
+  "H": [
+   "vace"
+  ],
+  "I": [
+   "lucy"
+  ],
+  "J": [
+   "bernini"
+  ]
+ },
+ "r50b_D4rm": {
+  "A": [
+   "Z"
+  ],
+  "B": [
+   "rose"
+  ],
+  "C": [
+   "minimax"
+  ],
+  "D": [
+   "lucy"
+  ],
+  "E": [
+   "void"
+  ],
+  "F": [
+   "kiwi"
+  ],
+  "G": [
+   "vace"
+  ],
+  "H": [
+   "effecterase"
+  ],
+  "I": [
+   "streamedit"
+  ],
+  "J": [
+   "bernini"
+  ]
+ },
+ "r50b_C6null": {
+  "A": [
+   "streamedit"
+  ],
+  "B": [
+   "kiwi"
+  ],
+  "C": [
+   "void"
+  ],
+  "D": [
+   "bernini"
+  ],
+  "E": [
+   "rose"
+  ],
+  "F": [
+   "effecterase"
+  ],
+  "G": [
+   "Z"
+  ],
+  "H": [
+   "lucy"
+  ],
+  "I": [
+   "vace"
+  ],
+  "J": [
+   "minimax"
+  ]
+ },
+ "r50b_T3null": {
+  "A": [
+   "lucy"
+  ],
+  "B": [
+   "Z"
+  ],
+  "C": [
+   "rose"
+  ],
+  "D": [
+   "vace"
+  ],
+  "E": [
+   "streamedit"
+  ],
+  "F": [
+   "effecterase"
+  ],
+  "G": [
+   "bernini"
+  ],
+  "H": [
+   "void"
+  ],
+  "I": [
+   "kiwi"
+  ],
+  "J": [
+   "minimax"
+  ]
+ },
+ "r50b_C6on": {
+  "A": [
+   "kiwi"
+  ],
+  "B": [
+   "lucy"
+  ],
+  "C": [
+   "streamedit"
+  ],
+  "D": [
+   "bernini"
+  ],
+  "E": [
+   "vace"
+  ],
+  "F": [
+   "copy"
+  ],
+  "G": [
+   "Z"
+  ]
+ },
+ "r50b_T3on": {
+  "A": [
+   "Z"
+  ],
+  "B": [
+   "bernini"
+  ],
+  "C": [
+   "vace"
+  ],
+  "D": [
+   "kiwi"
+  ],
+  "E": [
+   "streamedit"
+  ],
+  "F": [
+   "copy"
+  ],
+  "G": [
+   "lucy"
+  ]
+ },
+ "r50b_D4on": {
+  "A": [
+   "kiwi"
+  ],
+  "B": [
+   "streamedit"
+  ],
+  "C": [
+   "bernini"
+  ],
+  "D": [
+   "lucy"
+  ],
+  "E": [
+   "copy"
+  ],
+  "F": [
+   "vace"
+  ],
+  "G": [
+   "Z"
+  ]
+ },
+ "r50b_C6off": {
+  "A": [
+   "lucy"
+  ],
+  "B": [
+   "vace"
+  ],
+  "C": [
+   "kiwi"
+  ],
+  "D": [
+   "copy"
+  ],
+  "E": [
+   "Z"
+  ],
+  "F": [
+   "streamedit"
+  ],
+  "G": [
+   "bernini"
+  ]
+ },
+ "r50b_T3off": {
+  "A": [
+   "vace"
+  ],
+  "B": [
+   "Z"
+  ],
+  "C": [
+   "streamedit"
+  ],
+  "D": [
+   "lucy"
+  ],
+  "E": [
+   "copy"
+  ],
+  "F": [
+   "kiwi"
+  ],
+  "G": [
+   "bernini"
+  ]
+ }
+}

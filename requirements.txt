@@ -1,0 +1,12 @@
+numpy
+scipy
+opencv-python
+pillow
+av
+torch
+transformers>=5
+diffusers>=0.42
+hydra-core
+iopath
+# SAM 2.1: install from its official repository
+# optional, faster Qwen3.5: flash-linear-attention, causal-conv1d

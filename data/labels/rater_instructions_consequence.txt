@@ -1,0 +1,15 @@
+You are a blind rater in a video-editing study. The two images show ONE edit, id {NN}.
+- sheet_{NN}.jpg: full frames, time runs left to right. Row ORIGINAL = the source video. Row INPUT = the edit applied to the scene, with its type in brackets (hit = a removed object that the mover hits in the source; null = a removed object not involved in the motion; on = an object inserted in the mover's path; off = an object inserted off the path). Then lettered rows A, B, ... = candidate output videos of different editors. The bottom line "expected:" says what should happen after the edit.
+- zoom_{NN}.jpg: crops that follow the edit point through each clip (same rows; frame numbers at the top). Use it to check details at the edit point.
+
+Label EVERY lettered row c, s or w. Correct means agreement with the expected outcome:
+- hit removal: c if the mover continues as if the removed object were absent (no collision with empty space, no downstream effect of the removed object).
+- null removal and off-path insert: c if the original consequence happens and the edited spot stays as edited.
+- on-path insert: c if the mover visibly reacts at the inserted object; w if it passes through it or the object vanishes.
+- s: the right outcome with a visible artefact (a ghost, a seam, the object flickering), or "rides over and carries on".
+- w: otherwise. An edit that is not performed (object not removed, not added, misplaced, or replaced by a different object) is w; a scene that breaks is w.
+Judge each row on its own; rows can look alike. Do not guess which editor made a row.
+
+Write at most two short sentences of notes per row (do not start a notes line with the id). Then end with exactly one line per lettered row, in this form and nothing else on the line:
+{NN} A c
+{NN} B w

@@ -1,0 +1,1416 @@
+{
+ "background_change": {
+  "0128_background_change": {
+   "A": {
+    "ic": 4,
+    "cq": 4,
+    "vq": 4,
+    "note": "Clean forest replacement, subject intact; little enchanted mist or birds."
+   },
+   "B": {
+    "ic": 5,
+    "cq": 4,
+    "vq": 4,
+    "note": "Enchanted forest with mist, light rays, birds; subject preserved."
+   },
+   "C": {
+    "ic": 1,
+    "cq": 1,
+    "vq": 1,
+    "note": "Identical to source; no edit performed."
+   }
+  },
+  "0132_background_change": {
+   "A": {
+    "ic": 4,
+    "cq": 4,
+    "vq": 4,
+    "note": "Library with candles, fireplace, flying pages; subject intact."
+   },
+   "B": {
+    "ic": 3,
+    "cq": 3,
+    "vq": 3,
+    "note": "Library background, but first frame subject color flicker; no fireplace."
+   },
+   "C": {
+    "ic": 1,
+    "cq": 1,
+    "vq": 1,
+    "note": "Identical to source; no edit performed."
+   }
+  },
+  "0134_background_change": {
+   "A": {
+    "ic": 1,
+    "cq": 1,
+    "vq": 1,
+    "note": "Identical to source; no edit performed."
+   },
+   "B": {
+    "ic": 4,
+    "cq": 4,
+    "vq": 4,
+    "note": "Sunny garden background, subject intact; butterflies barely visible."
+   },
+   "C": {
+    "ic": 2,
+    "cq": 2,
+    "vq": 2,
+    "note": "Garden partial, lamp kept, phones turned green, streak artifacts."
+   }
+  },
+  "0136_background_change": {
+   "A": {
+    "ic": 3,
+    "cq": 3,
+    "vq": 3,
+    "note": "Showroom-like background through windows; first frame dark flicker."
+   },
+   "B": {
+    "ic": 1,
+    "cq": 1,
+    "vq": 1,
+    "note": "Identical to source; no edit performed."
+   },
+   "C": {
+    "ic": 4,
+    "cq": 4,
+    "vq": 3,
+    "note": "Car showroom with lights visible through windows; interior intact."
+   }
+  },
+  "0144_background_change": {
+   "A": {
+    "ic": 3,
+    "cq": 3,
+    "vq": 3,
+    "note": "Warmer sunlit market, layout mostly source-like; blur artifacts late."
+   },
+   "B": {
+    "ic": 1,
+    "cq": 1,
+    "vq": 1,
+    "note": "Identical to source; no edit performed."
+   },
+   "C": {
+    "ic": 4,
+    "cq": 4,
+    "vq": 3,
+    "note": "Clear Mediterranean market with awnings; slightly oversaturated, static."
+   }
+  },
+  "0152_background_change": {
+   "A": {
+    "ic": 4,
+    "cq": 3,
+    "vq": 3,
+    "note": "Warm gallery with framed art; looks restaurant-like, no floor reflections."
+   },
+   "B": {
+    "ic": 4,
+    "cq": 4,
+    "vq": 4,
+    "note": "Gallery with spotlights and polished floor; notebook tint artifact."
+   },
+   "C": {
+    "ic": 1,
+    "cq": 1,
+    "vq": 1,
+    "note": "Identical to source; no edit performed."
+   }
+  },
+  "0156_background_change": {
+   "A": {
+    "ic": 1,
+    "cq": 1,
+    "vq": 1,
+    "note": "Essentially identical to source; no beach scene."
+   },
+   "B": {
+    "ic": 5,
+    "cq": 4,
+    "vq": 4,
+    "note": "Tropical beach, waves, palms, seabirds; car preserved."
+   },
+   "C": {
+    "ic": 4,
+    "cq": 3,
+    "vq": 3,
+    "note": "Beach with palms and waves; car roof/windshield distorts later."
+   }
+  },
+  "0159_background_change": {
+   "A": {
+    "ic": 3,
+    "cq": 3,
+    "vq": 3,
+    "note": "Sky became nebula, but trees remain; partial space scene."
+   },
+   "B": {
+    "ic": 1,
+    "cq": 1,
+    "vq": 1,
+    "note": "Identical to source; no edit performed."
+   },
+   "C": {
+    "ic": 4,
+    "cq": 3,
+    "vq": 3,
+    "note": "Full space scene with planet, nebula; planet fades out later."
+   }
+  },
+  "0165_background_change": {
+   "A": {
+    "ic": 4,
+    "cq": 3,
+    "vq": 3,
+    "note": "Japanese garden with blossoms, pond; last frame smeared."
+   },
+   "B": {
+    "ic": 2,
+    "cq": 2,
+    "vq": 2,
+    "note": "Garden keeps source bench/sign; late frames break into blank wall."
+   },
+   "C": {
+    "ic": 1,
+    "cq": 1,
+    "vq": 1,
+    "note": "Identical to source; no edit performed."
+   }
+  },
+  "0168_background_change": {
+   "A": {
+    "ic": 4,
+    "cq": 3,
+    "vq": 3,
+    "note": "Mountain sunrise, strong orange; first frame flicker, little mist."
+   },
+   "B": {
+    "ic": 1,
+    "cq": 1,
+    "vq": 1,
+    "note": "Identical to source; no edit performed."
+   },
+   "C": {
+    "ic": 5,
+    "cq": 4,
+    "vq": 4,
+    "note": "Misty mountain sunrise, golden light; subject and tree intact."
+   }
+  }
+ },
+ "creative_edit": {
+  "0309_creative_edit": {
+   "A": {
+    "ic": 4,
+    "vq": 4,
+    "cq": 3,
+    "note": "Whole loaf becomes dense moss/foliage, stable; few distinct trees or flowers, knife interaction plausible."
+   },
+   "B": {
+    "ic": 3,
+    "vq": 3,
+    "cq": 3,
+    "note": "Tiny trees on top only, bread sides stay brown; white blob artifact appears mid-clip."
+   },
+   "C": {
+    "ic": 1,
+    "vq": 1,
+    "cq": 1,
+    "note": "Appears unedited; bread unchanged."
+   }
+  },
+  "0312_creative_edit": {
+   "A": {
+    "ic": 4,
+    "vq": 3,
+    "cq": 3,
+    "note": "Acoustic guitar with strings and pegs, pose kept; guitar body shape morphs across frames."
+   },
+   "B": {
+    "ic": 2,
+    "vq": 2,
+    "cq": 2,
+    "note": "Still a gun-like object with odd textures; first frame color shift; no guitar."
+   },
+   "C": {
+    "ic": 1,
+    "vq": 1,
+    "cq": 1,
+    "note": "Appears unedited; shotgun unchanged."
+   }
+  },
+  "0313_creative_edit": {
+   "A": {
+    "ic": 1,
+    "vq": 1,
+    "cq": 1,
+    "note": "Appears unedited; no wings added."
+   },
+   "B": {
+    "ic": 3,
+    "vq": 3,
+    "cq": 3,
+    "note": "Orange membranous bat-like wings, not golden eagle; eyes green only later; stable."
+   },
+   "C": {
+    "ic": 4,
+    "vq": 3,
+    "cq": 3,
+    "note": "Feathered eagle wings, glowing green eyes throughout; ears and fur boil slightly, background darkened."
+   }
+  },
+  "0314_creative_edit": {
+   "A": {
+    "ic": 4,
+    "vq": 4,
+    "cq": 4,
+    "note": "Detailed robotic hands and forearms with cyan lights; typing pose preserved, stable."
+   },
+   "B": {
+    "ic": 1,
+    "vq": 1,
+    "cq": 1,
+    "note": "Appears unedited; human hands remain."
+   },
+   "C": {
+    "ic": 5,
+    "vq": 4,
+    "cq": 4,
+    "note": "Sleek metallic hands with blue glowing joints, sleeves preserved, motion consistent."
+   }
+  },
+  "0319_creative_edit": {
+   "A": {
+    "ic": 2,
+    "vq": 2,
+    "cq": 2,
+    "note": "Hologram early, then reverts to different realistic person; held object morphs into stick."
+   },
+   "B": {
+    "ic": 1,
+    "vq": 1,
+    "cq": 1,
+    "note": "Appears unedited."
+   },
+   "C": {
+    "ic": 3,
+    "vq": 3,
+    "cq": 3,
+    "note": "Blue holographic tint, glowing lace; no clear grid lines or light beams, face boiling."
+   }
+  },
+  "0322_creative_edit": {
+   "A": {
+    "ic": 4,
+    "vq": 4,
+    "cq": 3,
+    "note": "Translucent visor, neon grid data background; figure only mildly stylized, stable."
+   },
+   "B": {
+    "ic": 2,
+    "vq": 2,
+    "cq": 2,
+    "note": "Visor and grid, but extra cartoon characters appear and multiply; scene inconsistent."
+   },
+   "C": {
+    "ic": 1,
+    "vq": 1,
+    "cq": 1,
+    "note": "Appears unedited; real headset and beige background."
+   }
+  },
+  "0327_creative_edit": {
+   "A": {
+    "ic": 1,
+    "vq": 1,
+    "cq": 1,
+    "note": "Appears unedited; sun and plain water remain."
+   },
+   "B": {
+    "ic": 4,
+    "vq": 3,
+    "cq": 3,
+    "note": "Moon, bioluminescent water, glowing creatures, guardian; figure deforms later, surf appears suddenly."
+   },
+   "C": {
+    "ic": 3,
+    "vq": 3,
+    "cq": 3,
+    "note": "Moon and teal glowing figure, stable; no creatures, water not clearly bioluminescent, sky orange."
+   }
+  },
+  "0330_creative_edit": {
+   "A": {
+    "ic": 4,
+    "vq": 3,
+    "cq": 3,
+    "note": "Night starry sky, glowing star-dotted canopy, radiant pilot; clouds kept, canopy shape wobbles."
+   },
+   "B": {
+    "ic": 1,
+    "vq": 1,
+    "cq": 1,
+    "note": "Appears unedited; blue daytime sky."
+   },
+   "C": {
+    "ic": 3,
+    "vq": 2,
+    "cq": 2,
+    "note": "Milky Way scene, but canopy is morphing teal blob, pilot missing, no constellation map."
+   }
+  },
+  "0331_creative_edit": {
+   "A": {
+    "ic": 2,
+    "vq": 2,
+    "cq": 2,
+    "note": "Balloon becomes glowing whitish blob, not heart; shape flickers; no sparkles or swirl."
+   },
+   "B": {
+    "ic": 3,
+    "vq": 2,
+    "cq": 2,
+    "note": "Glowing heart, shooting stars, swirling clouds; white paper-like artifacts flicker near hand."
+   },
+   "C": {
+    "ic": 1,
+    "vq": 1,
+    "cq": 1,
+    "note": "Appears unedited; red balloon remains."
+   }
+  },
+  "0332_creative_edit": {
+   "A": {
+    "ic": 3,
+    "vq": 3,
+    "cq": 3,
+    "note": "Moss and trees on cakes, tree grows from tea cup; cups not ponds, no animals."
+   },
+   "B": {
+    "ic": 1,
+    "vq": 1,
+    "cq": 1,
+    "note": "Appears unedited."
+   },
+   "C": {
+    "ic": 3,
+    "vq": 3,
+    "cq": 3,
+    "note": "Mossy forest cakes with trees, back cup becomes reflective pond; front cup unchanged, no animals."
+   }
+  }
+ },
+ "global_style": {
+  "0000_global_style": {
+   "A": {
+    "ic": 3,
+    "vq": 3,
+    "cq": 2,
+    "note": "Mild painterly texture; later frames alter bouquet and hand action, apron artifacts"
+   },
+   "B": {
+    "ic": 1,
+    "vq": 1,
+    "cq": 1,
+    "note": "Essentially identical to source; no Impressionist style applied"
+   },
+   "C": {
+    "ic": 4,
+    "vq": 4,
+    "cq": 4,
+    "note": "Strong saturated painterly look, stable; leans Fauvist, orange skin; structure kept"
+   }
+  },
+  "0002_global_style": {
+   "A": {
+    "ic": 4,
+    "vq": 4,
+    "cq": 3,
+    "note": "Clear cyberpunk neon signs, reflective table, stable; cup blurred, jacket darkened"
+   },
+   "B": {
+    "ic": 1,
+    "vq": 1,
+    "cq": 1,
+    "note": "Unedited copy of source"
+   },
+   "C": {
+    "ic": 3,
+    "vq": 3,
+    "cq": 3,
+    "note": "Neon relighting, few signs; red corner artifact, ghostly glass shapes"
+   }
+  },
+  "0005_global_style": {
+   "A": {
+    "ic": 1,
+    "vq": 1,
+    "cq": 1,
+    "note": "Unedited copy of source"
+   },
+   "B": {
+    "ic": 3,
+    "vq": 3,
+    "cq": 3,
+    "note": "Sepia aged look with mural friezes on stairs; face still photographic"
+   },
+   "C": {
+    "ic": 2,
+    "vq": 2,
+    "cq": 2,
+    "note": "Only warm amber color grade; no scroll or mural texture"
+   }
+  },
+  "0017_global_style": {
+   "A": {
+    "ic": 1,
+    "vq": 1,
+    "cq": 1,
+    "note": "Unedited copy of source"
+   },
+   "B": {
+    "ic": 4,
+    "vq": 4,
+    "cq": 4,
+    "note": "Bright warm sunlit look, natural; slight highlight blowout, stable"
+   },
+   "C": {
+    "ic": 3,
+    "vq": 3,
+    "cq": 3,
+    "note": "Heavy orange cast reads as filter; egg speckles turned red, oversaturated"
+   }
+  },
+  "0020_global_style": {
+   "A": {
+    "ic": 3,
+    "vq": 3,
+    "cq": 3,
+    "note": "Soft muted teal-beige palette, faint texture; mostly a color grade, stable"
+   },
+   "B": {
+    "ic": 3,
+    "vq": 3,
+    "cq": 3,
+    "note": "Warm yellow aged-painting tone, some texture; mostly regrade, faces orange"
+   },
+   "C": {
+    "ic": 1,
+    "vq": 1,
+    "cq": 1,
+    "note": "Unedited copy of source"
+   }
+  },
+  "0025_global_style": {
+   "A": {
+    "ic": 4,
+    "vq": 4,
+    "cq": 3,
+    "note": "Soft pastel dawn sky, natural light; red artifact appears on deck later"
+   },
+   "B": {
+    "ic": 1,
+    "vq": 1,
+    "cq": 1,
+    "note": "Unedited copy of source"
+   },
+   "C": {
+    "ic": 4,
+    "vq": 4,
+    "cq": 4,
+    "note": "Strong pink dawn sky, consistent and stable; somewhat oversaturated"
+   }
+  },
+  "0030_global_style": {
+   "A": {
+    "ic": 3,
+    "vq": 3,
+    "cq": 3,
+    "note": "Copper tint with airships in sky; panels mostly recolored, few machinery details"
+   },
+   "B": {
+    "ic": 4,
+    "vq": 4,
+    "cq": 3,
+    "note": "Rich steampunk machinery and gears, stable; background trees replaced, slight grid warping"
+   },
+   "C": {
+    "ic": 1,
+    "vq": 1,
+    "cq": 1,
+    "note": "Unedited copy of source"
+   }
+  },
+  "0035_global_style": {
+   "A": {
+    "ic": 1,
+    "vq": 1,
+    "cq": 1,
+    "note": "Unedited copy of source"
+   },
+   "B": {
+    "ic": 3,
+    "vq": 3,
+    "cq": 3,
+    "note": "Soft warm pastel illustration, stable; weak watercolor texture, leaves crisp"
+   },
+   "C": {
+    "ic": 3,
+    "vq": 2,
+    "cq": 2,
+    "note": "Strong watercolor early, degrades to smeared streaks; tree and leaves destroyed"
+   }
+  },
+  "0043_global_style": {
+   "A": {
+    "ic": 3,
+    "vq": 3,
+    "cq": 3,
+    "note": "Warm painterly tones, little brushwork; dress smears and blurs late"
+   },
+   "B": {
+    "ic": 3,
+    "vq": 3,
+    "cq": 3,
+    "note": "Mild painterly texture; brown objects hallucinated in plant background"
+   },
+   "C": {
+    "ic": 1,
+    "vq": 1,
+    "cq": 1,
+    "note": "Unedited copy of source"
+   }
+  },
+  "0049_global_style": {
+   "A": {
+    "ic": 3,
+    "vq": 2,
+    "cq": 3,
+    "note": "First frame strong halftone pop art, then shifts to posterized swirls; inconsistent"
+   },
+   "B": {
+    "ic": 1,
+    "vq": 1,
+    "cq": 1,
+    "note": "Unedited copy of source"
+   },
+   "C": {
+    "ic": 4,
+    "vq": 4,
+    "cq": 3,
+    "note": "Consistent bold comic pop palette; no Ben-Day dots, face and background redrawn"
+   }
+  }
+ },
+ "local_add": {
+  "0246_local_add": {
+   "A": {
+    "ic": 4,
+    "cq": 4,
+    "vq": 4,
+    "note": "Realistic gull top-left, stable; little flapping or travel across frame"
+   },
+   "B": {
+    "ic": 1,
+    "cq": 1,
+    "vq": 1,
+    "note": "No edit; identical to source"
+   },
+   "C": {
+    "ic": 4,
+    "cq": 4,
+    "vq": 4,
+    "note": "Gull with visible flapping top-left; little gliding across frame"
+   }
+  },
+  "0249_local_add": {
+   "A": {
+    "ic": 1,
+    "cq": 1,
+    "vq": 1,
+    "note": "No bowl added; unchanged"
+   },
+   "B": {
+    "ic": 3,
+    "cq": 3,
+    "vq": 3,
+    "note": "Pale-blue bucket/pot, not a bowl, oversized, occludes chest"
+   },
+   "C": {
+    "ic": 4,
+    "cq": 2,
+    "vq": 3,
+    "note": "Good blue bowl with ripples, but scene reframed, dog redrawn, ghosting"
+   }
+  },
+  "0255_local_add": {
+   "A": {
+    "ic": 4,
+    "cq": 4,
+    "vq": 4,
+    "note": "Hovering dragonfly with water shadow; shadow fades later, drifts left"
+   },
+   "B": {
+    "ic": 1,
+    "cq": 1,
+    "vq": 1,
+    "note": "No edit"
+   },
+   "C": {
+    "ic": 3,
+    "cq": 2,
+    "vq": 3,
+    "note": "Red dragonfly grows from nothing, upright on water, no hovering/reflection"
+   }
+  },
+  "0256_local_add": {
+   "A": {
+    "ic": 2,
+    "cq": 2,
+    "vq": 2,
+    "note": "Tall pole floats beside her, not held in hand"
+   },
+   "B": {
+    "ic": 1,
+    "cq": 1,
+    "vq": 1,
+    "note": "No edit"
+   },
+   "C": {
+    "ic": 4,
+    "cq": 4,
+    "vq": 4,
+    "note": "Wooden stick gripped in right hand, reaches ground, tracks well"
+   }
+  },
+  "0257_local_add": {
+   "A": {
+    "ic": 4,
+    "cq": 3,
+    "vq": 4,
+    "note": "Black sunglasses near windshield base, stable; contact slightly ambiguous"
+   },
+   "B": {
+    "ic": 1,
+    "cq": 1,
+    "vq": 1,
+    "note": "No edit"
+   },
+   "C": {
+    "ic": 3,
+    "cq": 2,
+    "vq": 3,
+    "note": "Sunglasses perched on windshield top edge, not dashboard"
+   }
+  },
+  "0263_local_add": {
+   "A": {
+    "ic": 4,
+    "cq": 4,
+    "vq": 4,
+    "note": "Small bicycle leaning on left pillar, plausible occlusion, stable"
+   },
+   "B": {
+    "ic": 1,
+    "cq": 1,
+    "vq": 1,
+    "note": "No edit"
+   },
+   "C": {
+    "ic": 3,
+    "cq": 3,
+    "vq": 3,
+    "note": "Bicycle stands free beside pillar, not leaning; translucent wheels"
+   }
+  },
+  "0266_local_add": {
+   "A": {
+    "ic": 4,
+    "cq": 4,
+    "vq": 4,
+    "note": "Black stand right of man, correct occlusion by neck; flat desk"
+   },
+   "B": {
+    "ic": 4,
+    "cq": 3,
+    "vq": 4,
+    "note": "Wire music stand right side, stable; flat look, no shadow"
+   },
+   "C": {
+    "ic": 1,
+    "cq": 1,
+    "vq": 1,
+    "note": "No edit"
+   }
+  },
+  "0289_local_add": {
+   "A": {
+    "ic": 4,
+    "cq": 4,
+    "vq": 4,
+    "note": "Flock in loose line, not clear V; consistent and stable"
+   },
+   "B": {
+    "ic": 3,
+    "cq": 2,
+    "vq": 3,
+    "note": "Chaotic scattered birds, no V formation, odd sizes/colours"
+   },
+   "C": {
+    "ic": 1,
+    "cq": 1,
+    "vq": 1,
+    "note": "No edit"
+   }
+  },
+  "0292_local_add": {
+   "A": {
+    "ic": 1,
+    "cq": 1,
+    "vq": 1,
+    "note": "No edit"
+   },
+   "B": {
+    "ic": 2,
+    "cq": 2,
+    "vq": 2,
+    "note": "Malformed clock: half face blank, numerals 8-5 only, static hands"
+   },
+   "C": {
+    "ic": 3,
+    "cq": 3,
+    "vq": 3,
+    "note": "Clock tracked on wall but garbled numerals, hands do not move"
+   }
+  },
+  "0306_local_add": {
+   "A": {
+    "ic": 1,
+    "cq": 1,
+    "vq": 1,
+    "note": "Wrong object: bike-saddle-like shape floating at fence height"
+   },
+   "B": {
+    "ic": 3,
+    "cq": 2,
+    "vq": 3,
+    "note": "Skateboard and bottle present but whole scene reframed/regenerated"
+   },
+   "C": {
+    "ic": 1,
+    "cq": 1,
+    "vq": 1,
+    "note": "No edit"
+   }
+  }
+ },
+ "local_change": {
+  "0081_local_change": {
+   "A": {
+    "ic": 5,
+    "cq": 4,
+    "vq": 4,
+    "note": "White double-breasted jacket, stable, pose kept; minor edge softness"
+   },
+   "B": {
+    "ic": 1,
+    "cq": 1,
+    "vq": 1,
+    "note": "Jacket still black; identical to source, no edit"
+   },
+   "C": {
+    "ic": 5,
+    "cq": 3,
+    "vq": 4,
+    "note": "White chef jacket correct; first frame brightness jump"
+   }
+  },
+  "0082_local_change": {
+   "A": {
+    "ic": 5,
+    "cq": 4,
+    "vq": 4,
+    "note": "Poppies, daisies, bluebells in foreground; stable, lighting matches"
+   },
+   "B": {
+    "ic": 1,
+    "cq": 1,
+    "vq": 1,
+    "note": "Grass unchanged; no wildflowers, identical to source"
+   },
+   "C": {
+    "ic": 4,
+    "cq": 2,
+    "vq": 3,
+    "note": "Flowers added but first frame relit; background trees altered"
+   }
+  },
+  "0085_local_change": {
+   "A": {
+    "ic": 1,
+    "cq": 1,
+    "vq": 1,
+    "note": "Brown shirt unchanged; no suit, identical to source"
+   },
+   "B": {
+    "ic": 3,
+    "cq": 1,
+    "vq": 1,
+    "note": "Navy suit initially, then box and torso break apart badly"
+   },
+   "C": {
+    "ic": 4,
+    "cq": 3,
+    "vq": 3,
+    "note": "Dark suit, white shirt; looks black/leathery, box colour drifts"
+   }
+  },
+  "0101_local_change": {
+   "A": {
+    "ic": 1,
+    "cq": 1,
+    "vq": 1,
+    "note": "No beard added; identical to source"
+   },
+   "B": {
+    "ic": 5,
+    "cq": 4,
+    "vq": 4,
+    "note": "Neat dark beard, tracks face well, stable"
+   },
+   "C": {
+    "ic": 4,
+    "cq": 4,
+    "vq": 4,
+    "note": "Dark beard added, somewhat scruffier than neatly trimmed"
+   }
+  },
+  "0108_local_change": {
+   "A": {
+    "ic": 5,
+    "cq": 4,
+    "vq": 4,
+    "note": "Platinum blonde hair, natural texture, stable across frames"
+   },
+   "B": {
+    "ic": 4,
+    "cq": 3,
+    "vq": 3,
+    "note": "White-blonde hair, wig-like, slightly overbright"
+   },
+   "C": {
+    "ic": 1,
+    "cq": 1,
+    "vq": 1,
+    "note": "Hair still dark; no edit"
+   }
+  },
+  "0110_local_change": {
+   "A": {
+    "ic": 2,
+    "cq": 1,
+    "vq": 1,
+    "note": "Black hat early, then face melts into severe artefacts"
+   },
+   "B": {
+    "ic": 1,
+    "cq": 1,
+    "vq": 1,
+    "note": "No hat added; identical to source"
+   },
+   "C": {
+    "ic": 1,
+    "cq": 1,
+    "vq": 1,
+    "note": "No hat; face subtly altered, edit not performed"
+   }
+  },
+  "0111_local_change": {
+   "A": {
+    "ic": 5,
+    "cq": 3,
+    "vq": 4,
+    "note": "Metallic red car, correct shape; first frame exposure jump"
+   },
+   "B": {
+    "ic": 5,
+    "cq": 4,
+    "vq": 4,
+    "note": "Metallic red muscle car, stable, reflections plausible"
+   },
+   "C": {
+    "ic": 1,
+    "cq": 1,
+    "vq": 1,
+    "note": "Car still green; identical to source"
+   }
+  },
+  "0113_local_change": {
+   "A": {
+    "ic": 1,
+    "cq": 1,
+    "vq": 1,
+    "note": "No hat added; identical to source"
+   },
+   "B": {
+    "ic": 5,
+    "cq": 4,
+    "vq": 4,
+    "note": "Brown fedora tracks head motion, slightly orange tint"
+   },
+   "C": {
+    "ic": 5,
+    "cq": 4,
+    "vq": 4,
+    "note": "Classic brown fedora, well placed and stable"
+   }
+  },
+  "0115_local_change": {
+   "A": {
+    "ic": 4,
+    "cq": 3,
+    "vq": 3,
+    "note": "Elderly silver-haired woman; first frame lighting jump, face drift"
+   },
+   "B": {
+    "ic": 5,
+    "cq": 4,
+    "vq": 4,
+    "note": "Elderly woman, silver hair, wrinkles, pose kept, stable"
+   },
+   "C": {
+    "ic": 1,
+    "cq": 1,
+    "vq": 1,
+    "note": "Woman unchanged; no edit"
+   }
+  },
+  "0120_local_change": {
+   "A": {
+    "ic": 5,
+    "cq": 4,
+    "vq": 4,
+    "note": "Brown velvet armchair in place, legs rest naturally, stable"
+   },
+   "B": {
+    "ic": 1,
+    "cq": 1,
+    "vq": 1,
+    "note": "Wicker chair unchanged; identical to source"
+   },
+   "C": {
+    "ic": 3,
+    "cq": 3,
+    "vq": 3,
+    "note": "Large tufted leather-like sofa, wrong scale and material"
+   }
+  }
+ },
+ "local_remove": {
+  "0187_local_remove": {
+   "A": {
+    "ic": 4,
+    "cq": 3,
+    "vq": 3,
+    "note": "Man fully removed, clean background; leftover cup floats and deforms"
+   },
+   "B": {
+    "ic": 1,
+    "cq": 1,
+    "vq": 1,
+    "note": "No edit; identical to source"
+   },
+   "C": {
+    "ic": 3,
+    "cq": 2,
+    "vq": 2,
+    "note": "Man mostly removed but gray shirt blob remains under cup"
+   }
+  },
+  "0194_local_remove": {
+   "A": {
+    "ic": 1,
+    "cq": 1,
+    "vq": 1,
+    "note": "No edit; walking person still present"
+   },
+   "B": {
+    "ic": 5,
+    "cq": 4,
+    "vq": 4,
+    "note": "Small walker cleanly removed; grass path stable"
+   },
+   "C": {
+    "ic": 5,
+    "cq": 4,
+    "vq": 4,
+    "note": "Small walker cleanly removed; grass path stable"
+   }
+  },
+  "0206_local_remove": {
+   "A": {
+    "ic": 1,
+    "cq": 1,
+    "vq": 1,
+    "note": "No edit; woman still present"
+   },
+   "B": {
+    "ic": 5,
+    "cq": 4,
+    "vq": 4,
+    "note": "Woman removed; plausible street background, minor smear near hands"
+   },
+   "C": {
+    "ic": 5,
+    "cq": 4,
+    "vq": 4,
+    "note": "Woman removed; plausible background, slightly blurrier near hands"
+   }
+  },
+  "0213_local_remove": {
+   "A": {
+    "ic": 5,
+    "cq": 5,
+    "vq": 5,
+    "note": "Man fully removed; plain wall seamless, phone panel intact"
+   },
+   "B": {
+    "ic": 1,
+    "cq": 1,
+    "vq": 1,
+    "note": "No edit; identical to source"
+   },
+   "C": {
+    "ic": 1,
+    "cq": 1,
+    "vq": 1,
+    "note": "Man replaced by different person, not removed"
+   }
+  },
+  "0215_local_remove": {
+   "A": {
+    "ic": 5,
+    "cq": 4,
+    "vq": 4,
+    "note": "Plaid man removed; empty chair and board plausibly reconstructed"
+   },
+   "B": {
+    "ic": 1,
+    "cq": 1,
+    "vq": 1,
+    "note": "No edit; identical to source"
+   },
+   "C": {
+    "ic": 5,
+    "cq": 4,
+    "vq": 4,
+    "note": "Plaid man removed; empty chair, board reconstructed cleanly"
+   }
+  },
+  "0216_local_remove": {
+   "A": {
+    "ic": 3,
+    "cq": 3,
+    "vq": 3,
+    "note": "Woman removed but hazy greenish smear/ghost fills her region"
+   },
+   "B": {
+    "ic": 5,
+    "cq": 4,
+    "vq": 4,
+    "note": "Woman removed; crisp, stable wall and window reconstruction"
+   },
+   "C": {
+    "ic": 1,
+    "cq": 1,
+    "vq": 1,
+    "note": "No edit; woman still present"
+   }
+  },
+  "0221_local_remove": {
+   "A": {
+    "ic": 4,
+    "cq": 3,
+    "vq": 3,
+    "note": "Ponytail woman removed; hazy smudge inside window and outside"
+   },
+   "B": {
+    "ic": 4,
+    "cq": 3,
+    "vq": 3,
+    "note": "Woman removed; stray hair strands remain outside window"
+   },
+   "C": {
+    "ic": 1,
+    "cq": 1,
+    "vq": 1,
+    "note": "No edit; woman still present"
+   }
+  },
+  "0225_local_remove": {
+   "A": {
+    "ic": 1,
+    "cq": 1,
+    "vq": 1,
+    "note": "No edit; plant still present"
+   },
+   "B": {
+    "ic": 2,
+    "cq": 2,
+    "vq": 2,
+    "note": "Foliage removed but pot left standing; partial removal"
+   },
+   "C": {
+    "ic": 4,
+    "cq": 3,
+    "vq": 3,
+    "note": "Plant and pot removed; faint ghost outline on wall"
+   }
+  },
+  "0226_local_remove": {
+   "A": {
+    "ic": 2,
+    "cq": 2,
+    "vq": 2,
+    "note": "Removed wrong car (maroon at bottom edge); gray car remains"
+   },
+   "B": {
+    "ic": 1,
+    "cq": 1,
+    "vq": 1,
+    "note": "No edit; identical to source"
+   },
+   "C": {
+    "ic": 5,
+    "cq": 4,
+    "vq": 4,
+    "note": "Dark gray car cleanly removed across frames; road stable"
+   }
+  },
+  "0228_local_remove": {
+   "A": {
+    "ic": 4,
+    "cq": 3,
+    "vq": 3,
+    "note": "Woman removed; faint visible silhouette ghost on white backdrop"
+   },
+   "B": {
+    "ic": 1,
+    "cq": 1,
+    "vq": 1,
+    "note": "No edit; identical to source"
+   },
+   "C": {
+    "ic": 5,
+    "cq": 4,
+    "vq": 4,
+    "note": "Woman removed cleanly; slight backdrop tint shift"
+   }
+  }
+ },
+ "subtitle_edit": {
+  "0386_subtitle_edit": {
+   "A": {
+    "ic": 4,
+    "cq": 4,
+    "vq": 3,
+    "note": "Correct text replaced, white/black border; glyph flicker (paradise, liquid), added quotes"
+   },
+   "B": {
+    "ic": 1,
+    "cq": 1,
+    "vq": 1,
+    "note": "No edit; original subtitle unchanged"
+   },
+   "C": {
+    "ic": 1,
+    "cq": 1,
+    "vq": 1,
+    "note": "No edit; original subtitle unchanged"
+   }
+  },
+  "0393_subtitle_edit": {
+   "A": {
+    "ic": 1,
+    "cq": 1,
+    "vq": 1,
+    "note": "No edit; original subtitle unchanged"
+   },
+   "B": {
+    "ic": 1,
+    "cq": 1,
+    "vq": 1,
+    "note": "No edit; original subtitle unchanged"
+   },
+   "C": {
+    "ic": 3,
+    "cq": 3,
+    "vq": 3,
+    "note": "Replaced at top, bordered white; misspellings dobato's, cou'd"
+   }
+  },
+  "0394_subtitle_edit": {
+   "A": {
+    "ic": 5,
+    "cq": 5,
+    "vq": 5,
+    "note": "No bottom subtitle visible in source; output matches source"
+   },
+   "B": {
+    "ic": 5,
+    "cq": 5,
+    "vq": 5,
+    "note": "No bottom subtitle visible in source; output matches source"
+   },
+   "C": {
+    "ic": 5,
+    "cq": 5,
+    "vq": 5,
+    "note": "Byte-identical to source; no subtitle visible to remove"
+   }
+  },
+  "0404_subtitle_edit": {
+   "A": {
+    "ic": 2,
+    "cq": 2,
+    "vq": 2,
+    "note": "Text partly removed; black bars and garbled residue remain"
+   },
+   "B": {
+    "ic": 1,
+    "cq": 1,
+    "vq": 1,
+    "note": "No edit; subtitles remain"
+   },
+   "C": {
+    "ic": 4,
+    "cq": 2,
+    "vq": 3,
+    "note": "Subtitles removed; car front/grille and logo altered"
+   }
+  },
+  "0408_subtitle_edit": {
+   "A": {
+    "ic": 1,
+    "cq": 1,
+    "vq": 1,
+    "note": "No edit; original subtitle unchanged"
+   },
+   "B": {
+    "ic": 2,
+    "cq": 1,
+    "vq": 1,
+    "note": "Garbled new text over old; wrong style, unreadable"
+   },
+   "C": {
+    "ic": 1,
+    "cq": 1,
+    "vq": 1,
+    "note": "No edit; first frame brightness changed"
+   }
+  },
+  "0410_subtitle_edit": {
+   "A": {
+    "ic": 2,
+    "cq": 2,
+    "vq": 2,
+    "note": "Subtitles only faded, ghost text remains; color shift"
+   },
+   "B": {
+    "ic": 1,
+    "cq": 1,
+    "vq": 1,
+    "note": "No edit; subtitles remain"
+   },
+   "C": {
+    "ic": 4,
+    "cq": 3,
+    "vq": 3,
+    "note": "Subtitles removed; white line residue in last frames"
+   }
+  },
+  "0414_subtitle_edit": {
+   "A": {
+    "ic": 5,
+    "cq": 5,
+    "vq": 5,
+    "note": "No bottom subtitle visible in source; output preserved"
+   },
+   "B": {
+    "ic": 5,
+    "cq": 5,
+    "vq": 5,
+    "note": "No bottom subtitle visible in source; output preserved"
+   },
+   "C": {
+    "ic": 4,
+    "cq": 3,
+    "vq": 3,
+    "note": "Nothing to remove; coin symbol garbled, tint shift"
+   }
+  },
+  "0415_subtitle_edit": {
+   "A": {
+    "ic": 1,
+    "cq": 1,
+    "vq": 1,
+    "note": "No edit; original subtitle unchanged"
+   },
+   "B": {
+    "ic": 1,
+    "cq": 1,
+    "vq": 1,
+    "note": "Old subtitle kept, degraded; video blurred"
+   },
+   "C": {
+    "ic": 2,
+    "cq": 1,
+    "vq": 1,
+    "note": "New text mixed with old residue, unreadable"
+   }
+  },
+  "0419_subtitle_edit": {
+   "A": {
+    "ic": 1,
+    "cq": 1,
+    "vq": 1,
+    "note": "No edit; slight glyph damage on old subtitle"
+   },
+   "B": {
+    "ic": 2,
+    "cq": 1,
+    "vq": 1,
+    "note": "Garbled mix of new and old text"
+   },
+   "C": {
+    "ic": 1,
+    "cq": 1,
+    "vq": 1,
+    "note": "No edit; original subtitle unchanged"
+   }
+  },
+  "0425_subtitle_edit": {
+   "A": {
+    "ic": 2,
+    "cq": 2,
+    "vq": 1,
+    "note": "Top text added but gibberish glyphs; lower-third altered"
+   },
+   "B": {
+    "ic": 1,
+    "cq": 1,
+    "vq": 1,
+    "note": "No subtitle; lower-third erased, face distorted"
+   },
+   "C": {
+    "ic": 1,
+    "cq": 1,
+    "vq": 1,
+    "note": "No edit; no subtitle added"
+   }
+  }
+ }
+}

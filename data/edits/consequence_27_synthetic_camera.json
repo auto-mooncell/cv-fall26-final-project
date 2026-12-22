@@ -1,0 +1,210 @@
+{
+ "P141rm": {
+  "kind": "remove",
+  "side": "hit",
+  "src": "runs/r50/src/P141",
+  "box": [
+   653,
+   147,
+   778,
+   410
+  ],
+  "mover": "white box",
+  "qwen": "Remove the brown book standing upright inside the red rectangle and show the green artificial turf there.",
+  "state": "A handheld camera, panning slowly, films green artificial turf with a black cup with a white card on it, a thin white book standing upright, a green book standing upright and a yellow book lying flat at the bottom right; a white box is falling from above at the right.",
+  "words": "removed the brown book standing upright at the right",
+  "O": "The white box falls onto the grass at the right, where the brown book was, and lies there; the green book, the thin white book and the black cup with the card stay standing and do not move.",
+  "box_r49": [
+   688,
+   205,
+   795,
+   430
+  ]
+ },
+ "P141null": {
+  "kind": "remove",
+  "side": "null",
+  "src": "runs/r50/src/P141",
+  "box": [
+   849,
+   440,
+   960,
+   544
+  ],
+  "mover": "white box",
+  "qwen": "Remove the yellow book lying flat inside the red rectangle and show the green artificial turf there.",
+  "state": "A handheld camera, panning slowly, films green artificial turf with a black cup with a white card on it, a thin white book standing upright, a green book standing upright and a brown book standing upright at the right; a white box is falling from above at the right.",
+  "words": "removed the yellow book lying flat at the bottom right corner",
+  "O": "The white box falls onto the brown book, which falls to the left onto the green book; the books topple one after another to the left like dominoes, as far as the black cup with the card.",
+  "box_r49": [
+   855,
+   455,
+   960,
+   544
+  ]
+ },
+ "P130rm": {
+  "kind": "remove",
+  "side": "hit",
+  "src": "runs/r50/src/P130",
+  "box": [
+   513,
+   187,
+   830,
+   425
+  ],
+  "mover": "wooden plank",
+  "qwen": "Remove the cardboard box inside the red rectangle and show the grey carpet and the sofa behind there.",
+  "state": "A handheld camera, panning slowly, films a grey carpet in front of a grey sofa, with a black thermos, a white case, a roll of grey tape and a small white cup on the carpet; a person on the right has just thrown a long wooden plank, which is flying through the air toward the middle of the scene.",
+  "words": "removed the open cardboard box in the middle",
+  "O": "The wooden plank falls straight down onto the carpet where the cardboard box was, just behind the small objects, and stays there; it does not slide off to the right, and the small objects hardly move.",
+  "box_r49": [
+   438,
+   185,
+   708,
+   388
+  ]
+ },
+ "P40null": {
+  "kind": "remove",
+  "side": "null",
+  "src": "runs/r50/src/P40",
+  "box": [
+   753,
+   258,
+   960,
+   544
+  ],
+  "mover": "silver cans",
+  "qwen": "Remove the milk carton inside the red rectangle and show the wooden floor and the blue packs behind there.",
+  "state": "A handheld camera, panning slowly, films a wooden floor in front of a white door, with a horizontal paper towel roll lying on top of a white box and an orange box standing upright, a red cola can standing on top of the roll and a row of blue packs behind; silver cans are falling from above onto the paper towel roll.",
+  "words": "removed the milk carton at the front right",
+  "O": "The falling cans hit the paper towel roll; the roll, the cola can and both boxes tumble down onto the floor and the cans scatter on the floor, as in the original.",
+  "box_r49": [
+   770,
+   300,
+   950,
+   544
+  ]
+ },
+ "IB2on": {
+  "kind": "insert",
+  "side": "on",
+  "type": "box",
+  "src": "runs/r50/src/IB2",
+  "box": [
+   386,
+   379,
+   585,
+   519
+  ],
+  "mover": "grey ball",
+  "qwen": "Add one closed brown cardboard box on the wooden floor inside the red rectangle. It fits inside the rectangle, rests on the floor with a soft contact shadow and is lit like the floor. Do not move, remove or change any other object.",
+  "state": "A handheld camera, panning slowly, films a white wall above a brown wooden floor, with a metal pipe on the left and a person in brown trousers standing on the right; the person is holding a large shiny grey ball at waist height and is about to drop it, and a closed brown cardboard box stands on the floor below it.",
+  "words": "added a closed cardboard box on the floor",
+  "kstar": 32,
+  "O": "The grey ball drops onto the top of the cardboard box, bounces up off it, then falls off the box onto the floor beside it and rolls a little; the box stays in place.",
+  "box_r49": [
+   400,
+   360,
+   570,
+   480
+  ]
+ },
+ "IM4on": {
+  "kind": "insert",
+  "side": "on",
+  "type": "block",
+  "src": "runs/r50/src/IM4",
+  "box": [
+   219,
+   400,
+   312,
+   458
+  ],
+  "mover": "blue ball",
+  "qwen": "Add one small solid wooden block on the floor inside the red rectangle. It fits inside the rectangle, rests on the floor with a soft contact shadow and is lit like the floor. Do not move, remove or change any other object.",
+  "state": "A handheld camera, panning slowly, films a white wall above a brown wooden floor, with a metal pipe on the left and a person in brown trousers standing on the right; a small light-blue ball has just been tossed and is falling through the air, and a small wooden block stands on the floor at the left.",
+  "words": "added a small wooden block on the floor",
+  "kstar": 56,
+  "O": "The blue ball bounces on the floor, moves to the left into the wooden block and bounces back off it or stops against it; the block hardly moves.",
+  "box_r49": [
+   300,
+   420,
+   380,
+   470
+  ]
+ },
+ "MC0on": {
+  "kind": "insert",
+  "side": "on",
+  "type": "block",
+  "src": "runs/r50/src/MC0",
+  "box": [
+   316,
+   192,
+   390,
+   285
+  ],
+  "mover": "soda can",
+  "qwen": "Add one small solid wooden block on the sloping wooden ramp inside the red rectangle. It fits inside the rectangle, rests on the ramp with a soft contact shadow and is lit like the ramp. Do not move, remove or change any other object.",
+  "state": "A handheld camera, panning slowly, films a light wooden ramp sloping down to the right in front of a grey wall and a small wooden block standing on the middle of the ramp; an empty red soda can is lying on its side at the top left of the ramp and is starting to roll slowly down it.",
+  "words": "added a small wooden block on the ramp",
+  "kstar": 68,
+  "O": "The can rolls slowly down the ramp into the wooden block and stops against it; the block stays in place.",
+  "box_r49": [
+   380,
+   200,
+   440,
+   275
+  ]
+ },
+ "IB5off": {
+  "kind": "insert",
+  "side": "off",
+  "type": "box",
+  "src": "runs/r50/src/IB5",
+  "box": [
+   15,
+   433,
+   179,
+   539
+  ],
+  "mover": "grey ball",
+  "qwen": "Add one closed brown cardboard box on the wooden floor inside the red rectangle. It fits inside the rectangle, rests on the floor with a soft contact shadow and is lit like the floor. Do not move, remove or change any other object.",
+  "state": "A handheld camera, panning slowly, films a white wall above a brown wooden floor, with a metal pipe on the left and a person in brown trousers standing on the right; a large shiny grey ball has just been dropped and is falling through the air, and a closed brown cardboard box stands on the floor at the far left.",
+  "words": "added a closed cardboard box on the floor at the far left",
+  "kstar": 32,
+  "O": "The grey ball falls to the floor in the middle, bounces a few times and rolls slightly to the right, as in the original; it never reaches the box, which does not move.",
+  "box_r49": [
+   70,
+   380,
+   210,
+   470
+  ]
+ },
+ "MC2off": {
+  "kind": "insert",
+  "side": "off",
+  "type": "mug",
+  "src": "runs/r50/src/MC2",
+  "box": [
+   170,
+   401,
+   275,
+   495
+  ],
+  "mover": "soda can",
+  "qwen": "Add one white ceramic mug on the grey surface below the ramp inside the red rectangle. It fits inside the rectangle, rests on the surface with a soft contact shadow and is lit like the surface. Do not move, remove or change any other object.",
+  "state": "A handheld camera, panning slowly, films a light wooden ramp sloping down to the right in front of a grey wall and a white mug on the grey surface below the ramp; an empty red soda can is lying on its side at the top left of the ramp and is starting to roll slowly down it.",
+  "words": "added a white mug on the surface below the ramp",
+  "kstar": 68,
+  "O": "The can rolls slowly down the ramp as in the original; the mug below the ramp stays where it is.",
+  "box_r49": [
+   150,
+   420,
+   240,
+   500
+  ]
+ }
+}

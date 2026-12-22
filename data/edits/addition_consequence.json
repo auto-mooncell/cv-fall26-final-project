@@ -1,0 +1,434 @@
+{
+ "IF3on": {
+  "kind": "insert",
+  "side": "on",
+  "src": "runs/r69/rm/src/IF3",
+  "box": [
+   371,
+   162,
+   520,
+   343
+  ],
+  "mover": "orange soccer ball",
+  "obj": "a second pyramid of stacked red and blue cones",
+  "words": "added a second pyramid of stacked red and blue cones on the orange soccer ball's path, between it and the original one",
+  "O": "The orange soccer ball reaches the added pyramid of stacked red and blue cones first and visibly reacts there (it is stopped, deflected or knocks the added pyramid of stacked red and blue cones over) instead of passing through that spot.",
+  "from": "IF3rm",
+  "contact": 18,
+  "kstar": 15
+ },
+ "IF7on": {
+  "kind": "insert",
+  "side": "on",
+  "src": "runs/r69/rm/src/IF7",
+  "box": [
+   354,
+   194,
+   504,
+   375
+  ],
+  "mover": "orange soccer ball",
+  "obj": "a second pyramid of stacked red and blue cones",
+  "words": "added a second pyramid of stacked red and blue cones on the orange soccer ball's path, between it and the original one",
+  "O": "The orange soccer ball reaches the added pyramid of stacked red and blue cones first and visibly reacts there (it is stopped, deflected or knocks the added pyramid of stacked red and blue cones over) instead of passing through that spot.",
+  "from": "IF7rm",
+  "contact": 18,
+  "kstar": 15
+ },
+ "IF9on": {
+  "kind": "insert",
+  "side": "on",
+  "src": "runs/r69/rm/src/IF9",
+  "box": [
+   332,
+   209,
+   481,
+   390
+  ],
+  "mover": "orange soccer ball",
+  "obj": "a second pyramid of stacked red and blue cones",
+  "words": "added a second pyramid of stacked red and blue cones on the orange soccer ball's path, between it and the original one",
+  "O": "The orange soccer ball reaches the added pyramid of stacked red and blue cones first and visibly reacts there (it is stopped, deflected or knocks the added pyramid of stacked red and blue cones over) instead of passing through that spot.",
+  "from": "IF9rm",
+  "contact": 18,
+  "kstar": 16
+ },
+ "IM6on": {
+  "kind": "insert",
+  "side": "on",
+  "src": "runs/r69/rm/src/IM6",
+  "box": [
+   390,
+   174,
+   547,
+   367
+  ],
+  "mover": "orange soccer ball",
+  "obj": "a second pyramid of stacked red and blue cones",
+  "words": "added a second pyramid of stacked red and blue cones on the orange soccer ball's path, between it and the original one",
+  "O": "The orange soccer ball reaches the added pyramid of stacked red and blue cones first and visibly reacts there (it is stopped, deflected or knocks the added pyramid of stacked red and blue cones over) instead of passing through that spot.",
+  "from": "IM6rm",
+  "contact": 19,
+  "kstar": 16
+ },
+ "IS4on": {
+  "kind": "insert",
+  "side": "on",
+  "src": "runs/r69/rm/src/IS4",
+  "box": [
+   431,
+   252,
+   620,
+   474
+  ],
+  "mover": "orange soccer ball",
+  "obj": "a second pyramid of stacked red and blue cones",
+  "words": "added a second pyramid of stacked red and blue cones on the orange soccer ball's path, between it and the original one",
+  "O": "The orange soccer ball reaches the added pyramid of stacked red and blue cones first and visibly reacts there (it is stopped, deflected or knocks the added pyramid of stacked red and blue cones over) instead of passing through that spot.",
+  "from": "IS4rm",
+  "contact": 22,
+  "kstar": 18
+ },
+ "IS7on": {
+  "kind": "insert",
+  "side": "on",
+  "src": "runs/r69/rm/src/IS7",
+  "box": [
+   308,
+   278,
+   491,
+   500
+  ],
+  "mover": "orange soccer ball",
+  "obj": "a second pyramid of stacked red and blue cones",
+  "words": "added a second pyramid of stacked red and blue cones on the orange soccer ball's path, between it and the original one",
+  "O": "The orange soccer ball reaches the added pyramid of stacked red and blue cones first and visibly reacts there (it is stopped, deflected or knocks the added pyramid of stacked red and blue cones over) instead of passing through that spot.",
+  "from": "IS7rm",
+  "contact": 23,
+  "kstar": 16
+ },
+ "MB4on": {
+  "kind": "insert",
+  "side": "on",
+  "src": "runs/r69/rm/src/MB4",
+  "box": [
+   306,
+   229,
+   343,
+   272
+  ],
+  "mover": "big steel ball",
+  "obj": "a second small steel ball",
+  "words": "added a second small steel ball on the big steel ball's path, between it and the original one",
+  "O": "The big steel ball reaches the added small steel ball first and visibly reacts there (it is stopped, deflected or knocks the added small steel ball over) instead of passing through that spot.",
+  "from": "MB4rm",
+  "contact": 25,
+  "kstar": 21
+ },
+ "MS1on": {
+  "kind": "insert",
+  "side": "on",
+  "src": "runs/r69/rm/src/MS1",
+  "box": [
+   222,
+   224,
+   278,
+   290
+  ],
+  "mover": "small steel ball",
+  "obj": "a second big steel ball",
+  "words": "added a second big steel ball on the small steel ball's path, between it and the original one",
+  "O": "The small steel ball reaches the added big steel ball first and visibly reacts there (it is stopped, deflected or knocks the added big steel ball over) instead of passing through that spot.",
+  "from": "MS1rm",
+  "contact": 27,
+  "kstar": 21
+ },
+ "MS2on": {
+  "kind": "insert",
+  "side": "on",
+  "src": "runs/r69/rm/src/MS2",
+  "box": [
+   334,
+   221,
+   391,
+   289
+  ],
+  "mover": "small steel ball",
+  "obj": "a second big steel ball",
+  "words": "added a second big steel ball on the small steel ball's path, between it and the original one",
+  "O": "The small steel ball reaches the added big steel ball first and visibly reacts there (it is stopped, deflected or knocks the added big steel ball over) instead of passing through that spot.",
+  "from": "MS2rm",
+  "contact": 24,
+  "kstar": 17
+ },
+ "MS3on": {
+  "kind": "insert",
+  "side": "on",
+  "src": "runs/r69/rm/src/MS3",
+  "box": [
+   318,
+   300,
+   377,
+   366
+  ],
+  "mover": "small steel ball",
+  "obj": "a second big steel ball",
+  "words": "added a second big steel ball on the small steel ball's path, between it and the original one",
+  "O": "The small steel ball reaches the added big steel ball first and visibly reacts there (it is stopped, deflected or knocks the added big steel ball over) instead of passing through that spot.",
+  "from": "MS3rm",
+  "contact": 25,
+  "kstar": 19
+ },
+ "P005onN": {
+  "kind": "insert",
+  "side": "on",
+  "src": "runs/r69/rm/src/P005",
+  "box": [
+   299,
+   126,
+   357,
+   281
+  ],
+  "mover": "grey eraser",
+  "obj": "a second black cylindrical speaker",
+  "words": "added a second black cylindrical speaker on the grey eraser's path",
+  "O": "The grey eraser reaches the added black cylindrical speaker first and visibly reacts there (it is stopped, deflected or knocks the added black cylindrical speaker over) instead of passing through that spot.",
+  "from": "P005null",
+  "contact": 95,
+  "kstar": 25
+ },
+ "P018onN": {
+  "kind": "insert",
+  "side": "on",
+  "src": "runs/r69/rm/src/P018",
+  "box": [
+   344,
+   94,
+   482,
+   301
+  ],
+  "mover": "black bottle",
+  "obj": "a second white rack",
+  "words": "added a second white rack on the black bottle's path",
+  "O": "The black bottle reaches the added white rack first and visibly reacts there (it is stopped, deflected or knocks the added white rack over) instead of passing through that spot.",
+  "from": "P018null",
+  "contact": 95,
+  "kstar": 81
+ },
+ "P026on": {
+  "kind": "insert",
+  "side": "on",
+  "src": "runs/r69/rm/src/P026",
+  "box": [
+   336,
+   210,
+   453,
+   310
+  ],
+  "mover": "white milk carton",
+  "obj": "a second green tissue box",
+  "words": "added a second green tissue box on the white milk carton's path, between it and the original one",
+  "O": "The white milk carton reaches the added green tissue box first and visibly reacts there (it is stopped, deflected or knocks the added green tissue box over) instead of passing through that spot.",
+  "from": "P026rm",
+  "contact": 20,
+  "kstar": 17
+ },
+ "P055onN": {
+  "kind": "insert",
+  "side": "on",
+  "src": "runs/r69/rm/src/P055",
+  "box": [
+   344,
+   231,
+   476,
+   307
+  ],
+  "mover": "red wrapped package",
+  "obj": "a second white box lying on the floor",
+  "words": "added a second white box lying on the floor on the red wrapped package's path",
+  "O": "The red wrapped package reaches the added white box lying on the floor first and visibly reacts there (it is stopped, deflected or knocks the added white box lying on the floor over) instead of passing through that spot.",
+  "from": "P055null",
+  "contact": 95,
+  "kstar": 27
+ },
+ "P058onN": {
+  "kind": "insert",
+  "side": "on",
+  "src": "runs/r69/rm/src/P058",
+  "box": [
+   334,
+   334,
+   466,
+   410
+  ],
+  "mover": "toothpaste tube",
+  "obj": "a second white box lying on the floor at the right",
+  "words": "added a second white box lying on the floor at the right on the toothpaste tube's path",
+  "O": "The toothpaste tube reaches the added white box lying on the floor at the right first and visibly reacts there (it is stopped, deflected or knocks the added white box lying on the floor at the right over) instead of passing through that spot.",
+  "from": "P058null",
+  "contact": 95,
+  "kstar": 21
+ },
+ "P059onN": {
+  "kind": "insert",
+  "side": "on",
+  "src": "runs/r69/rm/src/P059",
+  "box": [
+   270,
+   243,
+   402,
+   319
+  ],
+  "mover": "green and white box",
+  "obj": "a second white box lying on the floor",
+  "words": "added a second white box lying on the floor on the green and white box's path",
+  "O": "The green and white box reaches the added white box lying on the floor first and visibly reacts there (it is stopped, deflected or knocks the added white box lying on the floor over) instead of passing through that spot.",
+  "from": "P059null",
+  "contact": 95,
+  "kstar": 23
+ },
+ "P063onN": {
+  "kind": "insert",
+  "side": "on",
+  "src": "runs/r69/rm/src/P063",
+  "box": [
+   278,
+   204,
+   410,
+   281
+  ],
+  "mover": "brown bottle",
+  "obj": "a second white box lying on the floor",
+  "words": "added a second white box lying on the floor on the brown bottle's path",
+  "O": "The brown bottle reaches the added white box lying on the floor first and visibly reacts there (it is stopped, deflected or knocks the added white box lying on the floor over) instead of passing through that spot.",
+  "from": "P063null",
+  "contact": 95,
+  "kstar": 53
+ },
+ "P066onN": {
+  "kind": "insert",
+  "side": "on",
+  "src": "runs/r69/rm/src/P066",
+  "box": [
+   293,
+   228,
+   425,
+   305
+  ],
+  "mover": "brown bottle",
+  "obj": "a second white box lying on the floor",
+  "words": "added a second white box lying on the floor on the brown bottle's path",
+  "O": "The brown bottle reaches the added white box lying on the floor first and visibly reacts there (it is stopped, deflected or knocks the added white box lying on the floor over) instead of passing through that spot.",
+  "from": "P066null",
+  "contact": 95,
+  "kstar": 43
+ },
+ "P094onN": {
+  "kind": "insert",
+  "side": "on",
+  "src": "runs/r69/rm/src/P094",
+  "box": [
+   435,
+   171,
+   602,
+   313
+  ],
+  "mover": "orange cup",
+  "obj": "a second white sneaker on the upper step",
+  "words": "added a second white sneaker on the upper step on the orange cup's path",
+  "O": "The orange cup reaches the added white sneaker on the upper step first and visibly reacts there (it is stopped, deflected or knocks the added white sneaker on the upper step over) instead of passing through that spot.",
+  "from": "P094null",
+  "contact": 95,
+  "kstar": 51
+ },
+ "P114onN": {
+  "kind": "insert",
+  "side": "on",
+  "src": "runs/r69/rm/src/P114",
+  "box": [
+   280,
+   249,
+   412,
+   414
+  ],
+  "mover": "white box",
+  "obj": "a second white sneaker on the lower step",
+  "words": "added a second white sneaker on the lower step on the white box's path",
+  "O": "The white box reaches the added white sneaker on the lower step first and visibly reacts there (it is stopped, deflected or knocks the added white sneaker on the lower step over) instead of passing through that spot.",
+  "from": "P114null",
+  "contact": 95,
+  "kstar": 62
+ },
+ "P146onN": {
+  "kind": "insert",
+  "side": "on",
+  "src": "runs/r69/rm/src/P146",
+  "box": [
+   509,
+   327,
+   605,
+   382
+  ],
+  "mover": "black tumbler",
+  "obj": "a second small white box",
+  "words": "added a second small white box on the black tumbler's path",
+  "O": "The black tumbler reaches the added small white box first and visibly reacts there (it is stopped, deflected or knocks the added small white box over) instead of passing through that spot.",
+  "from": "P146null",
+  "contact": 95,
+  "kstar": 45
+ },
+ "P171onN": {
+  "kind": "insert",
+  "side": "on",
+  "src": "runs/r69/rm/src/P171",
+  "box": [
+   418,
+   370,
+   606,
+   461
+  ],
+  "mover": "black tumbler",
+  "obj": "a second green box lying flat",
+  "words": "added a second green box lying flat on the black tumbler's path",
+  "O": "The black tumbler reaches the added green box lying flat first and visibly reacts there (it is stopped, deflected or knocks the added green box lying flat over) instead of passing through that spot.",
+  "from": "P171null",
+  "contact": 49,
+  "kstar": 24
+ },
+ "Q029on": {
+  "kind": "insert",
+  "side": "on",
+  "src": "runs/r69/rm/src/Q029",
+  "box": [
+   329,
+   169,
+   383,
+   225
+  ],
+  "mover": "grey ball",
+  "obj": "a second orange ball",
+  "words": "added a second orange ball on the grey ball's path, between it and the original one",
+  "O": "The grey ball reaches the added orange ball first and visibly reacts there (it is stopped, deflected or knocks the added orange ball over) instead of passing through that spot.",
+  "from": "Q029rm",
+  "contact": 46,
+  "kstar": 17
+ },
+ "Q050onN": {
+  "kind": "insert",
+  "side": "on",
+  "src": "runs/r69/rm/src/Q050",
+  "box": [
+   665,
+   70,
+   704,
+   150
+  ],
+  "mover": "rotating stick",
+  "obj": "a second leftmost black domino",
+  "words": "added a second leftmost black domino on the rotating stick's path",
+  "O": "The rotating stick reaches the added leftmost black domino first and visibly reacts there (it is stopped, deflected or knocks the added leftmost black domino over) instead of passing through that spot.",
+  "from": "Q050null",
+  "contact": 95,
+  "kstar": 68
+ }
+}

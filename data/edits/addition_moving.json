@@ -1,0 +1,308 @@
+{
+ "video_10685_addcam": {
+  "cat": "local_add",
+  "prompt": "Add a white teapot on the table.",
+  "video": "ptest/train/video_10685.mp4",
+  "fps": 15.0,
+  "sub": "addcam",
+  "obj": "white teapot",
+  "start": 0
+ },
+ "video_1081_addcam": {
+  "cat": "local_add",
+  "prompt": "Add a red apple on the table.",
+  "video": "ptest/train/video_1081.mp4",
+  "fps": 15.0,
+  "sub": "addcam",
+  "obj": "red apple",
+  "start": 0
+ },
+ "video_11009_addcam": {
+  "cat": "local_add",
+  "prompt": "Add a blue mug on the table.",
+  "video": "ptest/train/video_11009.mp4",
+  "fps": 15.0,
+  "sub": "addcam",
+  "obj": "blue mug",
+  "start": 0
+ },
+ "video_11069_addcam": {
+  "cat": "local_add",
+  "prompt": "Add a white teapot on the table.",
+  "video": "ptest/train/video_11069.mp4",
+  "fps": 15.0,
+  "sub": "addcam",
+  "obj": "white teapot",
+  "start": 0
+ },
+ "video_11210_addcam": {
+  "cat": "local_add",
+  "prompt": "Add a yellow rubber duck on the table.",
+  "video": "ptest/train/video_11210.mp4",
+  "fps": 15.0,
+  "sub": "addcam",
+  "obj": "yellow rubber duck",
+  "start": 0
+ },
+ "video_1161_addcam": {
+  "cat": "local_add",
+  "prompt": "Add a red apple on the table.",
+  "video": "ptest/train/video_1161.mp4",
+  "fps": 15.0,
+  "sub": "addcam",
+  "obj": "red apple",
+  "start": 0
+ },
+ "video_1505_addcam": {
+  "cat": "local_add",
+  "prompt": "Add a red apple on the table.",
+  "video": "ptest/train/video_1505.mp4",
+  "fps": 15.0,
+  "sub": "addcam",
+  "obj": "red apple",
+  "start": 0
+ },
+ "video_2385_addcam": {
+  "cat": "local_add",
+  "prompt": "Add a yellow rubber duck on the table.",
+  "video": "ptest/train/video_2385.mp4",
+  "fps": 15.0,
+  "sub": "addcam",
+  "obj": "yellow rubber duck",
+  "start": 0
+ },
+ "video_2508_addcam": {
+  "cat": "local_add",
+  "prompt": "Add a white teapot on the table.",
+  "video": "ptest/train/video_2508.mp4",
+  "fps": 15.0,
+  "sub": "addcam",
+  "obj": "white teapot",
+  "start": 0
+ },
+ "video_3104_addcam": {
+  "cat": "local_add",
+  "prompt": "Add a white teapot on the table.",
+  "video": "ptest/train/video_3104.mp4",
+  "fps": 15.0,
+  "sub": "addcam",
+  "obj": "white teapot",
+  "start": 0
+ },
+ "video_3147_addcam": {
+  "cat": "local_add",
+  "prompt": "Add a blue mug on the table.",
+  "video": "ptest/train/video_3147.mp4",
+  "fps": 15.0,
+  "sub": "addcam",
+  "obj": "blue mug",
+  "start": 0
+ },
+ "video_3480_addcam": {
+  "cat": "local_add",
+  "prompt": "Add a red apple on the table.",
+  "video": "ptest/train/video_3480.mp4",
+  "fps": 15.0,
+  "sub": "addcam",
+  "obj": "red apple",
+  "start": 0
+ },
+ "video_3551_addcam": {
+  "cat": "local_add",
+  "prompt": "Add a blue mug on the table.",
+  "video": "ptest/train/video_3551.mp4",
+  "fps": 15.0,
+  "sub": "addcam",
+  "obj": "blue mug",
+  "start": 0
+ },
+ "video_3562_addcam": {
+  "cat": "local_add",
+  "prompt": "Add a red apple on the table.",
+  "video": "ptest/train/video_3562.mp4",
+  "fps": 15.0,
+  "sub": "addcam",
+  "obj": "red apple",
+  "start": 0
+ },
+ "video_3935_addcam": {
+  "cat": "local_add",
+  "prompt": "Add a blue mug on the table.",
+  "video": "ptest/train/video_3935.mp4",
+  "fps": 15.0,
+  "sub": "addcam",
+  "obj": "blue mug",
+  "start": 0
+ },
+ "video_4185_addcam": {
+  "cat": "local_add",
+  "prompt": "Add a white teapot on the table.",
+  "video": "ptest/train/video_4185.mp4",
+  "fps": 15.0,
+  "sub": "addcam",
+  "obj": "white teapot",
+  "start": 0
+ },
+ "video_46_addcam": {
+  "cat": "local_add",
+  "prompt": "Add a white teapot on the table.",
+  "video": "ptest/train/video_46.mp4",
+  "fps": 15.0,
+  "sub": "addcam",
+  "obj": "white teapot",
+  "start": 0
+ },
+ "video_4602_addcam": {
+  "cat": "local_add",
+  "prompt": "Add a white teapot on the table.",
+  "video": "ptest/train/video_4602.mp4",
+  "fps": 15.0,
+  "sub": "addcam",
+  "obj": "white teapot",
+  "start": 0
+ },
+ "video_5095_addcam": {
+  "cat": "local_add",
+  "prompt": "Add a yellow rubber duck on the table.",
+  "video": "ptest/train/video_5095.mp4",
+  "fps": 15.0,
+  "sub": "addcam",
+  "obj": "yellow rubber duck",
+  "start": 0
+ },
+ "video_516_addcam": {
+  "cat": "local_add",
+  "prompt": "Add a white teapot on the table.",
+  "video": "ptest/train/video_516.mp4",
+  "fps": 15.0,
+  "sub": "addcam",
+  "obj": "white teapot",
+  "start": 0
+ },
+ "video_5760_addcam": {
+  "cat": "local_add",
+  "prompt": "Add a white teapot on the table.",
+  "video": "ptest/train/video_5760.mp4",
+  "fps": 15.0,
+  "sub": "addcam",
+  "obj": "white teapot",
+  "start": 0
+ },
+ "video_580_addcam": {
+  "cat": "local_add",
+  "prompt": "Add a yellow rubber duck on the table.",
+  "video": "ptest/train/video_580.mp4",
+  "fps": 15.0,
+  "sub": "addcam",
+  "obj": "yellow rubber duck",
+  "start": 0
+ },
+ "video_5980_addcam": {
+  "cat": "local_add",
+  "prompt": "Add a small green potted plant on the table.",
+  "video": "ptest/train/video_5980.mp4",
+  "fps": 15.0,
+  "sub": "addcam",
+  "obj": "small green potted plant",
+  "start": 0
+ },
+ "video_7634_addcam": {
+  "cat": "local_add",
+  "prompt": "Add a red apple on the table.",
+  "video": "ptest/train/video_7634.mp4",
+  "fps": 15.0,
+  "sub": "addcam",
+  "obj": "red apple",
+  "start": 0
+ },
+ "video_8061_addcam": {
+  "cat": "local_add",
+  "prompt": "Add a red apple on the table.",
+  "video": "ptest/train/video_8061.mp4",
+  "fps": 15.0,
+  "sub": "addcam",
+  "obj": "red apple",
+  "start": 0
+ },
+ "video_8066_addcam": {
+  "cat": "local_add",
+  "prompt": "Add a blue mug on the table.",
+  "video": "ptest/train/video_8066.mp4",
+  "fps": 15.0,
+  "sub": "addcam",
+  "obj": "blue mug",
+  "start": 0
+ },
+ "video_8208_addcam": {
+  "cat": "local_add",
+  "prompt": "Add a red apple on the table.",
+  "video": "ptest/train/video_8208.mp4",
+  "fps": 15.0,
+  "sub": "addcam",
+  "obj": "red apple",
+  "start": 0
+ },
+ "video_8328_addcam": {
+  "cat": "local_add",
+  "prompt": "Add a white teapot on the table.",
+  "video": "ptest/train/video_8328.mp4",
+  "fps": 15.0,
+  "sub": "addcam",
+  "obj": "white teapot",
+  "start": 0
+ },
+ "video_8894_addcam": {
+  "cat": "local_add",
+  "prompt": "Add a small green potted plant on the table.",
+  "video": "ptest/train/video_8894.mp4",
+  "fps": 15.0,
+  "sub": "addcam",
+  "obj": "small green potted plant",
+  "start": 0
+ },
+ "video_8944_addcam": {
+  "cat": "local_add",
+  "prompt": "Add a blue mug on the table.",
+  "video": "ptest/train/video_8944.mp4",
+  "fps": 15.0,
+  "sub": "addcam",
+  "obj": "blue mug",
+  "start": 0
+ },
+ "video_9225_addcam": {
+  "cat": "local_add",
+  "prompt": "Add a red apple on the table.",
+  "video": "ptest/train/video_9225.mp4",
+  "fps": 15.0,
+  "sub": "addcam",
+  "obj": "red apple",
+  "start": 0
+ },
+ "video_9291_addcam": {
+  "cat": "local_add",
+  "prompt": "Add a blue mug on the table.",
+  "video": "ptest/train/video_9291.mp4",
+  "fps": 15.0,
+  "sub": "addcam",
+  "obj": "blue mug",
+  "start": 0
+ },
+ "video_9557_addcam": {
+  "cat": "local_add",
+  "prompt": "Add a yellow rubber duck on the table.",
+  "video": "ptest/train/video_9557.mp4",
+  "fps": 15.0,
+  "sub": "addcam",
+  "obj": "yellow rubber duck",
+  "start": 0
+ },
+ "video_9988_addcam": {
+  "cat": "local_add",
+  "prompt": "Add a small green potted plant on the table.",
+  "video": "ptest/train/video_9988.mp4",
+  "fps": 15.0,
+  "sub": "addcam",
+  "obj": "small green potted plant",
+  "start": 0
+ }
+}
