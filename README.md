@@ -108,3 +108,8 @@ PCVE-RigidBench code.
   `data/labels/removal_fixed` uses the earlier hit rule (`hit_from_object_track`) while the pipeline uses the track-based rule first.
   Single videos can therefore differ from those that were labelled.
 - Raters are AI models. New labels will not match ours exactly, so compare methods only within one labelling session.
+
+## Development history
+
+`git log` on `main` includes the working history of the project code from 2026-10-16 to 2026-11-22 (433 commits); the working scripts
+themselves are on the branch `development-history`. The package here was cleaned up from them in December.
