@@ -24,7 +24,7 @@ Add `--raters` to see the counts of each single rater.
 | Sec. 5.5, OpenVE-Bench | `data/scores/openve_*.json` |
 | Sec. 5.5, PCVE-RigidBench | `data/scores/pcve_per_case.json` |
 
-Not covered by the script: the VOID project-page clips, the fine-tuning attempt and the Wan2.1-VACE scores.
+Not covered by the script: the human check, the VOID project-page clips, the fine-tuning attempt and the Wan2.1-VACE scores.
 
 **Label format.** `rater1.tsv` has one line per clip: edit, letter on the sheet, label. Labels are `c` (correct), `s` (right outcome
 with a visible flaw) and `w` (wrong). `key.json` maps the letters to methods; raters never saw it. `side.json` says whether an edit
