@@ -21,10 +21,10 @@ Add `--raters` to see the counts of each single rater.
 | Sec. 5.2, additions with a consequence | `data/labels/addition_consequence` |
 | Tab. 4, mixed set | `data/labels/consequence_27` |
 | Tab. 5, ablations | `data/labels/ablation_text_routing`, `region_and_text_3seeds`, `data/scores/fidelity_region.json` |
-| Sec. 5.6, OpenVE-Bench | `data/scores/openve_*.json` |
-| Sec. 5.6, PCVE-RigidBench | `data/scores/pcve_per_case.json` |
+| Sec. 5.5, OpenVE-Bench | `data/scores/openve_*.json` |
+| Sec. 5.5, PCVE-RigidBench | `data/scores/pcve_per_case.json` |
 
-Not covered by the script: the human check, the VOID project-page clips, the fine-tuning attempt and the Wan2.1-VACE scores.
+Not covered by the script: the VOID project-page clips, the fine-tuning attempt and the Wan2.1-VACE scores.
 
 **Label format.** `rater1.tsv` has one line per clip: edit, letter on the sheet, label. Labels are `c` (correct), `s` (right outcome
 with a visible flaw) and `w` (wrong). `key.json` maps the letters to methods; raters never saw it. `side.json` says whether an edit
@@ -50,7 +50,7 @@ versions lack the Qwen-Image-2.1 pipeline.
 
 **`--pin`.** By default the generator keeps the frames up to the edit and everything outside the region R. `--pin start` keeps only the
 frames up to the edit; this is the setting behind Tab. 2 and Tab. 5. R protects the background better, and on 37 edits both settings were
-correct equally often (Sec. 5.5). Single clips can still differ: on the domino clip of Fig. 1, `--pin start` gave the right outcome,
+correct equally often (Sec. 5.4). Single clips can still differ: on the domino clip of Fig. 1, `--pin start` gave the right outcome,
 while three renders with R each had an error, such as a second purple domino. Try another `--seed` or `--pin start` when that happens.
 
 `clip.mp4` has 96 frames at 24 fps and the edit acts at frame 11. `edit.json`, with the box in 960 x 544 pixels:
